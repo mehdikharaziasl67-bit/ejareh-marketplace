@@ -1,0 +1,497 @@
+import React, { useMemo, useState } from 'react';
+import {
+  Grid2x2,
+  List,
+  RotateCcw,
+  Search,
+  SlidersHorizontal,
+  X,
+} from 'lucide-react';
+import { CATEGORIES, CITIES } from '../../data/mockData';
+import type {
+  CategoryId,
+  DesignConcept,
+  Listing,
+  OwnerProfile,
+  ProductCondition,
+  RentalUnit,
+} from '../../types/marketplace';
+import { formatToman, toPersianDigits } from '../../utils/format';
+import { ListingCard } from '../ui/ListingCard';
+
+interface SearchResultsViewProps {
+  listings: Listing[];
+  owners: Record<string, OwnerProfile>;
+  favorites: string[];
+  onToggleFavorite: (id: string) => void;
+  onSelectListing: (id: string) => void;
+  initialQuery: string;
+  initialCategory: CategoryId | 'all';
+  initialCity: string;
+  concept: DesignConcept;
+  compactMobile?: boolean;
+}
+
+type SortKey = 'newest' | 'cheapest' | 'popular' | 'highest-rated';
+
+export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
+  listings,
+  owners,
+  favorites,
+  onToggleFavorite,
+  onSelectListing,
+  initialQuery,
+  initialCategory,
+  initialCity,
+  concept,
+  compactMobile = false,
+}) => {
+  const [query, setQuery] = useState(initialQuery);
+  const [categoryId, setCategoryId] = useState<CategoryId | 'all'>(initialCategory);
+  const [city, setCity] = useState(initialCity);
+  const [rentalUnit, setRentalUnit] = useState<RentalUnit>('daily');
+  const [maxPrice, setMaxPrice] = useState<number>(6_000_000);
+  const [maxDeposit, setMaxDeposit] = useState<number>(30_000_000);
+  const [verifiedOnly, setVerifiedOnly] = useState(false);
+  const [condition, setCondition] = useState<ProductCondition | 'all'>('all');
+  const [availableDate, setAvailableDate] = useState('');
+  const [sortBy, setSortBy] = useState<SortKey>('newest');
+  const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const [showSkeletonPreview, setShowSkeletonPreview] = useState(false);
+
+  const resetFilters = () => {
+    setQuery('');
+    setCategoryId('all');
+    setCity('همه شهرها');
+    setRentalUnit('daily');
+    setMaxPrice(6_000_000);
+    setMaxDeposit(30_000_000);
+    setVerifiedOnly(false);
+    setCondition('all');
+    setAvailableDate('');
+    setSortBy('newest');
+  };
+
+  const filteredListings = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const list = listings.filter((item) => {
+      if (q) {
+        const hay = `${item.title} ${item.description} ${item.city} ${item.neighborhood} ${item.brand ?? ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      if (categoryId !== 'all' && item.categoryId !== categoryId) return false;
+      if (city !== 'همه شهرها' && item.city !== city) return false;
+      if (item.priceDaily > maxPrice) return false;
+      if (item.deposit > maxDeposit) return false;
+      if (verifiedOnly && !owners[item.ownerId]?.verified) return false;
+      if (condition !== 'all' && item.condition !== condition) return false;
+      if (rentalUnit === 'weekly' && !item.priceWeekly) return false;
+      if (rentalUnit === 'monthly' && !item.priceMonthly) return false;
+      return true;
+    });
+
+    return list.sort((a, b) => {
+      if (sortBy === 'cheapest') return a.priceDaily - b.priceDaily;
+      if (sortBy === 'highest-rated') return b.rating - a.rating;
+      if (sortBy === 'popular') return b.reviewCount - a.reviewCount;
+      return (b.isNew ? 1 : 0) - (a.isNew ? 1 : 0);
+    });
+  }, [listings, query, categoryId, city, maxPrice, maxDeposit, verifiedOnly, condition, rentalUnit, sortBy, owners]);
+
+  const filterBody = (
+    <div className="space-y-6 text-sm">
+      <div className="space-y-2">
+        <label className="block font-semibold text-xs text-slate-500 dark:text-slate-400">دسته‌بندی</label>
+        <select
+          value={categoryId}
+          onChange={(e) => setCategoryId(e.target.value as CategoryId | 'all')}
+          className="w-full h-10 px-3 rounded-xl bg-slate-50 dark:bg-slate-900 border border-[#E2E8F0] dark:border-[#1E293B] outline-none"
+        >
+          <option value="all">همه دسته‌ها</option>
+          {CATEGORIES.map((cat) => (
+            <option key={cat.id} value={cat.id}>
+              {cat.name}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      <div className="space-y-2">
+        <label className="block font-semibold text-xs text-slate-500 dark:text-slate-400">شهر</label>
+        <select
+          value={city}
+          onChange={(e) => setCity(e.target.value)}
+          className="w-full h-10 px-3 rounded-xl bg-slate-50 dark:bg-slate-900 border border-[#E2E8F0] dark:border-[#1E293B] outline-none"
+        >
+          {CITIES.map((c) => (
+            <option key={c} value={c}>
+              {c}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      <div className="space-y-2">
+        <label className="block font-semibold text-xs text-slate-500 dark:text-slate-400">نوع اجاره</label>
+        <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs">
+          {[
+            { id: 'daily', label: 'روزانه' },
+            { id: 'weekly', label: 'هفتگی' },
+            { id: 'monthly', label: 'ماهانه' },
+          ].map((u) => (
+            <button
+              key={u.id}
+              type="button"
+              onClick={() => setRentalUnit(u.id as RentalUnit)}
+              className={`py-1.5 rounded-lg font-medium transition-colors cursor-pointer ${
+                rentalUnit === u.id
+                  ? 'bg-white dark:bg-slate-700 text-[#0F766E] dark:text-[#2DD4BF] shadow-xs'
+                  : 'text-slate-600 dark:text-slate-400'
+              }`}
+            >
+              {u.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="space-y-2">
+        <div className="flex items-center justify-between text-xs">
+          <span className="font-semibold text-slate-500 dark:text-slate-400">حداکثر اجاره روزانه</span>
+          <span className="font-bold text-[#0F766E] dark:text-[#2DD4BF] tabular-nums">
+            {formatToman(maxPrice)}
+          </span>
+        </div>
+        <input
+          type="range"
+          min={200_000}
+          max={6_000_000}
+          step={100_000}
+          value={maxPrice}
+          onChange={(e) => setMaxPrice(Number(e.target.value))}
+          className="w-full accent-[#14B8A6] cursor-pointer"
+        />
+      </div>
+
+      <div className="space-y-2">
+        <div className="flex items-center justify-between text-xs">
+          <span className="font-semibold text-slate-500 dark:text-slate-400">حداکثر ودیعه</span>
+          <span className="font-bold tabular-nums">{formatToman(maxDeposit)}</span>
+        </div>
+        <input
+          type="range"
+          min={2_000_000}
+          max={30_000_000}
+          step={1_000_000}
+          value={maxDeposit}
+          onChange={(e) => setMaxDeposit(Number(e.target.value))}
+          className="w-full accent-[#14B8A6] cursor-pointer"
+        />
+      </div>
+
+      <div className="space-y-2">
+        <label className="block font-semibold text-xs text-slate-500 dark:text-slate-400">وضعیت کالا</label>
+        <select
+          value={condition}
+          onChange={(e) => setCondition(e.target.value as ProductCondition | 'all')}
+          className="w-full h-10 px-3 rounded-xl bg-slate-50 dark:bg-slate-900 border border-[#E2E8F0] dark:border-[#1E293B] outline-none"
+        >
+          <option value="all">همه وضعیت‌ها</option>
+          <option value="نو">نو</option>
+          <option value="در حد نو">در حد نو</option>
+          <option value="کارکرده تمیز">کارکرده تمیز</option>
+          <option value="خوب">خوب</option>
+        </select>
+      </div>
+
+      <div className="space-y-2">
+        <label className="block font-semibold text-xs text-slate-500 dark:text-slate-400">تاریخ شروع مدنظر</label>
+        <input
+          type="date"
+          value={availableDate}
+          onChange={(e) => setAvailableDate(e.target.value)}
+          className="w-full h-10 px-3 rounded-xl bg-slate-50 dark:bg-slate-900 border border-[#E2E8F0] dark:border-[#1E293B] outline-none"
+        />
+      </div>
+
+      <label className="flex items-center justify-between gap-3 py-2 cursor-pointer">
+        <span className="text-sm font-medium">فقط مالکان تأیید شده</span>
+        <input
+          type="checkbox"
+          checked={verifiedOnly}
+          onChange={(e) => setVerifiedOnly(e.target.checked)}
+          className="w-4 h-4 accent-[#14B8A6] rounded cursor-pointer"
+        />
+      </label>
+
+      <button
+        type="button"
+        onClick={resetFilters}
+        className="w-full py-2.5 rounded-xl border border-[#E2E8F0] dark:border-[#1E293B] hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+      >
+        <RotateCcw className="w-3.5 h-3.5" />
+        <span>پاک کردن فیلترها</span>
+      </button>
+    </div>
+  );
+
+  return (
+    <div className={`max-w-7xl mx-auto ${compactMobile ? 'px-4 py-4' : 'px-4 sm:px-6 lg:px-8 py-8'} space-y-6`}>
+      {/* Top Search & Controls */}
+      <div className="space-y-4">
+        <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center">
+          <div className="flex-1 flex items-center gap-2.5 px-4 h-12 rounded-2xl bg-white dark:bg-[#111827] border border-[#E2E8F0] dark:border-[#1E293B]">
+            <Search className="w-5 h-5 text-slate-400 shrink-0" />
+            <input
+              type="text"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="جستجوی نام کالا، برند یا محله..."
+              className="flex-1 bg-transparent text-sm outline-none placeholder:text-slate-400"
+            />
+            {query && (
+              <button
+                type="button"
+                onClick={() => setQuery('')}
+                className="text-slate-400 hover:text-slate-600 cursor-pointer"
+                aria-label="پاک کردن جستجو"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setSheetOpen(true)}
+            className={`${compactMobile ? 'inline-flex' : 'inline-flex lg:hidden'} items-center justify-center gap-2 h-12 px-4 rounded-2xl bg-white dark:bg-[#111827] border border-[#E2E8F0] dark:border-[#1E293B] text-sm font-semibold whitespace-nowrap cursor-pointer`}
+          >
+            <SlidersHorizontal className="w-4 h-4 text-[#0F766E] dark:text-[#2DD4BF]" />
+            <span>فیلترها</span>
+          </button>
+        </div>
+
+        {/* Horizontal Quick Categories */}
+        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
+          <button
+            type="button"
+            onClick={() => setCategoryId('all')}
+            className={`px-3.5 py-2 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 border transition-colors cursor-pointer ${
+              categoryId === 'all'
+                ? 'bg-[#111827] dark:bg-[#14B8A6] text-white border-transparent'
+                : 'bg-white dark:bg-[#111827] border-[#E2E8F0] dark:border-[#1E293B] text-slate-600 dark:text-slate-300'
+            }`}
+          >
+            همه
+          </button>
+          {CATEGORIES.map((cat) => (
+            <button
+              key={cat.id}
+              type="button"
+              onClick={() => setCategoryId(cat.id)}
+              className={`px-3.5 py-2 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 border transition-colors cursor-pointer ${
+                categoryId === cat.id
+                  ? 'bg-[#111827] dark:bg-[#14B8A6] text-white border-transparent'
+                  : 'bg-white dark:bg-[#111827] border-[#E2E8F0] dark:border-[#1E293B] text-slate-600 dark:text-slate-300 hover:border-[#14B8A6]'
+              }`}
+            >
+              {cat.shortName}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Main Split: Right Filters Sidebar (RTL start) + Results */}
+      <div className={`grid grid-cols-1 ${compactMobile ? '' : 'lg:grid-cols-12'} gap-6 items-start`}>
+        {!compactMobile && (
+          <aside className="hidden lg:block lg:col-span-3 rounded-2xl border border-[#E2E8F0] dark:border-[#1E293B] bg-white dark:bg-[#111827] p-5 sticky top-24">
+            <div className="flex items-center justify-between pb-4 mb-5 border-b border-slate-100 dark:border-slate-800">
+              <h2 className="text-sm font-bold inline-flex items-center gap-2">
+                <SlidersHorizontal className="w-4 h-4 text-[#0F766E] dark:text-[#2DD4BF]" />
+                <span>فیلترهای پیشرفته</span>
+              </h2>
+            </div>
+            {filterBody}
+          </aside>
+        )}
+
+        {/* Results area */}
+        <div className={`${compactMobile ? '' : 'lg:col-span-9'} space-y-5`}>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="text-sm text-slate-600 dark:text-slate-400">
+              <strong className="text-[#111827] dark:text-white tabular-nums">
+                {toPersianDigits(filteredListings.length)}
+              </strong>{' '}
+              کالا برای اجاره پیدا شد
+            </div>
+
+            <div className="flex items-center gap-2">
+              <select
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value as SortKey)}
+                aria-label="مرتب‌سازی نتایج"
+                className="h-9 px-3 rounded-xl bg-white dark:bg-[#111827] border border-[#E2E8F0] dark:border-[#1E293B] text-xs font-medium outline-none cursor-pointer"
+              >
+                <option value="newest">جدیدترین</option>
+                <option value="cheapest">ارزان‌ترین</option>
+                <option value="popular">محبوب‌ترین</option>
+                <option value="highest-rated">بیشترین امتیاز</option>
+              </select>
+
+              {!compactMobile && (
+                <div className="hidden sm:inline-flex items-center p-1 rounded-xl bg-slate-200/70 dark:bg-slate-800">
+                  <button
+                    type="button"
+                    onClick={() => setViewMode('grid')}
+                    aria-label="نمای شبکه‌ای"
+                    className={`p-1.5 rounded-lg cursor-pointer ${
+                      viewMode === 'grid'
+                        ? 'bg-white dark:bg-[#111827] text-[#0F766E] dark:text-[#2DD4BF] shadow-xs'
+                        : 'text-slate-500'
+                    }`}
+                  >
+                    <Grid2x2 className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setViewMode('list')}
+                    aria-label="نمای فهرستی"
+                    className={`p-1.5 rounded-lg cursor-pointer ${
+                      viewMode === 'list'
+                        ? 'bg-white dark:bg-[#111827] text-[#0F766E] dark:text-[#2DD4BF] shadow-xs'
+                        : 'text-slate-500'
+                    }`}
+                  >
+                    <List className="w-4 h-4" />
+                  </button>
+                </div>
+              )}
+
+              <button
+                type="button"
+                onClick={() => setShowSkeletonPreview((v) => !v)}
+                className="h-9 px-3 rounded-xl border border-[#E2E8F0] dark:border-[#1E293B] bg-white dark:bg-[#111827] text-xs text-slate-600 dark:text-slate-300 hover:border-[#14B8A6] cursor-pointer whitespace-nowrap"
+                title="مشاهده حالت بارگذاری (اسکلتون)"
+              >
+                {showSkeletonPreview ? 'نمایش نتایج' : 'حالت بارگذاری'}
+              </button>
+            </div>
+          </div>
+
+          {/* Loading Skeleton state preview */}
+          {showSkeletonPreview ? (
+            <div className={`grid grid-cols-1 ${compactMobile ? '' : 'sm:grid-cols-2 xl:grid-cols-3'} gap-5`}>
+              {Array.from({ length: 6 }).map((_, idx) => (
+                <div
+                  key={idx}
+                  className="rounded-2xl border border-[#E2E8F0] dark:border-[#1E293B] bg-white dark:bg-[#111827] overflow-hidden animate-pulse"
+                >
+                  <div className="aspect-[4/3] bg-slate-200 dark:bg-slate-800" />
+                  <div className="p-4 space-y-3">
+                    <div className="h-3 w-1/2 rounded bg-slate-200 dark:bg-slate-800" />
+                    <div className="h-4 w-5/6 rounded bg-slate-200 dark:bg-slate-800" />
+                    <div className="h-4 w-2/3 rounded bg-slate-200 dark:bg-slate-800" />
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : filteredListings.length === 0 ? (
+            <div className="rounded-2xl border border-[#E2E8F0] dark:border-[#1E293B] bg-white dark:bg-[#111827] p-12 text-center space-y-4">
+              <div className="w-14 h-14 rounded-2xl bg-slate-100 dark:bg-slate-800 text-slate-400 mx-auto flex items-center justify-center">
+                <Search className="w-7 h-7" />
+              </div>
+              <h3 className="text-lg font-bold">موردی با فیلترهای انتخابی پیدا نشد</h3>
+              <p className="text-sm text-slate-500 dark:text-slate-400 max-w-md mx-auto">
+                فیلتر قیمت، شهر یا دسته‌بندی را کمی آزادتر کنید تا آگهی‌های بیشتری نمایش داده شود.
+              </p>
+              <button
+                type="button"
+                onClick={resetFilters}
+                className="px-5 py-2.5 rounded-xl bg-[#0F766E] text-white text-sm font-semibold cursor-pointer"
+              >
+                بازنشانی همه فیلترها
+              </button>
+            </div>
+          ) : compactMobile ? (
+            <div className="space-y-3">
+              {filteredListings.map((item) => (
+                <ListingCard
+                  key={item.id}
+                  listing={item}
+                  owner={owners[item.ownerId]}
+                  isFavorite={favorites.includes(item.id)}
+                  onToggleFavorite={onToggleFavorite}
+                  onSelect={onSelectListing}
+                  layout="mobile-horizontal"
+                  concept={concept}
+                />
+              ))}
+            </div>
+          ) : viewMode === 'list' ? (
+            <div className="space-y-4">
+              {filteredListings.map((item) => (
+                <ListingCard
+                  key={item.id}
+                  listing={item}
+                  owner={owners[item.ownerId]}
+                  isFavorite={favorites.includes(item.id)}
+                  onToggleFavorite={onToggleFavorite}
+                  onSelect={onSelectListing}
+                  layout="list"
+                  concept={concept}
+                />
+              ))}
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-5">
+              {filteredListings.map((item) => (
+                <ListingCard
+                  key={item.id}
+                  listing={item}
+                  owner={owners[item.ownerId]}
+                  isFavorite={favorites.includes(item.id)}
+                  onToggleFavorite={onToggleFavorite}
+                  onSelect={onSelectListing}
+                  concept={concept}
+                />
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Mobile Bottom Sheet Filter Drawer */}
+      {sheetOpen && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-end justify-center">
+          <div className="w-full max-w-lg max-h-[85vh] rounded-t-3xl bg-white dark:bg-[#111827] border-t border-[#E2E8F0] dark:border-[#1E293B] flex flex-col overflow-hidden">
+            <div className="p-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
+              <div className="flex items-center gap-2 font-bold text-sm">
+                <SlidersHorizontal className="w-4 h-4 text-[#0F766E] dark:text-[#2DD4BF]" />
+                <span>فیلترهای جستجو</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSheetOpen(false)}
+                className="w-8 h-8 rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-center cursor-pointer"
+                aria-label="بستن فیلترها"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto p-5">{filterBody}</div>
+            <div className="p-4 border-t border-slate-100 dark:border-slate-800 bg-white dark:bg-[#111827]">
+              <button
+                type="button"
+                onClick={() => setSheetOpen(false)}
+                className="w-full py-3 rounded-xl bg-[#0F766E] hover:bg-[#0D625B] text-white text-sm font-bold cursor-pointer"
+              >
+                نمایش {toPersianDigits(filteredListings.length)} نتیجه
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
