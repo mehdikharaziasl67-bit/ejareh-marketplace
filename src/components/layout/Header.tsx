@@ -2,6 +2,8 @@ import React from 'react';
 import {
   Bell,
   Heart,
+  LogIn,
+  LogOut,
   MessageSquare,
   Moon,
   Plus,
@@ -27,6 +29,9 @@ interface HeaderProps {
   mobilePreview: boolean;
   onToggleMobilePreview: () => void;
   onOpenNotifications: () => void;
+  authUser: { fullName: string; email: string } | null;
+  onSignIn: () => void;
+  onSignOut: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -43,6 +48,9 @@ export const Header: React.FC<HeaderProps> = ({
   mobilePreview,
   onToggleMobilePreview,
   onOpenNotifications,
+  authUser,
+  onSignIn,
+  onSignOut,
 }) => {
   const navItems: { id: AppView; label: string }[] = [
     { id: 'home', label: 'خانه' },
@@ -226,14 +234,37 @@ export const Header: React.FC<HeaderProps> = ({
               <span>{darkMode ? 'روشن' : 'تاریک'}</span>
             </button>
 
-            <button
-              type="button"
-              onClick={() => onNavigate('dashboard')}
-              className="inline-flex items-center gap-1.5 px-2 py-1.5 rounded-lg hover:bg-slate-200/60 dark:hover:bg-slate-800 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
-              aria-label="پروفایل"
-            >
-              <User className="w-3.5 h-3.5" />
-            </button>
+            {authUser ? (
+              <div className="inline-flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => onNavigate('dashboard')}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg hover:bg-slate-200/60 dark:hover:bg-slate-800 whitespace-nowrap shrink-0 transition-colors cursor-pointer font-medium"
+                  title={authUser.email}
+                >
+                  <User className="w-3.5 h-3.5 text-[#0F766E] dark:text-[#2DD4BF]" />
+                  <span className="max-w-[110px] truncate">{authUser.fullName}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={onSignOut}
+                  className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-slate-500 hover:text-rose-600 hover:bg-slate-200/60 dark:hover:bg-slate-800 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+                  aria-label="خروج از حساب"
+                  title="خروج از حساب"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={onSignIn}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[#0F766E] dark:text-[#2DD4BF] font-semibold hover:bg-teal-50 dark:hover:bg-teal-950/40 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+              >
+                <LogIn className="w-3.5 h-3.5" />
+                <span>ورود</span>
+              </button>
+            )}
           </div>
         </div>
       </div>

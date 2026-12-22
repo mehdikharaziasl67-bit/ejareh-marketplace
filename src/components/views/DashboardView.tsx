@@ -38,6 +38,7 @@ interface DashboardViewProps {
   onToggleDarkMode: () => void;
   concept: DesignConcept;
   compactMobile?: boolean;
+  authUser?: { id?: string; fullName: string; email: string } | null;
 }
 
 type DashTab =
@@ -68,15 +69,20 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onToggleDarkMode,
   concept,
   compactMobile = false,
+  authUser = null,
 }) => {
   const [tab, setTab] = useState<DashTab>('overview');
-  const [profileName, setProfileName] = useState('کاربر نمونه اجاره');
+  const [profileName, setProfileName] = useState(authUser?.fullName || 'کاربر نمونه اجاره');
   const [profileCity, setProfileCity] = useState('تهران');
   const [savedSettings, setSavedSettings] = useState(false);
 
   const favoriteListings = listings.filter((l) => favorites.includes(l.id));
   const roleRequests = requests.filter((r) => r.roleView === role);
-  const myListings = listings.filter((l) => l.ownerId === 'owner-1' || l.id.startsWith('lst-user-'));
+  const myListings = listings.filter((l) =>
+    authUser?.id
+      ? l.ownerId === authUser.id
+      : l.ownerId === 'owner-1' || l.ownerId === '1' || l.id.startsWith('lst-user-')
+  );
 
   const tabs: { id: DashTab; label: string }[] = [
     { id: 'overview', label: 'خلاصه' },

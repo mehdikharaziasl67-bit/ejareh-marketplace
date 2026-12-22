@@ -8,18 +8,35 @@ import {
   UserCheck,
 } from 'lucide-react';
 
+import { apiSubmitSafetyReport } from '../../lib/api.ts';
+
 export const TrustSafetyView: React.FC = () => {
   const [reportType, setReportType] = useState<'listing' | 'user' | 'dispute'>('listing');
   const [reportRef, setReportRef] = useState('');
   const [reportDesc, setReportDesc] = useState('');
   const [submitted, setSubmitted] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState('');
 
-  const handleReportSubmit = (e: React.FormEvent) => {
+  const handleReportSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!reportDesc.trim()) return;
-    setSubmitted(true);
-    setReportDesc('');
-    setReportRef('');
+    setSubmitting(true);
+    setSubmitError('');
+    try {
+      await apiSubmitSafetyReport({
+        reportType,
+        targetRef: reportRef.trim() || undefined,
+        description: reportDesc.trim(),
+      });
+      setSubmitted(true);
+      setReportDesc('');
+      setReportRef('');
+    } catch (err) {
+      setSubmitError(err instanceof Error ? err.message : 'ثبت گزارش ناموفق بود.');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -157,17 +174,24 @@ export const TrustSafetyView: React.FC = () => {
             />
           </label>
 
+          {submitError && (
+            <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 text-xs text-rose-700 dark:text-rose-300">
+              {submitError}
+            </div>
+          )}
+
           {submitted && (
             <div className="p-3 rounded-xl bg-teal-50 dark:bg-teal-950/40 border border-teal-200 dark:border-teal-800 text-xs text-teal-900 dark:text-teal-200">
-              گزارش در حالت پیش‌نمایش ثبت شد. در نسخه تولیدی برای تیم پشتیبانی ارسال می‌شود.
+              گزارش شما با موفقیت ثبت شد و توسط تیم پشتیبانی بررسی می‌شود.
             </div>
           )}
 
           <button
             type="submit"
-            className="px-6 py-3 rounded-xl bg-[#111827] dark:bg-[#14B8A6] text-white text-sm font-bold cursor-pointer"
+            disabled={submitting}
+            className="px-6 py-3 rounded-xl bg-[#111827] dark:bg-[#14B8A6] text-white text-sm font-bold cursor-pointer disabled:opacity-60"
           >
-            ارسال گزارش
+            {submitting ? 'در حال ارسال...' : 'ارسال گزارش'}
           </button>
         </form>
       </div>

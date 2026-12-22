@@ -1,12 +1,25 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { onAuthStateChanged } from 'firebase/auth';
 import { X } from 'lucide-react';
 import {
   INITIAL_LISTINGS,
   INITIAL_NOTIFICATIONS,
   INITIAL_REQUESTS,
   INITIAL_THREADS,
-  OWNERS,
+  OWNERS as SEED_OWNERS,
 } from './data/mockData';
+import { auth, logOut, signInWithGoogle } from './lib/firebase.ts';
+import {
+  apiCreateListing,
+  apiCreateRentalRequest,
+  apiMarkNotificationsRead,
+  apiOpenConversation,
+  apiSendMessage,
+  apiToggleFavorite,
+  apiUpdateRequestStatus,
+  fetchCurrentUserData,
+  fetchMarketplace,
+} from './lib/api.ts';
 import type {
   AppView,
   CategoryId,
@@ -14,6 +27,7 @@ import type {
   Listing,
   MessageThread,
   NotificationItem,
+  OwnerProfile,
   RentalRequest,
   UserRole,
 } from './types/marketplace';
@@ -39,12 +53,15 @@ export default function App() {
   const [mobilePreview, setMobilePreview] = useState(false);
 
   const [listings, setListings] = useState<Listing[]>(INITIAL_LISTINGS);
-  const [favorites, setFavorites] = useState<string[]>(['lst-1', 'lst-3']);
+  const [owners, setOwners] = useState<Record<string, OwnerProfile>>(SEED_OWNERS);
+  const [favorites, setFavorites] = useState<string[]>([]);
   const [requests, setRequests] = useState<RentalRequest[]>(INITIAL_REQUESTS);
   const [threads, setThreads] = useState<MessageThread[]>(INITIAL_THREADS);
   const [activeThreadId, setActiveThreadId] = useState<string>(INITIAL_THREADS[0].id);
   const [notifications, setNotifications] = useState<NotificationItem[]>(INITIAL_NOTIFICATIONS);
   const [notifOpen, setNotifOpen] = useState(false);
+  const [authUser, setAuthUser] = useState<{ id?: string; fullName: string; email: string } | null>(null);
+  const [apiError, setApiError] = useState<string | null>(null);
 
   // Search params state
   const [searchQuery, setSearchQuery] = useState('');
@@ -57,8 +74,60 @@ export default function App() {
 
   const showToast = (msg: string) => {
     setToast(msg);
-    setTimeout(() => setToast(null), 2800);
+    setTimeout(() => setToast(null), 3000);
   };
+
+  // Load public marketplace data from PostgreSQL backend
+  const reloadMarketplace = async () => {
+    try {
+      const data = await fetchMarketplace();
+      if (data.listings.length > 0) {
+        setListings(data.listings);
+        setOwners(data.owners);
+        setSelectedListingId((prev) =>
+          data.listings.some((l) => l.id === prev) ? prev : data.listings[0].id
+        );
+      }
+      setApiError(null);
+    } catch (err) {
+      console.error('Failed to load marketplace from API:', err);
+      setApiError(
+        err instanceof Error ? err.message : 'دریافت اطلاعات از سرور با خطا مواجه شد.'
+      );
+    }
+  };
+
+  useEffect(() => {
+    void reloadMarketplace();
+  }, []);
+
+  // Subscribe to Firebase Auth and sync user data with PostgreSQL
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, async (fbUser) => {
+      if (!fbUser) {
+        setAuthUser(null);
+        return;
+      }
+      try {
+        const data = await fetchCurrentUserData();
+        setAuthUser({ id: data.user.id, fullName: data.user.fullName, email: data.user.email });
+        setFavorites(data.favorites);
+        setRequests(data.requests);
+        setNotifications(data.notifications);
+        if (data.conversations.length > 0) {
+          setThreads(data.conversations);
+          setActiveThreadId(data.conversations[0].id);
+        }
+      } catch (err) {
+        console.error('Failed to sync user profile:', err);
+        setAuthUser({
+          fullName: fbUser.displayName || fbUser.email?.split('@')[0] || 'کاربر',
+          email: fbUser.email || '',
+        });
+      }
+    });
+    return () => unsubscribe();
+  }, []);
 
   // Sync dark mode and concept attribute on <html>
   useEffect(() => {
@@ -70,6 +139,26 @@ export default function App() {
     }
     root.setAttribute('data-concept', concept);
   }, [darkMode, concept]);
+
+  const handleSignIn = async () => {
+    try {
+      await signInWithGoogle();
+      showToast('با موفقیت وارد حساب کاربری شدید.');
+    } catch (err) {
+      console.error('Google Sign-In failed:', err);
+      showToast('ورود به حساب کاربری انجام نشد.');
+    }
+  };
+
+  const handleSignOut = async () => {
+    await logOut();
+    setAuthUser(null);
+    setFavorites([]);
+    setRequests(INITIAL_REQUESTS);
+    setThreads(INITIAL_THREADS);
+    setNotifications(INITIAL_NOTIFICATIONS);
+    showToast('از حساب کاربری خارج شدید.');
+  };
 
   const handleToggleDarkMode = () => {
     if (concept === 'dark') {
@@ -101,7 +190,21 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const handleToggleFavorite = (id: string) => {
+  const handleToggleFavorite = async (id: string) => {
+    if (authUser && /^\d+$/.test(id)) {
+      try {
+        const res = await apiToggleFavorite(id);
+        setFavorites((prev) =>
+          res.favorited ? [...new Set([...prev, id])] : prev.filter((item) => item !== id)
+        );
+        showToast(res.favorited ? 'به نشان‌شده‌ها اضافه شد.' : 'از نشان‌شده‌ها حذف شد.');
+        return;
+      } catch {
+        showToast('ذخیره نشان‌شده با خطا مواجه شد.');
+        return;
+      }
+    }
+
     setFavorites((prev) => {
       const exists = prev.includes(id);
       showToast(exists ? 'از نشان‌شده‌ها حذف شد.' : 'به نشان‌شده‌ها اضافه شد.');
@@ -125,14 +228,26 @@ export default function App() {
     navigate('detail');
   };
 
-  const handleStartChat = (listing: Listing) => {
+  const handleStartChat = async (listing: Listing) => {
+    if (authUser && /^\d+$/.test(listing.id)) {
+      try {
+        const data = await apiOpenConversation(listing.id);
+        setThreads(data.conversations);
+        setActiveThreadId(data.conversationId);
+        navigate('messages');
+        return;
+      } catch (err) {
+        console.error('Failed to open conversation:', err);
+      }
+    }
+
     const existing = threads.find((t) => t.listingId === listing.id);
     if (existing) {
       setActiveThreadId(existing.id);
       navigate('messages');
       return;
     }
-    const owner = OWNERS[listing.ownerId];
+    const owner = owners[listing.ownerId];
     const newThread: MessageThread = {
       id: `th-${Date.now()}`,
       listingId: listing.id,
@@ -161,10 +276,20 @@ export default function App() {
     navigate('messages');
   };
 
-  const handleSendMessage = (
+  const handleSendMessage = async (
     threadId: string,
     payload: { text?: string; imageUrl?: string; isRentalShortcut?: boolean }
   ) => {
+    if (authUser && /^\d+$/.test(threadId)) {
+      try {
+        await apiSendMessage(threadId, payload);
+      } catch (err) {
+        console.error('Message API error:', err);
+        showToast('ارسال پیام با خطا مواجه شد.');
+        return;
+      }
+    }
+
     const now = toPersianDigits(
       `${new Date().getHours().toString().padStart(2, '0')}:${new Date()
         .getMinutes()
@@ -195,35 +320,107 @@ export default function App() {
     );
   };
 
-  const handleCreateRequest = (req: RentalRequest) => {
+  const handleCreateRequest = async (req: RentalRequest) => {
+    if (authUser && /^\d+$/.test(req.listingId)) {
+      try {
+        await apiCreateRentalRequest({
+          listingId: req.listingId,
+          startDateLabel: req.startDateLabel,
+          endDateLabel: req.endDateLabel,
+          days: req.days,
+        });
+        const refreshed = await fetchCurrentUserData();
+        setRequests(refreshed.requests);
+        setNotifications(refreshed.notifications);
+        showToast('درخواست اجاره شما با موفقیت ثبت شد.');
+        return;
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : 'ثبت درخواست ناموفق بود.');
+        return;
+      }
+    }
+
     setRequests((prev) => [req, ...prev]);
     setNotifications((prev) => [
       {
         id: `nt-${Date.now()}`,
-        title: 'درخواست اجاره آزمایشی ثبت شد',
-        description: `برای «${req.listingTitle}» از ${req.startDateLabel} تا ${req.endDateLabel}.`,
+        title: 'درخواست اجاره ثبت شد',
+        description: `برای «${req.listingTitle}» از ${req.startDateLabel} تا ${req.endDateLabel}. (برای ذخیره دائمی وارد حساب شوید)`,
         timeAgo: 'همین الان',
         read: false,
         type: 'request',
       },
       ...prev,
     ]);
-    showToast('پیش‌نویس درخواست اجاره در داشبورد ثبت شد.');
+    showToast('برای ذخیره دائمی در حساب کاربری، وارد شوید.');
   };
 
-  const handleUpdateRequestStatus = (id: string, status: RentalRequest['status']) => {
+  const handleUpdateRequestStatus = async (id: string, status: RentalRequest['status']) => {
+    if (authUser && /^\d+$/.test(id)) {
+      try {
+        await apiUpdateRequestStatus(id, status);
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : 'تغییر وضعیت ناموفق بود.');
+        return;
+      }
+    }
     setRequests((prev) => prev.map((r) => (r.id === id ? { ...r, status } : r)));
     showToast(`وضعیت درخواست به «${status}» تغییر کرد.`);
   };
 
-  const handlePublishListing = (newListing: Listing) => {
+  const handlePublishListing = async (newListing: Listing) => {
+    if (authUser) {
+      try {
+        const res = await apiCreateListing({
+          title: newListing.title,
+          categoryId: newListing.categoryId,
+          city: newListing.city,
+          neighborhood: newListing.neighborhood,
+          description: newListing.description,
+          brand: newListing.brand,
+          model: newListing.model,
+          condition: newListing.condition,
+          priceDaily: newListing.priceDaily,
+          priceWeekly: newListing.priceWeekly,
+          priceMonthly: newListing.priceMonthly,
+          deposit: newListing.deposit,
+          minDays: newListing.minDays,
+          maxDays: newListing.maxDays,
+          deliveryAvailable: newListing.deliveryAvailable,
+          pickupAvailable: newListing.pickupAvailable,
+          images: newListing.images,
+          hasVideo: Boolean(newListing.hasVideo),
+          artType: newListing.artType || 'camera',
+          rules: newListing.rules,
+          requiredDocs: newListing.requiredDocs,
+          cancellationPolicy: newListing.cancellationPolicy,
+          specs: newListing.specs,
+        });
+        await reloadMarketplace();
+        setSelectedListingId(res.id);
+        showToast('آگهی جدید شما ثبت و منتشر شد.');
+        navigate('detail');
+        return;
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : 'ثبت آگهی ناموفق بود.');
+        return;
+      }
+    }
+
     setListings((prev) => [newListing, ...prev]);
     setSelectedListingId(newListing.id);
-    showToast('آگهی جدید در نسخه پیش‌نمایش منتشر شد.');
+    showToast('آگهی به صورت موقت نمایش داده شد. برای ذخیره دائمی وارد شوید.');
     navigate('detail');
   };
 
-  const handleMarkAllRead = () => {
+  const handleMarkAllRead = async () => {
+    if (authUser) {
+      try {
+        await apiMarkNotificationsRead();
+      } catch {
+        // ignore transient error
+      }
+    }
     setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
   };
 
@@ -263,7 +460,7 @@ export default function App() {
           <SearchResultsView
             key={`${searchQuery}-${searchCategory}-${searchCity}`}
             listings={listings}
-            owners={OWNERS}
+            owners={owners}
             favorites={favorites}
             onToggleFavorite={handleToggleFavorite}
             onSelectListing={handleSelectListing}
@@ -278,9 +475,9 @@ export default function App() {
         return (
           <ProductDetailView
             listing={selectedListing}
-            owner={OWNERS[selectedListing.ownerId]}
+            owner={owners[selectedListing.ownerId]}
             similarListings={similarListings}
-            owners={OWNERS}
+            owners={owners}
             isFavorite={favorites.includes(selectedListing.id)}
             onToggleFavorite={handleToggleFavorite}
             onBack={() => navigate('search')}
@@ -306,7 +503,7 @@ export default function App() {
             role={role}
             onToggleRole={setRole}
             listings={listings}
-            owners={OWNERS}
+            owners={owners}
             favorites={favorites}
             onToggleFavorite={handleToggleFavorite}
             onSelectListing={handleSelectListing}
@@ -321,6 +518,7 @@ export default function App() {
             onToggleDarkMode={handleToggleDarkMode}
             concept={concept}
             compactMobile={compactMobile}
+            authUser={authUser}
           />
         );
       case 'messages':
@@ -345,7 +543,7 @@ export default function App() {
         return (
           <HomeView
             listings={listings}
-            owners={OWNERS}
+            owners={owners}
             favorites={favorites}
             onToggleFavorite={handleToggleFavorite}
             onSelectListing={handleSelectListing}
@@ -378,7 +576,16 @@ export default function App() {
         mobilePreview={mobilePreview}
         onToggleMobilePreview={() => setMobilePreview((prev) => !prev)}
         onOpenNotifications={() => setNotifOpen(true)}
+        authUser={authUser}
+        onSignIn={handleSignIn}
+        onSignOut={handleSignOut}
       />
+
+      {apiError && (
+        <div className="bg-amber-50 dark:bg-amber-950/40 border-b border-amber-200 dark:border-amber-900 px-4 py-2 text-xs text-amber-900 dark:text-amber-300 text-center">
+          {apiError}
+        </div>
+      )}
 
       <main className="flex-1 w-full">
         {mobilePreview ? (
