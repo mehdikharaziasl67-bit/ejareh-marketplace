@@ -99,20 +99,27 @@ export const MobileMenuDrawer: React.FC<MobileMenuDrawerProps> = ({
 
   if (!open) return null;
 
+  const isAdmin = Boolean(authUser?.isAdmin);
+
   const navItems: {
     id: AppView;
     label: string;
     Icon: React.FC<{ className?: string }>;
-  }[] = [
-    { id: 'home', label: 'خانه', Icon: Home },
-    { id: 'search', label: 'آگهی‌ها', Icon: Search },
-    { id: 'guides', label: 'راهنما و مقالات', Icon: BookOpen },
-    { id: 'safety', label: 'اعتماد و امنیت', Icon: ShieldCheck },
-    { id: 'dashboard', label: 'حساب من', Icon: User },
-    ...(authUser?.isAdmin
-      ? [{ id: 'admin' as AppView, label: 'پنل مدیر و درآمدزایی', Icon: ShieldCheck }]
-      : []),
-  ];
+  }[] = isAdmin
+    ? [
+        { id: 'admin', label: 'پنل مدیریت جامع', Icon: ShieldCheck },
+        { id: 'home', label: 'خانه', Icon: Home },
+        { id: 'search', label: 'آگهی‌ها', Icon: Search },
+        { id: 'guides', label: 'راهنما و مقالات', Icon: BookOpen },
+        { id: 'safety', label: 'اعتماد و امنیت', Icon: ShieldCheck },
+      ]
+    : [
+        { id: 'home', label: 'خانه', Icon: Home },
+        { id: 'search', label: 'آگهی‌ها', Icon: Search },
+        { id: 'guides', label: 'راهنما و مقالات', Icon: BookOpen },
+        { id: 'safety', label: 'اعتماد و امنیت', Icon: ShieldCheck },
+        { id: 'dashboard', label: 'حساب من', Icon: User },
+      ];
 
   const handleNav = (view: AppView) => {
     onClose();
@@ -159,16 +166,20 @@ export const MobileMenuDrawer: React.FC<MobileMenuDrawerProps> = ({
           {authUser ? (
             <button
               type="button"
-              onClick={() => handleNav('dashboard')}
+              onClick={() => handleNav(isAdmin ? 'admin' : 'dashboard')}
               className="w-full p-3.5 rounded-2xl bg-slate-50 dark:bg-[#111827] border border-[#E2E8F0] dark:border-[#1E293B] flex items-center gap-3 text-right hover:border-[#14B8A6] transition-colors cursor-pointer"
             >
-              <div className="w-11 h-11 rounded-xl bg-[#111827] dark:bg-[#14B8A6] text-white font-bold text-sm flex items-center justify-center shrink-0">
-                {getCleanInitials(authUser.fullName, authUser.avatarInitials)}
+              <div className="w-11 h-11 rounded-xl bg-[#0F766E] dark:bg-[#14B8A6] text-white font-bold text-sm flex items-center justify-center shrink-0">
+                {isAdmin ? <ShieldCheck className="w-5 h-5" /> : getCleanInitials(authUser.fullName, authUser.avatarInitials)}
               </div>
               <div className="min-w-0 flex-1">
-                <div className="font-bold text-sm truncate">{authUser.fullName}</div>
+                <div className="font-bold text-sm truncate">
+                  {isAdmin ? `مدیر سایت: ${authUser.fullName}` : authUser.fullName}
+                </div>
                 <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5 tabular-nums">
-                  {authUser.phone
+                  {isAdmin
+                    ? 'دسترسی کامل مدیریت سایت'
+                    : authUser.phone
                     ? toPersianDigits(authUser.phone)
                     : authUser.email || authUser.city || 'حساب کاربری فعال'}
                 </div>
@@ -194,36 +205,38 @@ export const MobileMenuDrawer: React.FC<MobileMenuDrawerProps> = ({
             </div>
           )}
 
-          {/* Active Role Toggle */}
-          <div className="space-y-2">
-            <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 px-1">
-              نقش فعال
+          {/* Active Role Toggle (hidden for admin — admin operates strictly as Site Manager) */}
+          {!isAdmin && (
+            <div className="space-y-2">
+              <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 px-1">
+                نقش فعال
+              </div>
+              <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-100 dark:bg-[#111827] border border-[#E2E8F0] dark:border-[#1E293B] text-xs">
+                <button
+                  type="button"
+                  onClick={() => onToggleRole('renter')}
+                  className={`h-9 rounded-lg font-semibold transition-colors cursor-pointer ${
+                    role === 'renter'
+                      ? 'bg-white dark:bg-slate-800 text-[#0F766E] dark:text-[#2DD4BF] shadow-xs'
+                      : 'text-slate-600 dark:text-slate-400'
+                  }`}
+                >
+                  اجاره‌کننده
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onToggleRole('owner')}
+                  className={`h-9 rounded-lg font-semibold transition-colors cursor-pointer ${
+                    role === 'owner'
+                      ? 'bg-white dark:bg-slate-800 text-[#0F766E] dark:text-[#2DD4BF] shadow-xs'
+                      : 'text-slate-600 dark:text-slate-400'
+                  }`}
+                >
+                  صاحب کالا
+                </button>
+              </div>
             </div>
-            <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-100 dark:bg-[#111827] border border-[#E2E8F0] dark:border-[#1E293B] text-xs">
-              <button
-                type="button"
-                onClick={() => onToggleRole('renter')}
-                className={`h-9 rounded-lg font-semibold transition-colors cursor-pointer ${
-                  role === 'renter'
-                    ? 'bg-white dark:bg-slate-800 text-[#0F766E] dark:text-[#2DD4BF] shadow-xs'
-                    : 'text-slate-600 dark:text-slate-400'
-                }`}
-              >
-                اجاره‌کننده
-              </button>
-              <button
-                type="button"
-                onClick={() => onToggleRole('owner')}
-                className={`h-9 rounded-lg font-semibold transition-colors cursor-pointer ${
-                  role === 'owner'
-                    ? 'bg-white dark:bg-slate-800 text-[#0F766E] dark:text-[#2DD4BF] shadow-xs'
-                    : 'text-slate-600 dark:text-slate-400'
-                }`}
-              >
-                صاحب کالا
-              </button>
-            </div>
-          </div>
+          )}
 
           {/* Primary Navigation */}
           <nav aria-label="بخش‌های اصلی" className="space-y-1">
@@ -256,38 +269,42 @@ export const MobileMenuDrawer: React.FC<MobileMenuDrawerProps> = ({
 
           {/* Personal Activity Links */}
           <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-1">
-            <button
-              type="button"
-              onClick={() => handleNav('messages')}
-              className="w-full px-3 h-11 rounded-xl flex items-center justify-between text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800/70 transition-colors cursor-pointer"
-            >
-              <span className="inline-flex items-center gap-3">
-                <MessageSquare className="w-[18px] h-[18px] shrink-0 text-slate-500" />
-                <span>گفتگوها</span>
-              </span>
-              {unreadMessages > 0 && (
-                <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-[#0F766E] text-white text-[11px] font-bold flex items-center justify-center tabular-nums">
-                  {toPersianDigits(unreadMessages)}
-                </span>
-              )}
-            </button>
+            {!isAdmin && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => handleNav('messages')}
+                  className="w-full px-3 h-11 rounded-xl flex items-center justify-between text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800/70 transition-colors cursor-pointer"
+                >
+                  <span className="inline-flex items-center gap-3">
+                    <MessageSquare className="w-[18px] h-[18px] shrink-0 text-slate-500" />
+                    <span>گفتگوها</span>
+                  </span>
+                  {unreadMessages > 0 && (
+                    <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-[#0F766E] text-white text-[11px] font-bold flex items-center justify-center tabular-nums">
+                      {toPersianDigits(unreadMessages)}
+                    </span>
+                  )}
+                </button>
 
-            <button
-              type="button"
-              onClick={() => {
-                onClose();
-                onOpenFavorites();
-              }}
-              className="w-full px-3 h-11 rounded-xl flex items-center justify-between text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800/70 transition-colors cursor-pointer"
-            >
-              <span className="inline-flex items-center gap-3">
-                <Heart className="w-[18px] h-[18px] shrink-0 text-slate-500" />
-                <span>نشان‌شده‌ها</span>
-              </span>
-              <span className="text-xs font-semibold text-slate-500 tabular-nums">
-                {toPersianDigits(favoriteCount)}
-              </span>
-            </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenFavorites();
+                  }}
+                  className="w-full px-3 h-11 rounded-xl flex items-center justify-between text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800/70 transition-colors cursor-pointer"
+                >
+                  <span className="inline-flex items-center gap-3">
+                    <Heart className="w-[18px] h-[18px] shrink-0 text-slate-500" />
+                    <span>نشان‌شده‌ها</span>
+                  </span>
+                  <span className="text-xs font-semibold text-slate-500 tabular-nums">
+                    {toPersianDigits(favoriteCount)}
+                  </span>
+                </button>
+              </>
+            )}
 
             <button
               type="button"
@@ -309,15 +326,17 @@ export const MobileMenuDrawer: React.FC<MobileMenuDrawerProps> = ({
             </button>
           </div>
 
-          {/* Primary Create Listing Action */}
-          <button
-            type="button"
-            onClick={() => handleNav('wizard')}
-            className="w-full h-11 rounded-xl bg-[#0F766E] hover:bg-[#0D625B] dark:bg-[#14B8A6] text-white text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
-          >
-            <Plus className="w-4 h-4" />
-            <span>ثبت آگهی جدید</span>
-          </button>
+          {/* Primary Action */}
+          {!isAdmin && (
+            <button
+              type="button"
+              onClick={() => handleNav('wizard')}
+              className="w-full h-11 rounded-xl bg-[#0F766E] hover:bg-[#0D625B] dark:bg-[#14B8A6] text-white text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              <span>ثبت آگهی جدید</span>
+            </button>
+          )}
         </div>
 
         {/* Footer Settings */}

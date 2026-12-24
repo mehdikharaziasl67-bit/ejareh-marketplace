@@ -1,12 +1,16 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  CalendarPlus,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  Edit3,
+  ExternalLink,
   Flame,
   Image as ImageIcon,
   Layers,
   PauseCircle,
+  Save,
   Search,
   ShieldAlert,
   Trash2,
@@ -17,6 +21,22 @@ import { formatToman, toPersianDigits } from '../../utils/format';
 
 type ListingItem = AdminOverviewPayload['listings'][number];
 type ReportItem = AdminOverviewPayload['reports'][number];
+
+export type AdminListingUpdatePatch = {
+  title?: string;
+  description?: string;
+  city?: string;
+  neighborhood?: string;
+  priceDaily?: number;
+  priceWeekly?: number | null;
+  priceMonthly?: number | null;
+  deposit?: number;
+  status?: 'active' | 'paused' | 'expired' | 'pending_payment' | 'pending_review' | 'rejected';
+  isUrgent?: boolean;
+  isPelle?: boolean;
+  paymentStatus?: 'paid' | 'pending_payment' | 'waived';
+  extendDays?: number;
+};
 
 type FilterKey =
   | 'all'
@@ -77,12 +97,14 @@ interface AdminListingsQueueProps {
   reports: ReportItem[];
   busyKey: string | null;
   initialFilter?: FilterKey;
+  initialQuery?: string;
   focusSection?: 'listings' | 'reports';
+  onOpenListing?: (listingId: string) => void;
   onApprove: (listingId: string) => Promise<void>;
   onReject: (listingId: string, reason: string, sendEmergencySms?: boolean) => Promise<void>;
   onModerate: (
     listingId: string,
-    patch: { status?: 'active' | 'paused'; isUrgent?: boolean; isPelle?: boolean },
+    patch: AdminListingUpdatePatch,
     toastMsg: string
   ) => Promise<void>;
   onDelete: (listingId: string) => Promise<void>;
@@ -94,7 +116,9 @@ export const AdminListingsQueue: React.FC<AdminListingsQueueProps> = ({
   reports,
   busyKey,
   initialFilter = 'all',
+  initialQuery = '',
   focusSection = 'listings',
+  onOpenListing,
   onApprove,
   onReject,
   onModerate,
@@ -103,8 +127,62 @@ export const AdminListingsQueue: React.FC<AdminListingsQueueProps> = ({
 }) => {
   const reportsRef = useRef<HTMLDivElement>(null);
   const [filter, setFilter] = useState<FilterKey>(initialFilter);
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useState(initialQuery);
   const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editForm, setEditForm] = useState<{
+    title: string;
+    city: string;
+    neighborhood: string;
+    priceDaily: number;
+    priceWeekly: string;
+    priceMonthly: string;
+    deposit: number;
+    description: string;
+    status: 'active' | 'paused' | 'expired' | 'pending_payment' | 'pending_review' | 'rejected';
+    paymentStatus: 'paid' | 'pending_payment' | 'waived';
+  } | null>(null);
+
+  const openEditForm = (item: ListingItem) => {
+    setEditingId(item.id);
+    setExpandedId(item.id);
+    setRejectingId(null);
+    setEditForm({
+      title: item.title,
+      city: item.city,
+      neighborhood: item.neighborhood ?? '',
+      priceDaily: item.priceDaily ?? 0,
+      priceWeekly: item.priceWeekly ? String(item.priceWeekly) : '',
+      priceMonthly: item.priceMonthly ? String(item.priceMonthly) : '',
+      deposit: item.deposit ?? 0,
+      description: item.description ?? '',
+      status: item.status as 'active' | 'paused' | 'expired' | 'pending_payment' | 'pending_review' | 'rejected',
+      paymentStatus: (item.paymentStatus as 'paid' | 'pending_payment' | 'waived') || 'paid',
+    });
+  };
+
+  const handleSaveEdit = async (e: React.FormEvent, listingId: string) => {
+    e.preventDefault();
+    if (!editForm) return;
+    await onModerate(
+      listingId,
+      {
+        title: editForm.title.trim(),
+        city: editForm.city.trim(),
+        neighborhood: editForm.neighborhood.trim(),
+        priceDaily: Math.max(0, Number(editForm.priceDaily) || 0),
+        priceWeekly: editForm.priceWeekly.trim() ? Math.max(0, Number(editForm.priceWeekly) || 0) : null,
+        priceMonthly: editForm.priceMonthly.trim() ? Math.max(0, Number(editForm.priceMonthly) || 0) : null,
+        deposit: Math.max(0, Number(editForm.deposit) || 0),
+        description: editForm.description.trim(),
+        status: editForm.status,
+        paymentStatus: editForm.paymentStatus,
+      },
+      'تغییرات کامل آگهی با موفقیت ذخیره شد.'
+    );
+    setEditingId(null);
+    setEditForm(null);
+  };
 
   useEffect(() => {
     if (focusSection === 'reports' && reportsRef.current) {
@@ -323,19 +401,228 @@ export const AdminListingsQueue: React.FC<AdminListingsQueueProps> = ({
                     </div>
                   </div>
 
-                  {/* Expandable Description & Details */}
+                  {/* Expandable Complete Listing Details & Inline Full Editor */}
                   {isExpanded && (
-                    <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-[#E2E8F0] dark:border-[#1E293B] space-y-2 text-slate-700 dark:text-slate-200">
-                      <div className="font-bold">توضیحات ثبت‌شده توسط مالک:</div>
-                      <p className="leading-6 whitespace-pre-line">
-                        {item.description || 'توضیحاتی ثبت نشده است.'}
-                      </p>
-                      <div className="pt-2 border-t border-slate-200 dark:border-slate-800 flex flex-wrap gap-x-4 gap-y-1 text-slate-500">
-                        <span>هزینه ثبت: {formatToman(item.listingFeeAmount)}</span>
-                        {item.guaranteeType && <span>نوع ضمانت: {item.guaranteeType}</span>}
-                        {item.requiredDocs && <span>مدارک لازم: {item.requiredDocs}</span>}
-                        {item.reviewedAt && <span>آخرین بررسی: {item.reviewedAt}</span>}
+                    <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-900 border border-[#E2E8F0] dark:border-[#1E293B] space-y-4 text-slate-700 dark:text-slate-200">
+                      {/* Full Photos Gallery */}
+                      {item.images && item.images.length > 0 && (
+                        <div className="space-y-1.5">
+                          <div className="font-bold text-slate-600 dark:text-slate-300">
+                            گالری تصاویر آگهی ({toPersianDigits(item.images.length)} تصویر):
+                          </div>
+                          <div className="flex items-center gap-2 overflow-x-auto pb-1">
+                            {item.images.map((src, i) => (
+                              <a
+                                key={`${item.id}-img-${i}`}
+                                href={src}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="w-24 h-20 rounded-lg overflow-hidden border border-slate-200 dark:border-slate-700 shrink-0 hover:ring-2 hover:ring-[#14B8A6]"
+                                title="مشاهده تصویر در ابعاد کامل"
+                              >
+                                <img src={src} alt={`${item.title} ${i + 1}`} className="w-full h-full object-cover" />
+                              </a>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Complete Metadata Grid */}
+                      <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-[11px]">
+                        <div className="p-3 rounded-lg bg-white dark:bg-[#111827] border border-slate-200/80 dark:border-slate-800 space-y-1">
+                          <div className="font-bold text-[#0F766E] dark:text-[#2DD4BF]">اطلاعات کامل مالک</div>
+                          <div>نام: <strong>{item.ownerName}</strong> {item.ownerVerified ? '✅ تأییدشده' : ''}</div>
+                          <div>موبایل: <span dir="ltr" className="tabular-nums">{item.ownerPhone || '—'}</span></div>
+                          <div>ایمیل: <span dir="ltr">{item.ownerEmail || '—'}</span></div>
+                          <div>شهر مالک: {item.ownerCity || '—'} · وضعیت هویت: {item.ownerKycStatus || '—'}</div>
+                        </div>
+
+                        <div className="p-3 rounded-lg bg-white dark:bg-[#111827] border border-slate-200/80 dark:border-slate-800 space-y-1 tabular-nums">
+                          <div className="font-bold text-[#0F766E] dark:text-[#2DD4BF]">قیمت‌گذاری و شرایط</div>
+                          <div>روزانه: <strong>{formatToman(item.priceDaily ?? 0)}</strong></div>
+                          <div>هفتگی: {item.priceWeekly ? formatToman(item.priceWeekly) : '—'} · ماهانه: {item.priceMonthly ? formatToman(item.priceMonthly) : '—'}</div>
+                          <div>ودیعه: <strong>{formatToman(item.deposit ?? 0)}</strong> · ارزش اظهارشده: {item.itemDeclaredValue ? formatToman(item.itemDeclaredValue) : '—'}</div>
+                          <div>بازه اجاره: {toPersianDigits(item.minDays ?? 1)} تا {toPersianDigits(item.maxDays ?? 30)} روز · ضریب دیرکرد: {toPersianDigits(item.lateFeeMultiplier ?? 1.5)}×</div>
+                        </div>
+
+                        <div className="p-3 rounded-lg bg-white dark:bg-[#111827] border border-slate-200/80 dark:border-slate-800 space-y-1 tabular-nums">
+                          <div className="font-bold text-[#0F766E] dark:text-[#2DD4BF]">مشخصات، تحویل و آمار</div>
+                          <div>برند/مدل: {[item.brand, item.model].filter(Boolean).join(' ') || '—'} · وضعیت کالا: {item.condition || '—'}</div>
+                          <div>تحویل: {item.pickupAvailable ? 'حضوری ✓' : 'حضوری ✕'} · {item.deliveryAvailable ? 'ارسال ✓' : 'ارسال ✕'}</div>
+                          <div>ضمانت: {item.guaranteeType || '—'} · هزینه ثبت: {formatToman(item.listingFeeAmount)}</div>
+                          <div>آمار: {toPersianDigits(item.requestsCount ?? 0)} درخواست · {toPersianDigits(item.reviewsCount ?? 0)} نظر · {toPersianDigits(item.favoritesCount ?? 0)} نشان‌شده</div>
+                        </div>
                       </div>
+
+                      {/* Description + Specs + Rules */}
+                      <div className="space-y-2">
+                        <div className="font-bold">توضیحات ثبت‌شده توسط مالک:</div>
+                        <p className="leading-6 whitespace-pre-line bg-white dark:bg-[#111827] p-3 rounded-lg border border-slate-200/80 dark:border-slate-800">
+                          {item.description || 'توضیحاتی ثبت نشده است.'}
+                        </p>
+                      </div>
+
+                      {item.specs && item.specs.length > 0 && (
+                        <div className="flex flex-wrap gap-1.5">
+                          {item.specs.map((sp, i) => (
+                            <span
+                              key={`${item.id}-sp-${i}`}
+                              className="px-2.5 py-1 rounded-lg bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 text-[11px]"
+                            >
+                              <span className="text-slate-500">{sp.label}:</span> <strong>{sp.value}</strong>
+                            </span>
+                          ))}
+                        </div>
+                      )}
+
+                      <div className="pt-2 border-t border-slate-200 dark:border-slate-800 flex flex-wrap gap-x-4 gap-y-1 text-slate-500 text-[11px]">
+                        {item.requiredDocs && <span>مدارک لازم: <strong>{item.requiredDocs}</strong></span>}
+                        {item.cancellationPolicy && <span>سیاست لغو: <strong>{item.cancellationPolicy}</strong></span>}
+                        {item.reviewedAt && <span>آخرین بررسی: {item.reviewedAt}</span>}
+                        {item.rules && item.rules.length > 0 && (
+                          <span>قوانین مالک: {item.rules.join(' | ')}</span>
+                        )}
+                      </div>
+
+                      {/* Inline Full Edit Form for Admin */}
+                      {editingId === item.id && editForm && (
+                        <form
+                          onSubmit={(e) => void handleSaveEdit(e, item.id)}
+                          className="p-4 rounded-xl bg-white dark:bg-[#111827] border-2 border-[#14B8A6]/50 space-y-3"
+                        >
+                          <div className="font-bold text-[#0F766E] dark:text-[#2DD4BF] flex items-center gap-1.5">
+                            <Edit3 className="w-4 h-4" />
+                            <span>ویرایش کامل آگهی توسط مدیر</span>
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                            <label className="block space-y-1 sm:col-span-2">
+                              <span className="font-semibold">عنوان آگهی</span>
+                              <input
+                                type="text"
+                                required
+                                value={editForm.title}
+                                onChange={(e) => setEditForm({ ...editForm, title: e.target.value })}
+                                className="w-full h-9 px-3 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 outline-none focus:border-[#14B8A6]"
+                              />
+                            </label>
+                            <label className="block space-y-1">
+                              <span className="font-semibold">وضعیت آگهی</span>
+                              <select
+                                value={editForm.status}
+                                onChange={(e) =>
+                                  setEditForm({
+                                    ...editForm,
+                                    status: e.target.value as typeof editForm.status,
+                                  })
+                                }
+                                className="w-full h-9 px-2.5 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 outline-none"
+                              >
+                                <option value="active">فعال و منتشرشده</option>
+                                <option value="pending_review">در انتظار تأیید مدیر</option>
+                                <option value="pending_payment">در انتظار پرداخت</option>
+                                <option value="paused">متوقف‌شده</option>
+                                <option value="rejected">ردشده</option>
+                                <option value="expired">منقضی‌شده</option>
+                              </select>
+                            </label>
+                            <label className="block space-y-1">
+                              <span className="font-semibold">شهر</span>
+                              <input
+                                type="text"
+                                required
+                                value={editForm.city}
+                                onChange={(e) => setEditForm({ ...editForm, city: e.target.value })}
+                                className="w-full h-9 px-3 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 outline-none"
+                              />
+                            </label>
+                            <label className="block space-y-1">
+                              <span className="font-semibold">محله</span>
+                              <input
+                                type="text"
+                                value={editForm.neighborhood}
+                                onChange={(e) => setEditForm({ ...editForm, neighborhood: e.target.value })}
+                                className="w-full h-9 px-3 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 outline-none"
+                              />
+                            </label>
+                            <label className="block space-y-1">
+                              <span className="font-semibold">وضعیت پرداخت</span>
+                              <select
+                                value={editForm.paymentStatus}
+                                onChange={(e) =>
+                                  setEditForm({
+                                    ...editForm,
+                                    paymentStatus: e.target.value as typeof editForm.paymentStatus,
+                                  })
+                                }
+                                className="w-full h-9 px-2.5 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 outline-none"
+                              >
+                                <option value="paid">پرداخت‌شده</option>
+                                <option value="waived">معاف / رایگان</option>
+                                <option value="pending_payment">پرداخت‌نشده</option>
+                              </select>
+                            </label>
+                            <label className="block space-y-1">
+                              <span className="font-semibold">اجاره روزانه (تومان)</span>
+                              <input
+                                type="number"
+                                min={0}
+                                value={editForm.priceDaily}
+                                onChange={(e) => setEditForm({ ...editForm, priceDaily: Number(e.target.value) || 0 })}
+                                className="w-full h-9 px-3 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 outline-none tabular-nums"
+                              />
+                            </label>
+                            <label className="block space-y-1">
+                              <span className="font-semibold">اجاره هفتگی (اختیاری)</span>
+                              <input
+                                type="number"
+                                min={0}
+                                value={editForm.priceWeekly}
+                                onChange={(e) => setEditForm({ ...editForm, priceWeekly: e.target.value })}
+                                className="w-full h-9 px-3 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 outline-none tabular-nums"
+                              />
+                            </label>
+                            <label className="block space-y-1">
+                              <span className="font-semibold">ودیعه (تومان)</span>
+                              <input
+                                type="number"
+                                min={0}
+                                value={editForm.deposit}
+                                onChange={(e) => setEditForm({ ...editForm, deposit: Number(e.target.value) || 0 })}
+                                className="w-full h-9 px-3 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 outline-none tabular-nums"
+                              />
+                            </label>
+                          </div>
+                          <label className="block space-y-1">
+                            <span className="font-semibold">توضیحات آگهی</span>
+                            <textarea
+                              rows={3}
+                              value={editForm.description}
+                              onChange={(e) => setEditForm({ ...editForm, description: e.target.value })}
+                              className="w-full p-2.5 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 outline-none"
+                            />
+                          </label>
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="submit"
+                              disabled={busyKey === `mod-lst-${item.id}`}
+                              className="px-4 py-1.5 rounded-lg bg-[#0F766E] hover:bg-[#0D625B] text-white font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                            >
+                              <Save className="w-3.5 h-3.5" />
+                              <span>ذخیره تغییرات</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingId(null);
+                                setEditForm(null);
+                              }}
+                              className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 cursor-pointer"
+                            >
+                              انصراف
+                            </button>
+                          </div>
+                        </form>
+                      )}
                     </div>
                   )}
 
@@ -481,6 +768,42 @@ export const AdminListingsQueue: React.FC<AdminListingsQueueProps> = ({
 
                     <button
                       type="button"
+                      disabled={busyKey === `mod-lst-${item.id}`}
+                      onClick={() =>
+                        void onModerate(
+                          item.id,
+                          { extendDays: 30, status: 'active' },
+                          'اعتبار آگهی ۳۰ روز تمدید و فعال شد.'
+                        )
+                      }
+                      className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-[#14B8A6] font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                    >
+                      <CalendarPlus className="w-3.5 h-3.5 text-[#0F766E] dark:text-[#2DD4BF]" />
+                      <span>تمدید ۳۰ روز</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => openEditForm(item)}
+                      className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-[#14B8A6] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Edit3 className="w-3.5 h-3.5" />
+                      <span>ویرایش کامل</span>
+                    </button>
+
+                    {onOpenListing && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenListing(item.id)}
+                        className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-[#14B8A6] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" />
+                        <span>صفحه آگهی</span>
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
                       onClick={() => setExpandedId(isExpanded ? null : item.id)}
                       className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 font-semibold inline-flex items-center gap-1 cursor-pointer"
                     >
@@ -492,7 +815,7 @@ export const AdminListingsQueue: React.FC<AdminListingsQueueProps> = ({
                       ) : (
                         <>
                           <ChevronDown className="w-3.5 h-3.5" />
-                          <span>بررسی متن کامل</span>
+                          <span>جزئیات کامل آگهی</span>
                         </>
                       )}
                     </button>

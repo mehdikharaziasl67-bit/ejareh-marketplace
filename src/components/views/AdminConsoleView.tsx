@@ -3,10 +3,17 @@ import {
   ArrowRight,
   Ban,
   BarChart3,
+  Bell,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   CreditCard,
+  Edit3,
+  FileText,
   Plus,
+  Save,
   Search,
+  Send,
   Shield,
   ShieldCheck,
   Trash2,
@@ -19,6 +26,7 @@ import {
   apiAdminDeleteListing,
   apiAdminDeleteOrder,
   apiAdminFetchCms,
+  apiAdminNotifyUser,
   apiAdminReviewKyc,
   apiAdminReviewListing,
   apiAdminReviewOrder,
@@ -39,13 +47,14 @@ import type {
 import { formatToman, toPersianDigits } from '../../utils/format';
 import { AdminContentManager } from '../admin/AdminContentManager';
 import { AdminGuidesManager } from '../admin/AdminGuidesManager';
-import { AdminListingsQueue } from '../admin/AdminListingsQueue';
+import { AdminListingsQueue, type AdminListingUpdatePatch } from '../admin/AdminListingsQueue';
 import { AdminPromoSmsManager } from '../admin/AdminPromoSmsManager';
 import { AdminRevenuePanel } from '../admin/AdminRevenuePanel';
 import { AdminRulesManager } from '../admin/AdminRulesManager';
 
 interface AdminConsoleViewProps {
   onBack: () => void;
+  onOpenListing?: (listingId: string) => void;
   onShowToast: (msg: string) => void;
   onSettingsUpdated?: (next: MonetizationSettings) => void;
   onCmsUpdated?: (next: SiteCmsPayload) => void;
@@ -59,6 +68,7 @@ type AdminTab =
   | 'rules'
   | 'guides'
   | 'orders'
+  | 'requests'
   | 'users'
   | 'listings'
   | 'promos'
@@ -94,21 +104,38 @@ const KYC_STATUS_LABEL: Record<string, string> = {
 
 export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
   onBack,
+  onOpenListing,
   onShowToast,
   onSettingsUpdated,
   onCmsUpdated,
   onMarketplaceChanged,
 }) => {
-  const [tab, setTab] = useState<AdminTab>('settings');
+  const [tab, setTab] = useState<AdminTab>('listings');
   const [listingsInitialFilter, setListingsInitialFilter] = useState<
     'all' | 'pending_review' | 'active'
   >('all');
+  const [listingsInitialQuery, setListingsInitialQuery] = useState('');
   const [listingsFocusSection, setListingsFocusSection] = useState<'listings' | 'reports'>('listings');
   const [listingsQueueKey, setListingsQueueKey] = useState(0);
   const [ordersFilter, setOrdersFilter] = useState<OrdersFilter>('all');
   const [ordersQuery, setOrdersQuery] = useState('');
+  const [requestsQuery, setRequestsQuery] = useState('');
   const [usersFilter, setUsersFilter] = useState<UsersFilter>('all');
   const [usersQuery, setUsersQuery] = useState('');
+  const [expandedUserId, setExpandedUserId] = useState<string | null>(null);
+  const [editingUserId, setEditingUserId] = useState<string | null>(null);
+  const [userEditForm, setUserEditForm] = useState<{
+    fullName: string;
+    city: string;
+    email: string;
+    phone: string;
+    monetizationPlan: 'free' | 'pro' | 'agency';
+    adCreditBalance: number;
+    smsOptIn: boolean;
+  } | null>(null);
+  const [notifyingUserId, setNotifyingUserId] = useState<string | null>(null);
+  const [notifyTitle, setNotifyTitle] = useState('');
+  const [notifyDescription, setNotifyDescription] = useState('');
   const [data, setData] = useState<AdminOverviewPayload | null>(null);
   const [cms, setCms] = useState<SiteCmsPayload | null>(null);
   const [settingsForm, setSettingsForm] = useState<MonetizationSettings | null>(null);
@@ -304,7 +331,17 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
 
   const handleUserControl = async (
     userId: string,
-    patch: { isAdmin?: boolean; adCreditDelta?: number },
+    patch: {
+      isAdmin?: boolean;
+      adCreditDelta?: number;
+      adCreditBalance?: number;
+      fullName?: string;
+      city?: string;
+      email?: string;
+      phone?: string | null;
+      monetizationPlan?: 'free' | 'pro' | 'agency';
+      smsOptIn?: boolean;
+    },
     toastMsg: string
   ) => {
     setBusyKey(`usr-ctrl-${userId}`);
@@ -315,6 +352,30 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
       onShowToast(toastMsg);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'بروزرسانی دسترسی کاربر ناموفق بود.');
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handleSendUserNotification = async (e: React.FormEvent, userId: string) => {
+    e.preventDefault();
+    if (notifyTitle.trim().length < 2 || notifyDescription.trim().length < 3) {
+      setError('عنوان و متن اعلان را کامل وارد کنید.');
+      return;
+    }
+    setBusyKey(`usr-notify-${userId}`);
+    setError('');
+    try {
+      await apiAdminNotifyUser(userId, {
+        title: notifyTitle.trim(),
+        description: notifyDescription.trim(),
+      });
+      setNotifyingUserId(null);
+      setNotifyTitle('');
+      setNotifyDescription('');
+      onShowToast('اعلان مستقیم برای کاربر ارسال شد.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'ارسال اعلان ناموفق بود.');
     } finally {
       setBusyKey(null);
     }
@@ -348,11 +409,7 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
 
   const handleModerateListing = async (
     listingId: string,
-    patch: {
-      status?: 'active' | 'paused';
-      isUrgent?: boolean;
-      isPelle?: boolean;
-    },
+    patch: AdminListingUpdatePatch,
     toastMsg: string
   ) => {
     setBusyKey(`mod-lst-${listingId}`);
@@ -393,27 +450,28 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
     });
   };
 
-  const pendingListingsAttention =
-    (data?.stats.pendingReviewListingsCount ?? 0) + (data?.stats.openReportsCount ?? 0);
-
   const tabs: { id: AdminTab; label: string }[] = [
+    {
+      id: 'listings',
+      label: `آگهی‌ها و گزارش‌ها (${toPersianDigits(data?.listings.length ?? 0)})`,
+    },
+    {
+      id: 'users',
+      label: `کاربران و احراز هویت (${toPersianDigits(data?.users.length ?? 0)})`,
+    },
+    {
+      id: 'requests',
+      label: `درخواست‌های اجاره (${toPersianDigits(data?.rentalRequests?.length ?? 0)})`,
+    },
+    {
+      id: 'orders',
+      label: `سفارش‌ها (${toPersianDigits(data?.orders.length ?? 0)})`,
+    },
     { id: 'revenue', label: 'درآمد و سال مالی' },
     { id: 'settings', label: 'تنظیمات درآمدزایی' },
     { id: 'content', label: 'محتوای سایت' },
     { id: 'rules', label: `قوانین و مقررات (${toPersianDigits(cms?.rules.length ?? 0)})` },
     { id: 'guides', label: `مقالات و راهنما (${toPersianDigits(cms?.guides.length ?? 0)})` },
-    {
-      id: 'orders',
-      label: `سفارش‌ها (${toPersianDigits(data?.stats.pendingOrdersCount ?? 0)})`,
-    },
-    {
-      id: 'users',
-      label: `کاربران و احراز هویت (${toPersianDigits(data?.stats.pendingKycCount ?? 0)})`,
-    },
-    {
-      id: 'listings',
-      label: `تأیید آگهی‌ها و گزارش‌ها (${toPersianDigits(pendingListingsAttention)})`,
-    },
     {
       id: 'promos',
       label: `پیامک و تخفیف‌ها (${toPersianDigits(data?.stats.activeCouponsCount ?? 0)})`,
@@ -463,13 +521,29 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
 
   const openListingsTarget = (
     nextFilter: 'all' | 'pending_review' | 'active',
-    focus: 'listings' | 'reports' = 'listings'
+    focus: 'listings' | 'reports' = 'listings',
+    nextQuery = ''
   ) => {
     setListingsInitialFilter(nextFilter);
+    setListingsInitialQuery(nextQuery);
     setListingsFocusSection(focus);
     setListingsQueueKey((k) => k + 1);
     setTab('listings');
   };
+
+  const filteredRentalRequests = (data?.rentalRequests ?? []).filter((r) => {
+    const q = requestsQuery.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      r.requestCode.toLowerCase().includes(q) ||
+      r.listingTitle.toLowerCase().includes(q) ||
+      r.renterName.toLowerCase().includes(q) ||
+      (r.renterPhone ?? '').toLowerCase().includes(q) ||
+      r.ownerName.toLowerCase().includes(q) ||
+      (r.ownerPhone ?? '').toLowerCase().includes(q) ||
+      r.status.toLowerCase().includes(q)
+    );
+  });
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 pb-20 space-y-6">
@@ -482,7 +556,7 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
             className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-[#0F766E] dark:hover:text-[#2DD4BF] cursor-pointer"
           >
             <ArrowRight className="w-4 h-4" />
-            <span>بازگشت به داشبورد</span>
+            <span>مشاهده صفحه اصلی سایت</span>
           </button>
           <h1 className="text-xl sm:text-2xl font-extrabold flex items-center gap-2">
             <Wallet className="w-6 h-6 text-[#0F766E] dark:text-[#2DD4BF]" />
@@ -1179,131 +1253,478 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                     : 'کاربری با این فیلتر یافت نشد.'}
                 </div>
               ) : (
-                filteredUsers.map((u) => (
-                <div
-                  key={u.id}
-                  className="rounded-2xl border border-[#E2E8F0] dark:border-[#1E293B] bg-white dark:bg-[#111827] p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3 text-xs"
-                >
-                  <div className="space-y-1">
-                    <div className="flex flex-wrap items-center gap-2 font-bold text-sm">
-                      <Users className="w-4 h-4 text-[#0F766E] dark:text-[#2DD4BF]" />
-                      <span>{u.fullName}</span>
-                      {u.isAdmin && (
-                        <span className="inline-flex items-center gap-1 text-xs text-[#0F766E] dark:text-[#2DD4BF]">
-                          <Shield className="w-3.5 h-3.5" />
-                          مدیر سایت
-                        </span>
-                      )}
-                      {u.verified && (
-                        <span className="inline-flex items-center gap-1 text-xs text-emerald-700 dark:text-emerald-400">
-                          <ShieldCheck className="w-3.5 h-3.5" />
-                          تأییدشده
-                        </span>
-                      )}
-                      {u.isBlacklisted && (
-                        <span className="inline-flex items-center gap-1 text-xs text-rose-600">
-                          <Ban className="w-3.5 h-3.5" />
-                          مسدود
-                        </span>
-                      )}
-                    </div>
-                    <div className="text-slate-500 tabular-nums">
-                      {u.phone || 'بدون موبایل'} · {u.email || 'بدون ایمیل'} · کد ملی: {u.nationalCode || 'ثبت‌نشده'} · ۴ رقم کارت: {u.bankCardLast4 || '—'}
-                    </div>
-                    <div className="text-slate-500 tabular-nums">
-                      وضعیت هویت: <strong>{KYC_STATUS_LABEL[u.kycStatus] || u.kycStatus}</strong> · امتیاز اجاره‌گیرنده: {toPersianDigits(u.renterRating.toFixed(1))} ({toPersianDigits(u.renterReviewCount)}) · اعتبار آگهی: {toPersianDigits(u.adCreditBalance)}
-                    </div>
-                  </div>
+                filteredUsers.map((u) => {
+                  const isUserExpanded = expandedUserId === u.id;
+                  const isEditingThisUser = editingUserId === u.id && userEditForm;
+                  const isNotifyingThisUser = notifyingUserId === u.id;
+                  return (
+                    <div
+                      key={u.id}
+                      className="rounded-2xl border border-[#E2E8F0] dark:border-[#1E293B] bg-white dark:bg-[#111827] p-4 space-y-3 text-xs"
+                    >
+                      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                        <div className="space-y-1">
+                          <div className="flex flex-wrap items-center gap-2 font-bold text-sm">
+                            <Users className="w-4 h-4 text-[#0F766E] dark:text-[#2DD4BF]" />
+                            <span>{u.fullName}</span>
+                            {u.isAdmin && (
+                              <span className="inline-flex items-center gap-1 text-xs text-[#0F766E] dark:text-[#2DD4BF]">
+                                <Shield className="w-3.5 h-3.5" />
+                                مدیر سایت
+                              </span>
+                            )}
+                            {u.verified && (
+                              <span className="inline-flex items-center gap-1 text-xs text-emerald-700 dark:text-emerald-400">
+                                <ShieldCheck className="w-3.5 h-3.5" />
+                                تأییدشده
+                              </span>
+                            )}
+                            {u.isBlacklisted && (
+                              <span className="inline-flex items-center gap-1 text-xs text-rose-600">
+                                <Ban className="w-3.5 h-3.5" />
+                                مسدود
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-slate-500 tabular-nums">
+                            {u.phone || 'بدون موبایل'} · {u.email || 'بدون ایمیل'} · شهر: {u.city || '—'} · کد ملی: {u.nationalCode || 'ثبت‌نشده'} · ۴ رقم کارت: {u.bankCardLast4 || '—'}
+                          </div>
+                          <div className="text-slate-500 tabular-nums flex flex-wrap gap-x-2 gap-y-0.5">
+                            <span>وضعیت هویت: <strong>{KYC_STATUS_LABEL[u.kycStatus] || u.kycStatus}</strong></span>
+                            <span>·</span>
+                            <span>آگهی‌ها: <strong>{toPersianDigits(u.listingsCount ?? 0)}</strong> ({toPersianDigits(u.activeListingsCount ?? 0)} فعال)</span>
+                            <span>·</span>
+                            <span>سفارش‌ها: <strong>{toPersianDigits(u.ordersCount ?? 0)}</strong> ({formatToman(u.totalSpent ?? 0)})</span>
+                            <span>·</span>
+                            <span>درخواست اجاره: <strong>{toPersianDigits((u.requestsAsRenter ?? 0) + (u.requestsAsOwner ?? 0))}</strong></span>
+                            <span>·</span>
+                            <span>اعتبار آگهی: <strong>{toPersianDigits(u.adCreditBalance)}</strong></span>
+                          </div>
+                        </div>
 
-                  <div className="flex flex-wrap items-center gap-2 shrink-0">
-                    <button
-                      type="button"
-                      disabled={busyKey === `usr-ctrl-${u.id}`}
-                      onClick={() =>
-                        void handleUserControl(
-                          u.id,
-                          { adCreditDelta: 1 },
-                          `۱ اعتبار آگهی به «${u.fullName}» اضافه شد.`
-                        )
-                      }
-                      className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:border-[#14B8A6] font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
-                    >
-                      <Plus className="w-3 h-3" />
-                      <span>۱ اعتبار</span>
-                    </button>
-                    <button
-                      type="button"
-                      disabled={busyKey === `usr-ctrl-${u.id}`}
-                      onClick={() =>
-                        void handleUserControl(
-                          u.id,
-                          { adCreditDelta: 5 },
-                          `۵ اعتبار آگهی به «${u.fullName}» اضافه شد.`
-                        )
-                      }
-                      className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:border-[#14B8A6] font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
-                    >
-                      <Plus className="w-3 h-3" />
-                      <span>۵ اعتبار</span>
-                    </button>
-                    <button
-                      type="button"
-                      disabled={busyKey === `usr-ctrl-${u.id}`}
-                      onClick={() =>
-                        void handleUserControl(
-                          u.id,
-                          { isAdmin: !u.isAdmin },
-                          u.isAdmin
-                            ? `دسترسی مدیریت «${u.fullName}» لغو شد.`
-                            : `«${u.fullName}» به مدیر سایت ارتقا یافت.`
-                        )
-                      }
-                      className={`px-2.5 py-1.5 rounded-lg border font-semibold cursor-pointer disabled:opacity-50 ${
-                        u.isAdmin
-                          ? 'border-amber-300 text-amber-700 dark:text-amber-400'
-                          : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200'
-                      }`}
-                    >
-                      {u.isAdmin ? 'لغو مدیریت' : 'اعطای مدیریت'}
-                    </button>
-                    {(u.kycStatus === 'pending' || u.kycStatus === 'rejected') && (
-                      <>
-                        <button
-                          type="button"
-                          disabled={busyKey === `kyc-${u.id}-verify`}
-                          onClick={() => void handleKycAction(u.id, 'verify')}
-                          className="px-3 py-1.5 rounded-lg bg-[#0F766E] text-white font-semibold cursor-pointer"
-                        >
-                          تأیید هویت
-                        </button>
-                        {u.kycStatus === 'pending' && (
+                        <div className="flex flex-wrap items-center gap-2 shrink-0">
                           <button
                             type="button"
-                            disabled={busyKey === `kyc-${u.id}-reject`}
-                            onClick={() => void handleKycAction(u.id, 'reject')}
-                            className="px-3 py-1.5 rounded-lg border border-rose-300 text-rose-600 font-semibold cursor-pointer"
+                            onClick={() => setExpandedUserId(isUserExpanded ? null : u.id)}
+                            className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:border-[#14B8A6] font-semibold inline-flex items-center gap-1 cursor-pointer"
                           >
-                            رد هویت
+                            {isUserExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                            <span>{isUserExpanded ? 'بستن جزئیات' : 'جزئیات و ویرایش'}</span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busyKey === `usr-ctrl-${u.id}`}
+                            onClick={() =>
+                              void handleUserControl(
+                                u.id,
+                                { adCreditDelta: 1 },
+                                `۱ اعتبار آگهی به «${u.fullName}» اضافه شد.`
+                              )
+                            }
+                            className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:border-[#14B8A6] font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                          >
+                            <Plus className="w-3 h-3" />
+                            <span>۱ اعتبار</span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busyKey === `usr-ctrl-${u.id}`}
+                            onClick={() =>
+                              void handleUserControl(
+                                u.id,
+                                { isAdmin: !u.isAdmin },
+                                u.isAdmin
+                                  ? `دسترسی مدیریت «${u.fullName}» لغو شد.`
+                                  : `«${u.fullName}» به مدیر سایت ارتقا یافت.`
+                              )
+                            }
+                            className={`px-2.5 py-1.5 rounded-lg border font-semibold cursor-pointer disabled:opacity-50 ${
+                              u.isAdmin
+                                ? 'border-amber-300 text-amber-700 dark:text-amber-400'
+                                : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200'
+                            }`}
+                          >
+                            {u.isAdmin ? 'لغو مدیریت' : 'اعطای مدیریت'}
+                          </button>
+                          {(u.kycStatus === 'pending' || u.kycStatus === 'rejected' || u.kycStatus === 'unverified') && (
+                            <>
+                              <button
+                                type="button"
+                                disabled={busyKey === `kyc-${u.id}-verify`}
+                                onClick={() => void handleKycAction(u.id, 'verify')}
+                                className="px-3 py-1.5 rounded-lg bg-[#0F766E] text-white font-semibold cursor-pointer"
+                              >
+                                تأیید هویت
+                              </button>
+                              {u.kycStatus === 'pending' && (
+                                <button
+                                  type="button"
+                                  disabled={busyKey === `kyc-${u.id}-reject`}
+                                  onClick={() => void handleKycAction(u.id, 'reject')}
+                                  className="px-3 py-1.5 rounded-lg border border-rose-300 text-rose-600 font-semibold cursor-pointer"
+                                >
+                                  رد هویت
+                                </button>
+                              )}
+                            </>
+                          )}
+                          <button
+                            type="button"
+                            disabled={busyKey === `ban-${u.id}`}
+                            onClick={() =>
+                              void handleToggleUserBan(u.id, u.phone, u.nationalCode, u.isBlacklisted)
+                            }
+                            className={`px-3 py-1.5 rounded-lg font-semibold cursor-pointer ${
+                              u.isBlacklisted
+                                ? 'border border-emerald-400 text-emerald-700 dark:text-emerald-400'
+                                : 'border border-rose-300 text-rose-600 dark:text-rose-400'
+                            }`}
+                          >
+                            {u.isBlacklisted ? 'رفع مسدودیت' : 'مسدودسازی'}
+                          </button>
+                        </div>
+                      </div>
+
+                      {isUserExpanded && (
+                        <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-900 border border-[#E2E8F0] dark:border-[#1E293B] space-y-4">
+                          <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-[11px] tabular-nums">
+                            <div className="p-3 rounded-lg bg-white dark:bg-[#111827] border border-slate-200/80 dark:border-slate-800 space-y-1">
+                              <div className="font-bold text-[#0F766E] dark:text-[#2DD4BF]">مشخصات و هویت</div>
+                              <div>شناسه کاربری: <strong>#{toPersianDigits(u.id)}</strong> · عضویت: {u.createdAt || '—'}</div>
+                              <div>موبایل: <span dir="ltr">{u.phone || '—'}</span> · ایمیل: <span dir="ltr">{u.email || '—'}</span></div>
+                              <div>کد ملی: <span dir="ltr">{u.nationalCode || '—'}</span> · ۴ رقم کارت: <span dir="ltr">{u.bankCardLast4 || '—'}</span></div>
+                              <div>پیامک اطلاع‌رسانی: {u.smsOptIn ? 'فعال ✓' : 'غیرفعال'}</div>
+                            </div>
+                            <div className="p-3 rounded-lg bg-white dark:bg-[#111827] border border-slate-200/80 dark:border-slate-800 space-y-1">
+                              <div className="font-bold text-[#0F766E] dark:text-[#2DD4BF]">وضعیت اشتراک و مالی</div>
+                              <div>بسته فعلی: <strong>{u.monetizationPlan}</strong> {u.planExpiresAt ? `(تا ${u.planExpiresAt})` : ''}</div>
+                              <div>موجودی اعتبار آگهی: <strong>{toPersianDigits(u.adCreditBalance)}</strong></div>
+                              <div>مجموع پرداختی تأییدشده: <strong>{formatToman(u.totalSpent ?? 0)}</strong> ({toPersianDigits(u.ordersCount ?? 0)} سفارش)</div>
+                              {u.blacklistReason && <div className="text-rose-600">دلیل مسدودیت: {u.blacklistReason}</div>}
+                            </div>
+                            <div className="p-3 rounded-lg bg-white dark:bg-[#111827] border border-slate-200/80 dark:border-slate-800 space-y-1">
+                              <div className="font-bold text-[#0F766E] dark:text-[#2DD4BF]">فعالیت در پلتفرم</div>
+                              <div>آگهی‌ها: <strong>{toPersianDigits(u.listingsCount ?? 0)}</strong> ({toPersianDigits(u.activeListingsCount ?? 0)} فعال)</div>
+                              <div>درخواست به‌عنوان اجاره‌گیرنده: <strong>{toPersianDigits(u.requestsAsRenter ?? 0)}</strong></div>
+                              <div>درخواست به‌عنوان صاحب کالا: <strong>{toPersianDigits(u.requestsAsOwner ?? 0)}</strong></div>
+                              <div>اجاره‌های تکمیل‌شده: <strong>{toPersianDigits(u.completedRentals)}</strong> · امتیاز: {toPersianDigits(u.renterRating.toFixed(1))} ({toPersianDigits(u.renterReviewCount)})</div>
+                            </div>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => openListingsTarget('all', 'listings', u.phone || u.fullName)}
+                              className="px-3 py-1.5 rounded-lg bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-700 hover:border-[#14B8A6] font-semibold cursor-pointer"
+                            >
+                              مشاهده آگهی‌های این کاربر ({toPersianDigits(u.listingsCount ?? 0)})
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setOrdersFilter('all');
+                                setOrdersQuery(u.phone || u.fullName);
+                                setTab('orders');
+                              }}
+                              className="px-3 py-1.5 rounded-lg bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-700 hover:border-[#14B8A6] font-semibold cursor-pointer"
+                            >
+                              مشاهده سفارش‌های این کاربر ({toPersianDigits(u.ordersCount ?? 0)})
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingUserId(u.id);
+                                setNotifyingUserId(null);
+                                setUserEditForm({
+                                  fullName: u.fullName,
+                                  city: u.city || 'تهران',
+                                  email: u.email || '',
+                                  phone: u.phone || '',
+                                  monetizationPlan: (u.monetizationPlan as 'free' | 'pro' | 'agency') || 'free',
+                                  adCreditBalance: u.adCreditBalance,
+                                  smsOptIn: u.smsOptIn ?? true,
+                                });
+                              }}
+                              className="px-3 py-1.5 rounded-lg bg-[#0F766E] text-white font-semibold inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <Edit3 className="w-3.5 h-3.5" />
+                              <span>ویرایش کامل اطلاعات کاربر</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setNotifyingUserId(isNotifyingThisUser ? null : u.id);
+                                setEditingUserId(null);
+                                setNotifyTitle('');
+                                setNotifyDescription('');
+                              }}
+                              className="px-3 py-1.5 rounded-lg border border-[#0F766E] text-[#0F766E] dark:text-[#2DD4BF] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <Bell className="w-3.5 h-3.5" />
+                              <span>ارسال اعلان مستقیم</span>
+                            </button>
+                          </div>
+
+                          {isEditingThisUser && (
+                            <form
+                              onSubmit={async (e) => {
+                                e.preventDefault();
+                                await handleUserControl(
+                                  u.id,
+                                  {
+                                    fullName: userEditForm.fullName.trim(),
+                                    city: userEditForm.city.trim(),
+                                    email: userEditForm.email.trim(),
+                                    phone: userEditForm.phone.trim() || null,
+                                    monetizationPlan: userEditForm.monetizationPlan,
+                                    adCreditBalance: Math.max(0, Number(userEditForm.adCreditBalance) || 0),
+                                    smsOptIn: userEditForm.smsOptIn,
+                                  },
+                                  `اطلاعات کاربر «${userEditForm.fullName.trim()}» با موفقیت ذخیره شد.`
+                                );
+                                setEditingUserId(null);
+                                setUserEditForm(null);
+                              }}
+                              className="p-4 rounded-xl bg-white dark:bg-[#111827] border-2 border-[#14B8A6]/50 space-y-3"
+                            >
+                              <div className="font-bold text-[#0F766E] dark:text-[#2DD4BF]">
+                                ویرایش کامل پروفایل و بسته کاربر
+                              </div>
+                              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                                <label className="block space-y-1">
+                                  <span className="font-semibold">نام کامل</span>
+                                  <input
+                                    type="text"
+                                    required
+                                    value={userEditForm.fullName}
+                                    onChange={(e) => setUserEditForm({ ...userEditForm, fullName: e.target.value })}
+                                    className="w-full h-9 px-3 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 outline-none"
+                                  />
+                                </label>
+                                <label className="block space-y-1">
+                                  <span className="font-semibold">شهر</span>
+                                  <input
+                                    type="text"
+                                    required
+                                    value={userEditForm.city}
+                                    onChange={(e) => setUserEditForm({ ...userEditForm, city: e.target.value })}
+                                    className="w-full h-9 px-3 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 outline-none"
+                                  />
+                                </label>
+                                <label className="block space-y-1">
+                                  <span className="font-semibold">شماره موبایل</span>
+                                  <input
+                                    type="text"
+                                    dir="ltr"
+                                    value={userEditForm.phone}
+                                    onChange={(e) => setUserEditForm({ ...userEditForm, phone: e.target.value })}
+                                    className="w-full h-9 px-3 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 outline-none text-left tabular-nums"
+                                  />
+                                </label>
+                                <label className="block space-y-1">
+                                  <span className="font-semibold">ایمیل</span>
+                                  <input
+                                    type="email"
+                                    dir="ltr"
+                                    value={userEditForm.email}
+                                    onChange={(e) => setUserEditForm({ ...userEditForm, email: e.target.value })}
+                                    className="w-full h-9 px-3 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 outline-none text-left"
+                                  />
+                                </label>
+                                <label className="block space-y-1">
+                                  <span className="font-semibold">بسته اشتراک</span>
+                                  <select
+                                    value={userEditForm.monetizationPlan}
+                                    onChange={(e) =>
+                                      setUserEditForm({
+                                        ...userEditForm,
+                                        monetizationPlan: e.target.value as 'free' | 'pro' | 'agency',
+                                      })
+                                    }
+                                    className="w-full h-9 px-2.5 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 outline-none"
+                                  >
+                                    <option value="free">رایگان (free)</option>
+                                    <option value="pro">حرفه‌ای (pro)</option>
+                                    <option value="agency">املاک / سازمانی (agency)</option>
+                                  </select>
+                                </label>
+                                <label className="block space-y-1">
+                                  <span className="font-semibold">موجودی اعتبار آگهی</span>
+                                  <input
+                                    type="number"
+                                    min={0}
+                                    value={userEditForm.adCreditBalance}
+                                    onChange={(e) =>
+                                      setUserEditForm({
+                                        ...userEditForm,
+                                        adCreditBalance: Math.max(0, Number(e.target.value) || 0),
+                                      })
+                                    }
+                                    className="w-full h-9 px-3 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 outline-none tabular-nums"
+                                  />
+                                </label>
+                              </div>
+                              <label className="inline-flex items-center gap-2 cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  checked={userEditForm.smsOptIn}
+                                  onChange={(e) => setUserEditForm({ ...userEditForm, smsOptIn: e.target.checked })}
+                                  className="w-4 h-4 accent-[#14B8A6]"
+                                />
+                                <span>دریافت پیامک‌های اطلاع‌رسانی فعال باشد</span>
+                              </label>
+                              <div className="flex items-center gap-2">
+                                <button
+                                  type="submit"
+                                  disabled={busyKey === `usr-ctrl-${u.id}`}
+                                  className="px-4 py-1.5 rounded-lg bg-[#0F766E] text-white font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                                >
+                                  <Save className="w-3.5 h-3.5" />
+                                  <span>ذخیره اطلاعات</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEditingUserId(null);
+                                    setUserEditForm(null);
+                                  }}
+                                  className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 cursor-pointer"
+                                >
+                                  انصراف
+                                </button>
+                              </div>
+                            </form>
+                          )}
+
+                          {isNotifyingThisUser && (
+                            <form
+                              onSubmit={(e) => void handleSendUserNotification(e, u.id)}
+                              className="p-4 rounded-xl bg-white dark:bg-[#111827] border border-[#14B8A6]/50 space-y-3"
+                            >
+                              <div className="font-bold text-[#0F766E] dark:text-[#2DD4BF]">
+                                ارسال اعلان مستقیم در حساب کاربری «{u.fullName}»
+                              </div>
+                              <input
+                                type="text"
+                                required
+                                value={notifyTitle}
+                                onChange={(e) => setNotifyTitle(e.target.value)}
+                                placeholder="عنوان اعلان (مثلاً: یادآوری تکمیل مدارک)"
+                                className="w-full h-9 px-3 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 outline-none"
+                              />
+                              <textarea
+                                rows={2}
+                                required
+                                value={notifyDescription}
+                                onChange={(e) => setNotifyDescription(e.target.value)}
+                                placeholder="متن پیام مدیر برای این کاربر..."
+                                className="w-full p-2.5 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 outline-none"
+                              />
+                              <div className="flex items-center gap-2">
+                                <button
+                                  type="submit"
+                                  disabled={busyKey === `usr-notify-${u.id}`}
+                                  className="px-4 py-1.5 rounded-lg bg-[#0F766E] text-white font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                                >
+                                  <Send className="w-3.5 h-3.5" />
+                                  <span>ارسال اعلان</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setNotifyingUserId(null)}
+                                  className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 cursor-pointer"
+                                >
+                                  انصراف
+                                </button>
+                              </div>
+                            </form>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          )}
+
+          {/* TAB: ALL RENTAL REQUESTS OVERVIEW */}
+          {tab === 'requests' && (
+            <div className="space-y-4 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h3 className="font-bold text-sm flex items-center gap-1.5">
+                    <FileText className="w-4 h-4 text-[#0F766E] dark:text-[#2DD4BF]" />
+                    <span>نظارت کامل بر تمام درخواست‌های اجاره ({toPersianDigits(filteredRentalRequests.length)})</span>
+                  </h3>
+                  <p className="text-slate-500 mt-0.5">
+                    مشاهده تمامی درخواست‌های ثبت‌شده بین اجاره‌گیرندگان و مالکان همراه با شماره تماس، تاریخ و مبالغ.
+                  </p>
+                </div>
+                <div className="relative min-w-[230px]">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={requestsQuery}
+                    onChange={(e) => setRequestsQuery(e.target.value)}
+                    placeholder="جستجوی کد، کالا، نام یا موبایل..."
+                    className="w-full h-9 pr-8 pl-3 rounded-xl bg-white dark:bg-[#111827] border border-[#E2E8F0] dark:border-[#1E293B] outline-none focus:border-[#14B8A6]"
+                  />
+                </div>
+              </div>
+
+              {filteredRentalRequests.length === 0 ? (
+                <div className="rounded-2xl border border-[#E2E8F0] dark:border-[#1E293B] bg-white dark:bg-[#111827] p-8 text-center text-slate-500">
+                  درخواست اجاره‌ای یافت نشد.
+                </div>
+              ) : (
+                filteredRentalRequests.map((reqItem) => (
+                  <div
+                    key={reqItem.id}
+                    className="rounded-2xl border border-[#E2E8F0] dark:border-[#1E293B] bg-white dark:bg-[#111827] p-4 space-y-2"
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div className="space-y-1">
+                        <div className="font-bold text-sm flex items-center gap-2">
+                          <span>{reqItem.listingTitle}</span>
+                          <span className="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-teal-50 dark:bg-teal-950/50 text-[#0F766E] dark:text-[#2DD4BF]">
+                            {reqItem.status}
+                          </span>
+                        </div>
+                        <div className="text-slate-500 tabular-nums">
+                          کد درخواست: <strong>{reqItem.requestCode}</strong> · ثبت: {reqItem.createdAt} · بازه: {reqItem.startDate} تا {reqItem.endDate} ({toPersianDigits(reqItem.days)} روز) · تحویل: {reqItem.deliveryMethod}
+                        </div>
+                        <div className="text-slate-600 dark:text-slate-300 tabular-nums flex flex-wrap gap-x-4 gap-y-1">
+                          <span>
+                            اجاره‌گیرنده: <strong>{reqItem.renterName}</strong> {reqItem.renterPhone ? `(${reqItem.renterPhone})` : ''}
+                          </span>
+                          <span>
+                            صاحب کالا: <strong>{reqItem.ownerName}</strong> {reqItem.ownerPhone ? `(${reqItem.ownerPhone})` : ''}
+                          </span>
+                        </div>
+                        {reqItem.note && (
+                          <div className="text-slate-500 bg-slate-50 dark:bg-slate-900 p-2 rounded-lg">
+                            توضیح اجاره‌گیرنده: {reqItem.note}
+                          </div>
+                        )}
+                      </div>
+                      <div className="text-left space-y-1 tabular-nums shrink-0">
+                        <div className="text-sm font-extrabold text-[#0F766E] dark:text-[#2DD4BF]">
+                          اجاره: {formatToman(reqItem.totalPrice)}
+                        </div>
+                        <div className="text-slate-500">ودیعه: {formatToman(reqItem.deposit)}</div>
+                        {onOpenListing && (
+                          <button
+                            type="button"
+                            onClick={() => onOpenListing(reqItem.listingId)}
+                            className="text-[11px] font-semibold text-[#0F766E] dark:text-[#2DD4BF] hover:underline cursor-pointer"
+                          >
+                            مشاهده آگهی ←
                           </button>
                         )}
-                      </>
-                    )}
-                    <button
-                      type="button"
-                      disabled={busyKey === `ban-${u.id}`}
-                      onClick={() =>
-                        void handleToggleUserBan(u.id, u.phone, u.nationalCode, u.isBlacklisted)
-                      }
-                      className={`px-3 py-1.5 rounded-lg font-semibold cursor-pointer ${
-                        u.isBlacklisted
-                          ? 'border border-emerald-400 text-emerald-700 dark:text-emerald-400'
-                          : 'border border-rose-300 text-rose-600 dark:text-rose-400'
-                      }`}
-                    >
-                      {u.isBlacklisted ? 'رفع مسدودیت' : 'افزودن به لیست سیاه'}
-                    </button>
+                      </div>
+                    </div>
                   </div>
-                </div>
                 ))
               )}
             </div>
@@ -1317,7 +1738,9 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
               reports={data.reports}
               busyKey={busyKey}
               initialFilter={listingsInitialFilter}
+              initialQuery={listingsInitialQuery}
               focusSection={listingsFocusSection}
+              onOpenListing={onOpenListing}
               onApprove={(id) => handleReviewListing(id, 'approve')}
               onReject={(id, reason, sendEmergencySms) =>
                 handleReviewListing(id, 'reject', reason, sendEmergencySms)

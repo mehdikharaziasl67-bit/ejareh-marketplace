@@ -570,18 +570,38 @@ export interface AdminOverviewPayload {
     blacklistCount: number;
     activeCouponsCount?: number;
     smsSentCount?: number;
+    totalRentalRequestsCount?: number;
   };
   orders: PaymentOrder[];
   listings: {
     id: string;
+    ownerId?: string;
     title: string;
     description?: string;
     categoryId?: string;
+    brand?: string;
+    model?: string;
+    condition?: string;
     priceDaily?: number;
+    priceWeekly?: number;
+    priceMonthly?: number;
     deposit?: number;
+    minDays?: number;
+    maxDays?: number;
+    deliveryAvailable?: boolean;
+    pickupAvailable?: boolean;
+    cancellationPolicy?: string;
+    rules?: string[];
+    specs?: { label: string; value: string }[];
+    itemDeclaredValue?: number;
+    lateFeeMultiplier?: number;
     images?: string[];
     ownerName: string;
     ownerPhone?: string;
+    ownerEmail?: string;
+    ownerCity?: string;
+    ownerVerified?: boolean;
+    ownerKycStatus?: string;
     city: string;
     neighborhood?: string;
     guaranteeType?: string;
@@ -597,12 +617,17 @@ export interface AdminOverviewPayload {
     reviewedAt?: string;
     expiresAt?: string;
     createdAt: string;
+    requestsCount?: number;
+    reviewsCount?: number;
+    favoritesCount?: number;
   }[];
   users: {
     id: string;
     fullName: string;
     email: string;
     phone?: string;
+    city?: string;
+    role?: string;
     nationalCode?: string;
     bankCardLast4?: string;
     kycStatus: string;
@@ -613,8 +638,38 @@ export interface AdminOverviewPayload {
     renterRating: number;
     renterReviewCount: number;
     monetizationPlan: string;
+    planExpiresAt?: string;
     adCreditBalance: number;
     completedRentals: number;
+    smsOptIn?: boolean;
+    createdAt?: string;
+    listingsCount?: number;
+    activeListingsCount?: number;
+    ordersCount?: number;
+    totalSpent?: number;
+    requestsAsRenter?: number;
+    requestsAsOwner?: number;
+  }[];
+  rentalRequests?: {
+    id: string;
+    requestCode: string;
+    listingId: string;
+    listingTitle: string;
+    renterId: string;
+    renterName: string;
+    renterPhone?: string;
+    ownerId: string;
+    ownerName: string;
+    ownerPhone?: string;
+    startDate: string;
+    endDate: string;
+    days: number;
+    totalPrice: number;
+    deposit: number;
+    deliveryMethod: string;
+    status: string;
+    note?: string;
+    createdAt: string;
   }[];
   reports: {
     id: string;
@@ -821,15 +876,28 @@ export async function apiAdminDeleteGuide(guideId: string) {
   return data as { ok: boolean };
 }
 
-// Admin Moderation Helpers
+// Admin Moderation & Full Edit Helpers
 export async function apiAdminUpdateListing(
   listingId: string,
   patch: {
+    title?: string;
+    description?: string;
+    city?: string;
+    neighborhood?: string;
+    categoryId?: string;
+    priceDaily?: number;
+    priceWeekly?: number | null;
+    priceMonthly?: number | null;
+    deposit?: number;
+    guaranteeType?: string;
+    requiredDocs?: string;
+    cancellationPolicy?: string;
     status?: 'active' | 'paused' | 'expired' | 'pending_payment' | 'pending_review' | 'rejected';
     isUrgent?: boolean;
     isPelle?: boolean;
     paymentStatus?: 'paid' | 'pending_payment' | 'waived';
     rejectionReason?: string | null;
+    extendDays?: number;
   }
 ) {
   const res = await smartAuthFetch(`/api/admin/listings/${listingId}`, {
@@ -871,7 +939,17 @@ export async function apiAdminDeleteListing(listingId: string) {
 
 export async function apiAdminUpdateUserControls(
   userId: string,
-  patch: { isAdmin?: boolean; adCreditDelta?: number }
+  patch: {
+    isAdmin?: boolean;
+    adCreditDelta?: number;
+    adCreditBalance?: number;
+    fullName?: string;
+    city?: string;
+    email?: string;
+    phone?: string | null;
+    monetizationPlan?: 'free' | 'pro' | 'agency';
+    smsOptIn?: boolean;
+  }
 ) {
   const res = await smartAuthFetch(`/api/admin/users/${userId}/controls`, {
     method: 'PATCH',
@@ -879,6 +957,19 @@ export async function apiAdminUpdateUserControls(
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || 'تغییر وضعیت کاربر ناموفق بود.');
+  return data as { ok: boolean };
+}
+
+export async function apiAdminNotifyUser(
+  userId: string,
+  payload: { title: string; description: string }
+) {
+  const res = await smartAuthFetch(`/api/admin/users/${userId}/notify`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'ارسال اعلان ناموفق بود.');
   return data as { ok: boolean };
 }
 

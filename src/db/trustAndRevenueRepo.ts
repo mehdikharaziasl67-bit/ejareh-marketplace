@@ -9,12 +9,15 @@ import { addDays, formatJalaliFull, parseJalaliLabel } from '../utils/jalali.ts'
 import {
   blacklistEntries,
   discountCodes,
+  favorites,
   listings,
+  listingSpecs,
   monetizationSettings,
   notifications,
   paymentOrders,
   rentalRequests,
   renterReviews,
+  reviews,
   safetyReports,
   smsLogs,
   users,
@@ -942,11 +945,28 @@ export async function getUserOrdersAndListings(userId: number) {
 }
 
 export async function getAdminDashboardData() {
-  const [settings, allUsers, allListings, allOrders, allReports, allBlacklist, allCoupons, recentSms] = await Promise.all([
+  const [
+    settings,
+    allUsers,
+    allListings,
+    allSpecs,
+    allOrders,
+    allRequests,
+    allReviews,
+    allFavorites,
+    allReports,
+    allBlacklist,
+    allCoupons,
+    recentSms,
+  ] = await Promise.all([
     getMonetizationSettingsRow(),
     db.select().from(users).orderBy(desc(users.createdAt)),
     db.select().from(listings).orderBy(desc(listings.createdAt)),
+    db.select().from(listingSpecs),
     db.select().from(paymentOrders).orderBy(desc(paymentOrders.createdAt)),
+    db.select().from(rentalRequests).orderBy(desc(rentalRequests.createdAt)),
+    db.select({ id: reviews.id, listingId: reviews.listingId, authorId: reviews.authorId }).from(reviews),
+    db.select({ userId: favorites.userId, listingId: favorites.listingId }).from(favorites),
     db.select().from(safetyReports).orderBy(desc(safetyReports.createdAt)),
     db.select().from(blacklistEntries).orderBy(desc(blacklistEntries.createdAt)),
     db.select({ id: discountCodes.id, isActive: discountCodes.isActive }).from(discountCodes),
@@ -956,6 +976,51 @@ export async function getAdminDashboardData() {
   const now = new Date();
   const userMap = new Map(allUsers.map((u) => [u.id, u]));
   const listingMap = new Map(allListings.map((l) => [l.id, l]));
+
+  // Pre-aggregate per-listing and per-user stats
+  const specsByListing = new Map<number, { label: string; value: string }[]>();
+  for (const s of allSpecs) {
+    const arr = specsByListing.get(s.listingId) ?? [];
+    arr.push({ label: s.label, value: s.value });
+    specsByListing.set(s.listingId, arr);
+  }
+
+  const listingStats = new Map<number, { requests: number; reviews: number; favorites: number }>();
+  const bumpListing = (id: number, key: 'requests' | 'reviews' | 'favorites') => {
+    const cur = listingStats.get(id) ?? { requests: 0, reviews: 0, favorites: 0 };
+    cur[key] += 1;
+    listingStats.set(id, cur);
+  };
+  for (const r of allRequests) bumpListing(r.listingId, 'requests');
+  for (const rev of allReviews) bumpListing(rev.listingId, 'reviews');
+  for (const fav of allFavorites) bumpListing(fav.listingId, 'favorites');
+
+  const userStats = new Map<
+    number,
+    { listings: number; activeListings: number; orders: number; totalSpent: number; requestsAsRenter: number; requestsAsOwner: number }
+  >();
+  const getUserStat = (id: number) => {
+    let cur = userStats.get(id);
+    if (!cur) {
+      cur = { listings: 0, activeListings: 0, orders: 0, totalSpent: 0, requestsAsRenter: 0, requestsAsOwner: 0 };
+      userStats.set(id, cur);
+    }
+    return cur;
+  };
+  for (const l of allListings) {
+    const st = getUserStat(l.ownerId);
+    st.listings += 1;
+    if (l.status === 'active') st.activeListings += 1;
+  }
+  for (const o of allOrders) {
+    const st = getUserStat(o.userId);
+    st.orders += 1;
+    if (o.status === 'paid') st.totalSpent += Number(o.amount);
+  }
+  for (const r of allRequests) {
+    getUserStat(r.renterId).requestsAsRenter += 1;
+    getUserStat(r.ownerId).requestsAsOwner += 1;
+  }
 
   const totalPaidRevenue = allOrders
     .filter((o) => o.status === 'paid')
@@ -1004,6 +1069,7 @@ export async function getAdminDashboardData() {
       blacklistCount: allBlacklist.length,
       activeCouponsCount: allCoupons.filter((c) => c.isActive).length,
       smsSentCount: recentSms.length,
+      totalRentalRequestsCount: allRequests.length,
     },
     orders: allOrders.map((o) => ({
       id: String(o.id),
@@ -1028,16 +1094,36 @@ export async function getAdminDashboardData() {
     })),
     listings: allListings.map((l) => {
       const owner = userMap.get(l.ownerId);
+      const st = listingStats.get(l.id) ?? { requests: 0, reviews: 0, favorites: 0 };
       return {
         id: String(l.id),
+        ownerId: String(l.ownerId),
         title: l.title,
         description: l.description,
         categoryId: l.categoryId,
+        brand: l.brand ?? undefined,
+        model: l.model ?? undefined,
+        condition: l.condition,
         priceDaily: Number(l.priceDaily),
+        priceWeekly: l.priceWeekly ? Number(l.priceWeekly) : undefined,
+        priceMonthly: l.priceMonthly ? Number(l.priceMonthly) : undefined,
         deposit: Number(l.deposit),
+        minDays: l.minDays,
+        maxDays: l.maxDays,
+        deliveryAvailable: l.deliveryAvailable,
+        pickupAvailable: l.pickupAvailable,
+        cancellationPolicy: l.cancellationPolicy,
+        rules: Array.isArray(l.rules) ? l.rules : [],
+        specs: specsByListing.get(l.id) ?? [],
+        itemDeclaredValue: Number(l.itemDeclaredValue ?? 0),
+        lateFeeMultiplier: l.lateFeeMultiplier,
         images: Array.isArray(l.images) ? l.images : [],
         ownerName: owner?.fullName ?? 'کاربر',
         ownerPhone: owner?.phone ?? undefined,
+        ownerEmail: owner?.email || undefined,
+        ownerCity: owner?.city ?? undefined,
+        ownerVerified: Boolean(owner?.verified),
+        ownerKycStatus: owner?.kycStatus ?? 'unverified',
         city: l.city,
         neighborhood: l.neighborhood,
         guaranteeType: l.guaranteeType,
@@ -1053,26 +1139,76 @@ export async function getAdminDashboardData() {
         reviewedAt: l.reviewedAt ? l.reviewedAt.toLocaleDateString('fa-IR') : undefined,
         expiresAt: l.expiresAt ? l.expiresAt.toLocaleDateString('fa-IR') : undefined,
         createdAt: l.createdAt.toLocaleDateString('fa-IR'),
+        requestsCount: st.requests,
+        reviewsCount: st.reviews,
+        favoritesCount: st.favorites,
       };
     }),
-    users: allUsers.map((u) => ({
-      id: String(u.id),
-      fullName: u.fullName,
-      email: u.email,
-      phone: u.phone ?? undefined,
-      nationalCode: u.nationalCode ?? undefined,
-      bankCardLast4: u.bankCardLast4 ?? undefined,
-      kycStatus: u.kycStatus,
-      verified: u.verified,
-      isAdmin: u.isAdmin,
-      isBlacklisted: u.isBlacklisted,
-      blacklistReason: u.blacklistReason ?? undefined,
-      renterRating: u.renterRating,
-      renterReviewCount: u.renterReviewCount,
-      monetizationPlan: u.monetizationPlan,
-      adCreditBalance: u.adCreditBalance,
-      completedRentals: u.completedRentals,
-    })),
+    users: allUsers.map((u) => {
+      const st = userStats.get(u.id) ?? {
+        listings: 0,
+        activeListings: 0,
+        orders: 0,
+        totalSpent: 0,
+        requestsAsRenter: 0,
+        requestsAsOwner: 0,
+      };
+      return {
+        id: String(u.id),
+        fullName: u.fullName,
+        email: u.email,
+        phone: u.phone ?? undefined,
+        city: u.city,
+        role: u.role,
+        nationalCode: u.nationalCode ?? undefined,
+        bankCardLast4: u.bankCardLast4 ?? undefined,
+        kycStatus: u.kycStatus,
+        verified: u.verified,
+        isAdmin: u.isAdmin,
+        isBlacklisted: u.isBlacklisted,
+        blacklistReason: u.blacklistReason ?? undefined,
+        renterRating: u.renterRating,
+        renterReviewCount: u.renterReviewCount,
+        monetizationPlan: u.monetizationPlan,
+        planExpiresAt: u.planExpiresAt ? u.planExpiresAt.toLocaleDateString('fa-IR') : undefined,
+        adCreditBalance: u.adCreditBalance,
+        completedRentals: u.completedRentals,
+        smsOptIn: u.smsOptIn,
+        createdAt: u.createdAt.toLocaleDateString('fa-IR'),
+        listingsCount: st.listings,
+        activeListingsCount: st.activeListings,
+        ordersCount: st.orders,
+        totalSpent: st.totalSpent,
+        requestsAsRenter: st.requestsAsRenter,
+        requestsAsOwner: st.requestsAsOwner,
+      };
+    }),
+    rentalRequests: allRequests.map((r) => {
+      const renter = userMap.get(r.renterId);
+      const owner = userMap.get(r.ownerId);
+      const listing = listingMap.get(r.listingId);
+      return {
+        id: String(r.id),
+        requestCode: r.contractCode || `REQ-${r.id}`,
+        listingId: String(r.listingId),
+        listingTitle: listing?.title ?? 'آگهی حذف‌شده',
+        renterId: String(r.renterId),
+        renterName: renter?.fullName ?? 'کاربر',
+        renterPhone: renter?.phone ?? undefined,
+        ownerId: String(r.ownerId),
+        ownerName: owner?.fullName ?? 'کاربر',
+        ownerPhone: owner?.phone ?? undefined,
+        startDate: r.startDateLabel,
+        endDate: r.endDateLabel,
+        days: r.days,
+        totalPrice: Number(r.totalEstimated ?? r.rentalFee),
+        deposit: Number(r.deposit),
+        deliveryMethod: r.guaranteeNote || 'حضوری / توافقی',
+        status: r.status,
+        note: r.notes ?? undefined,
+        createdAt: r.createdAt.toLocaleDateString('fa-IR'),
+      };
+    }),
     reports: allReports.map((r) => ({
       id: String(r.id),
       reportType: r.reportType,
@@ -1241,22 +1377,64 @@ export async function adminUpdateReportStatus(
 export async function adminUpdateListing(
   listingId: number,
   patch: {
+    title?: string;
+    description?: string;
+    city?: string;
+    neighborhood?: string;
+    categoryId?: string;
+    priceDaily?: number;
+    priceWeekly?: number | null;
+    priceMonthly?: number | null;
+    deposit?: number;
+    guaranteeType?: string;
+    requiredDocs?: string;
+    cancellationPolicy?: string;
     status?: 'active' | 'paused' | 'expired' | 'pending_payment' | 'pending_review' | 'rejected';
     isUrgent?: boolean;
     isPelle?: boolean;
     paymentStatus?: 'paid' | 'pending_payment' | 'waived';
     rejectionReason?: string | null;
+    extendDays?: number;
   }
 ) {
   const settings = await getMonetizationSettingsRow();
   const pelleDays = Math.max(1, settings.pelleDays || 3);
   const now = new Date();
+  let nextExpiresAt: Date | undefined;
+  if (patch.extendDays && patch.extendDays > 0) {
+    const [existing] = await db
+      .select({ expiresAt: listings.expiresAt })
+      .from(listings)
+      .where(eq(listings.id, listingId))
+      .limit(1);
+    const base = existing?.expiresAt && existing.expiresAt > now ? existing.expiresAt : now;
+    nextExpiresAt = new Date(base.getTime() + Math.min(365, patch.extendDays) * 86_400_000);
+  }
   const [updated] = await db
     .update(listings)
     .set({
+      ...(patch.title !== undefined ? { title: patch.title.trim() } : {}),
+      ...(patch.description !== undefined ? { description: patch.description.trim() } : {}),
+      ...(patch.city !== undefined ? { city: patch.city.trim() } : {}),
+      ...(patch.neighborhood !== undefined ? { neighborhood: patch.neighborhood.trim() } : {}),
+      ...(patch.categoryId !== undefined ? { categoryId: patch.categoryId } : {}),
+      ...(patch.priceDaily !== undefined ? { priceDaily: Math.max(0, Math.round(patch.priceDaily)) } : {}),
+      ...(patch.priceWeekly !== undefined
+        ? { priceWeekly: patch.priceWeekly === null ? null : Math.max(0, Math.round(patch.priceWeekly)) }
+        : {}),
+      ...(patch.priceMonthly !== undefined
+        ? { priceMonthly: patch.priceMonthly === null ? null : Math.max(0, Math.round(patch.priceMonthly)) }
+        : {}),
+      ...(patch.deposit !== undefined ? { deposit: Math.max(0, Math.round(patch.deposit)) } : {}),
+      ...(patch.guaranteeType !== undefined ? { guaranteeType: patch.guaranteeType.trim() } : {}),
+      ...(patch.requiredDocs !== undefined ? { requiredDocs: patch.requiredDocs.trim() } : {}),
+      ...(patch.cancellationPolicy !== undefined
+        ? { cancellationPolicy: patch.cancellationPolicy.trim() }
+        : {}),
       ...(patch.status !== undefined ? { status: patch.status } : {}),
       ...(patch.paymentStatus !== undefined ? { paymentStatus: patch.paymentStatus } : {}),
       ...(patch.rejectionReason !== undefined ? { rejectionReason: patch.rejectionReason } : {}),
+      ...(nextExpiresAt ? { expiresAt: nextExpiresAt, expiryReminderSentAt: null } : {}),
       ...(patch.isUrgent !== undefined
         ? {
             isUrgent: patch.isUrgent,
@@ -1371,7 +1549,17 @@ export async function adminDeleteListing(listingId: number) {
 export async function adminUpdateUserControls(
   targetUserId: number,
   actorUserId: number,
-  patch: { isAdmin?: boolean; adCreditDelta?: number }
+  patch: {
+    isAdmin?: boolean;
+    adCreditDelta?: number;
+    adCreditBalance?: number;
+    fullName?: string;
+    city?: string;
+    email?: string;
+    phone?: string | null;
+    monetizationPlan?: 'free' | 'pro' | 'agency';
+    smsOptIn?: boolean;
+  }
 ) {
   if (patch.isAdmin === false && targetUserId === actorUserId) {
     throw new Error('CANNOT_REVOKE_SELF');
@@ -1380,7 +1568,17 @@ export async function adminUpdateUserControls(
     .update(users)
     .set({
       ...(patch.isAdmin !== undefined ? { isAdmin: patch.isAdmin } : {}),
-      ...(patch.adCreditDelta !== undefined
+      ...(patch.fullName !== undefined && patch.fullName.trim()
+        ? { fullName: patch.fullName.trim() }
+        : {}),
+      ...(patch.city !== undefined && patch.city.trim() ? { city: patch.city.trim() } : {}),
+      ...(patch.email !== undefined ? { email: patch.email.trim() } : {}),
+      ...(patch.phone !== undefined ? { phone: patch.phone ? patch.phone.trim() : null } : {}),
+      ...(patch.monetizationPlan !== undefined ? { monetizationPlan: patch.monetizationPlan } : {}),
+      ...(patch.smsOptIn !== undefined ? { smsOptIn: patch.smsOptIn } : {}),
+      ...(patch.adCreditBalance !== undefined
+        ? { adCreditBalance: Math.max(0, Math.trunc(patch.adCreditBalance)) }
+        : patch.adCreditDelta !== undefined
         ? {
             adCreditBalance: sql`GREATEST(0, ${users.adCreditBalance} + ${Math.trunc(
               patch.adCreditDelta
@@ -1392,6 +1590,25 @@ export async function adminUpdateUserControls(
     .where(eq(users.id, targetUserId))
     .returning();
   return updated ?? null;
+}
+
+export async function adminSendUserNotification(
+  targetUserId: number,
+  title: string,
+  description: string
+) {
+  const [userRow] = await db.select({ id: users.id }).from(users).where(eq(users.id, targetUserId)).limit(1);
+  if (!userRow) return null;
+  const [created] = await db
+    .insert(notifications)
+    .values({
+      userId: targetUserId,
+      title: title.trim().slice(0, 120),
+      description: description.trim().slice(0, 500),
+      type: 'system',
+    })
+    .returning();
+  return created ?? null;
 }
 
 export async function adminDeleteOrder(orderId: number) {

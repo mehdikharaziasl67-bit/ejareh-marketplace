@@ -1,5 +1,5 @@
 import React from 'react';
-import { Home, MessageSquare, PlusCircle, Search, User } from 'lucide-react';
+import { BookOpen, Home, MessageSquare, PlusCircle, Search, ShieldCheck, User } from 'lucide-react';
 import type { AppView } from '../../types/marketplace';
 import { toPersianDigits } from '../../utils/format';
 
@@ -8,6 +8,7 @@ interface MobileBottomNavProps {
   onNavigate: (view: AppView) => void;
   unreadMessages: number;
   insideFrame?: boolean;
+  isAdmin?: boolean;
 }
 
 export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
@@ -15,14 +16,23 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
   onNavigate,
   unreadMessages,
   insideFrame = false,
+  isAdmin = false,
 }) => {
-  const items: { id: AppView; label: string; Icon: React.FC<{ className?: string }> }[] = [
-    { id: 'home', label: 'خانه', Icon: Home },
-    { id: 'search', label: 'جستجو', Icon: Search },
-    { id: 'wizard', label: 'ثبت آگهی', Icon: PlusCircle },
-    { id: 'messages', label: 'گفتگوها', Icon: MessageSquare },
-    { id: 'dashboard', label: 'حساب کاربری', Icon: User },
-  ];
+  const items: { id: AppView; label: string; Icon: React.FC<{ className?: string }> }[] = isAdmin
+    ? [
+        { id: 'admin', label: 'پنل مدیریت', Icon: ShieldCheck },
+        { id: 'home', label: 'خانه', Icon: Home },
+        { id: 'search', label: 'آگهی‌ها', Icon: Search },
+        { id: 'guides', label: 'راهنما', Icon: BookOpen },
+        { id: 'safety', label: 'امنیت', Icon: ShieldCheck },
+      ]
+    : [
+        { id: 'home', label: 'خانه', Icon: Home },
+        { id: 'search', label: 'جستجو', Icon: Search },
+        { id: 'wizard', label: 'ثبت آگهی', Icon: PlusCircle },
+        { id: 'messages', label: 'گفتگوها', Icon: MessageSquare },
+        { id: 'dashboard', label: 'حساب کاربری', Icon: User },
+      ];
 
   return (
     <nav

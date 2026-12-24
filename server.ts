@@ -75,6 +75,7 @@ import {
   adminReviewListing,
   adminReviewOrder,
   adminReviewUserKyc,
+  adminSendUserNotification,
   adminSetBlacklist,
   adminUpdateListing,
   adminUpdateReportStatus,
@@ -1741,10 +1742,22 @@ async function startServer() {
     }
   });
 
-  // Admin Listing Moderation (activate / pause / urgent / expire / approve / reject / delete)
+  // Admin Listing Moderation & Full Edit (edit fields / activate / pause / urgent / pelle / renew / status / paymentStatus)
   app.patch('/api/admin/listings/:id', requireAuth, requireAdmin, async (req, res) => {
     const listingId = Number(req.params.id);
     const schema = z.object({
+      title: z.string().trim().min(3).max(160).optional(),
+      description: z.string().trim().min(5).max(4000).optional(),
+      city: z.string().trim().min(2).max(60).optional(),
+      neighborhood: z.string().trim().max(80).optional(),
+      categoryId: z.string().trim().min(2).max(40).optional(),
+      priceDaily: z.number().int().min(0).max(500_000_000).optional(),
+      priceWeekly: z.number().int().min(0).max(2_000_000_000).nullable().optional(),
+      priceMonthly: z.number().int().min(0).max(5_000_000_000).nullable().optional(),
+      deposit: z.number().int().min(0).max(10_000_000_000).optional(),
+      guaranteeType: z.string().trim().max(120).optional(),
+      requiredDocs: z.string().trim().max(300).optional(),
+      cancellationPolicy: z.string().trim().max(300).optional(),
       status: z
         .enum(['active', 'paused', 'expired', 'pending_payment', 'pending_review', 'rejected'])
         .optional(),
@@ -1752,6 +1765,7 @@ async function startServer() {
       isPelle: z.boolean().optional(),
       paymentStatus: z.enum(['paid', 'pending_payment', 'waived']).optional(),
       rejectionReason: z.string().trim().max(500).nullable().optional(),
+      extendDays: z.number().int().min(1).max(365).optional(),
     });
     const parsed = schema.safeParse(req.body);
     if (!Number.isInteger(listingId) || listingId <= 0 || !parsed.success) {
@@ -1823,12 +1837,19 @@ async function startServer() {
     }
   });
 
-  // Admin User Controls (toggle admin role / adjust ad credit balance)
+  // Admin User Controls (full profile edit / plan / ad credit / toggle admin role)
   app.patch('/api/admin/users/:id/controls', requireAuth, requireAdmin, async (req: AuthRequest, res) => {
     const targetUserId = Number(req.params.id);
     const schema = z.object({
       isAdmin: z.boolean().optional(),
       adCreditDelta: z.number().int().min(-100).max(500).optional(),
+      adCreditBalance: z.number().int().min(0).max(5000).optional(),
+      fullName: z.string().trim().min(2).max(100).optional(),
+      city: z.string().trim().min(2).max(60).optional(),
+      email: z.string().trim().max(120).optional(),
+      phone: z.string().trim().max(24).nullable().optional(),
+      monetizationPlan: z.enum(['free', 'pro', 'agency']).optional(),
+      smsOptIn: z.boolean().optional(),
     });
     const parsed = schema.safeParse(req.body);
     if (!Number.isInteger(targetUserId) || targetUserId <= 0 || !parsed.success) {
@@ -1849,6 +1870,34 @@ async function startServer() {
         return;
       }
       res.status(500).json({ error: error instanceof Error ? error.message : 'خطا در بروزرسانی کاربر' });
+    }
+  });
+
+  // Admin Direct Notification to a User
+  app.post('/api/admin/users/:id/notify', requireAuth, requireAdmin, async (req, res) => {
+    const targetUserId = Number(req.params.id);
+    const schema = z.object({
+      title: z.string().trim().min(2).max(120),
+      description: z.string().trim().min(3).max(500),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!Number.isInteger(targetUserId) || targetUserId <= 0 || !parsed.success) {
+      res.status(400).json({ error: 'عنوان و متن اعلان معتبر وارد کنید.' });
+      return;
+    }
+    try {
+      const created = await adminSendUserNotification(
+        targetUserId,
+        parsed.data.title,
+        parsed.data.description
+      );
+      if (!created) {
+        res.status(404).json({ error: 'کاربر یافت نشد.' });
+        return;
+      }
+      res.status(201).json({ ok: true });
+    } catch (error) {
+      res.status(500).json({ error: error instanceof Error ? error.message : 'خطا در ارسال اعلان' });
     }
   });
 

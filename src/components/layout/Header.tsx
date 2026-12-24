@@ -64,13 +64,23 @@ export const Header: React.FC<HeaderProps> = ({
   onSignIn,
   onSignOut,
 }) => {
-  const navItems: { id: AppView; label: string }[] = [
-    { id: 'home', label: 'خانه' },
-    { id: 'search', label: 'آگهی‌ها' },
-    { id: 'guides', label: 'راهنما و مقالات' },
-    { id: 'safety', label: 'اعتماد و امنیت' },
-    { id: 'dashboard', label: 'حساب من' },
-  ];
+  const isAdmin = Boolean(authUser?.isAdmin);
+
+  const navItems: { id: AppView; label: string }[] = isAdmin
+    ? [
+        { id: 'admin', label: 'پنل مدیریت' },
+        { id: 'home', label: 'خانه' },
+        { id: 'search', label: 'آگهی‌ها' },
+        { id: 'guides', label: 'راهنما و مقالات' },
+        { id: 'safety', label: 'اعتماد و امنیت' },
+      ]
+    : [
+        { id: 'home', label: 'خانه' },
+        { id: 'search', label: 'آگهی‌ها' },
+        { id: 'guides', label: 'راهنما و مقالات' },
+        { id: 'safety', label: 'اعتماد و امنیت' },
+        { id: 'dashboard', label: 'حساب من' },
+      ];
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -150,19 +160,30 @@ export const Header: React.FC<HeaderProps> = ({
               )}
             </button>
 
-            <button
-              type="button"
-              onClick={() => onNavigate('wizard')}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0F766E] hover:bg-[#0D625B] dark:bg-[#14B8A6] dark:hover:bg-[#0D9488] text-white text-sm font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer"
-            >
-              <Plus className="w-4 h-4 shrink-0" />
-              <span>ثبت آگهی</span>
-            </button>
+            {isAdmin ? (
+              <button
+                type="button"
+                onClick={() => onNavigate(currentView === 'admin' ? 'home' : 'admin')}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0F766E] hover:bg-[#0D625B] dark:bg-[#14B8A6] dark:hover:bg-[#0D9488] text-white text-sm font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+              >
+                <ShieldCheck className="w-4 h-4 shrink-0" />
+                <span>{currentView === 'admin' ? 'مشاهده سایت' : 'پنل مدیریت'}</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => onNavigate('wizard')}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0F766E] hover:bg-[#0D625B] dark:bg-[#14B8A6] dark:hover:bg-[#0D9488] text-white text-sm font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+              >
+                <Plus className="w-4 h-4 shrink-0" />
+                <span>ثبت آگهی</span>
+              </button>
+            )}
           </div>
         </div>
       </header>
 
-      {/* Slim Workspace Utility Bar (Desktop & Tablet) — keeps header clean while exposing role, theme, chat, favorites, and mobile prototype toggle */}
+      {/* Slim Workspace Utility Bar (Desktop & Tablet) — keeps header clean while exposing role, theme, chat, favorites, and admin mode */}
       <div
         className={`hidden md:block border-b text-xs transition-colors ${
           isForcedDark
@@ -171,58 +192,71 @@ export const Header: React.FC<HeaderProps> = ({
         }`}
       >
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-10 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <span className="text-slate-500 dark:text-slate-400">نقش فعال:</span>
-            <div className="inline-flex items-center p-0.5 rounded-lg bg-slate-200/70 dark:bg-slate-800">
-              <button
-                type="button"
-                onClick={() => onToggleRole('renter')}
-                className={`px-2.5 py-1 rounded-md font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-                  role === 'renter'
-                    ? 'bg-white dark:bg-slate-700 text-[#0F766E] dark:text-[#2DD4BF] shadow-xs'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                }`}
-              >
-                اجاره‌کننده
-              </button>
-              <button
-                type="button"
-                onClick={() => onToggleRole('owner')}
-                className={`px-2.5 py-1 rounded-md font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-                  role === 'owner'
-                    ? 'bg-white dark:bg-slate-700 text-[#0F766E] dark:text-[#2DD4BF] shadow-xs'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                }`}
-              >
-                صاحب کالا
-              </button>
+          {isAdmin ? (
+            <div className="flex items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-teal-50 dark:bg-teal-950/60 border border-teal-200 dark:border-teal-800 text-[#0F766E] dark:text-[#2DD4BF] font-bold">
+                <ShieldCheck className="w-3.5 h-3.5" />
+                <span>نقش فعال: مدیر سایت (دسترسی کامل)</span>
+              </span>
             </div>
-          </div>
+          ) : (
+            <div className="flex items-center gap-3">
+              <span className="text-slate-500 dark:text-slate-400">نقش فعال:</span>
+              <div className="inline-flex items-center p-0.5 rounded-lg bg-slate-200/70 dark:bg-slate-800">
+                <button
+                  type="button"
+                  onClick={() => onToggleRole('renter')}
+                  className={`px-2.5 py-1 rounded-md font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                    role === 'renter'
+                      ? 'bg-white dark:bg-slate-700 text-[#0F766E] dark:text-[#2DD4BF] shadow-xs'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  اجاره‌کننده
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onToggleRole('owner')}
+                  className={`px-2.5 py-1 rounded-md font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                    role === 'owner'
+                      ? 'bg-white dark:bg-slate-700 text-[#0F766E] dark:text-[#2DD4BF] shadow-xs'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  صاحب کالا
+                </button>
+              </div>
+            </div>
+          )}
 
           <div className="flex items-center gap-1 lg:gap-2">
-            <button
-              type="button"
-              onClick={() => onNavigate('messages')}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg hover:bg-slate-200/60 dark:hover:bg-slate-800 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
-            >
-              <MessageSquare className="w-3.5 h-3.5" />
-              <span>گفتگوها</span>
-              {unreadMessages > 0 && (
-                <span className="text-[#0F766E] dark:text-[#2DD4BF] font-bold tabular-nums">
-                  ({toPersianDigits(unreadMessages)})
-                </span>
-              )}
-            </button>
+            {!isAdmin && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('messages')}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg hover:bg-slate-200/60 dark:hover:bg-slate-800 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+                >
+                  <MessageSquare className="w-3.5 h-3.5" />
+                  <span>گفتگوها</span>
+                  {unreadMessages > 0 && (
+                    <span className="text-[#0F766E] dark:text-[#2DD4BF] font-bold tabular-nums">
+                      ({toPersianDigits(unreadMessages)})
+                    </span>
+                  )}
+                </button>
 
-            <button
-              type="button"
-              onClick={onOpenFavorites}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg hover:bg-slate-200/60 dark:hover:bg-slate-800 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
-            >
-              <Heart className="w-3.5 h-3.5" />
-              <span>نشان‌شده‌ها</span>
-              <span className="tabular-nums opacity-75">({toPersianDigits(favoriteCount)})</span>
-            </button>
+                <button
+                  type="button"
+                  onClick={onOpenFavorites}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg hover:bg-slate-200/60 dark:hover:bg-slate-800 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+                >
+                  <Heart className="w-3.5 h-3.5" />
+                  <span>نشان‌شده‌ها</span>
+                  <span className="tabular-nums opacity-75">({toPersianDigits(favoriteCount)})</span>
+                </button>
+              </>
+            )}
 
             <button
               type="button"
@@ -250,31 +284,28 @@ export const Header: React.FC<HeaderProps> = ({
               <span>{darkMode ? 'روشن' : 'تاریک'}</span>
             </button>
 
-            {authUser?.isAdmin && (
-              <button
-                type="button"
-                onClick={() => onNavigate('admin')}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg whitespace-nowrap shrink-0 transition-colors cursor-pointer font-semibold ${
-                  currentView === 'admin'
-                    ? 'bg-[#0F766E] text-white'
-                    : 'text-[#0F766E] dark:text-[#2DD4BF] hover:bg-teal-50 dark:hover:bg-teal-950/40'
-                }`}
-              >
-                <ShieldCheck className="w-3.5 h-3.5" />
-                <span>پنل مدیر</span>
-              </button>
-            )}
-
             {authUser ? (
               <div className="inline-flex items-center gap-1">
                 <button
                   type="button"
-                  onClick={() => onNavigate('dashboard')}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg hover:bg-slate-200/60 dark:hover:bg-slate-800 whitespace-nowrap shrink-0 transition-colors cursor-pointer font-medium"
-                  title={authUser.email}
+                  onClick={() => onNavigate(isAdmin ? 'admin' : 'dashboard')}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg whitespace-nowrap shrink-0 transition-colors cursor-pointer font-semibold ${
+                    isAdmin
+                      ? currentView === 'admin'
+                        ? 'bg-[#0F766E] text-white'
+                        : 'text-[#0F766E] dark:text-[#2DD4BF] hover:bg-teal-50 dark:hover:bg-teal-950/40'
+                      : 'hover:bg-slate-200/60 dark:hover:bg-slate-800 font-medium'
+                  }`}
+                  title={authUser.email || authUser.phone}
                 >
-                  <User className="w-3.5 h-3.5 text-[#0F766E] dark:text-[#2DD4BF]" />
-                  <span className="max-w-[180px] truncate">{authUser.fullName}</span>
+                  {isAdmin ? (
+                    <ShieldCheck className="w-3.5 h-3.5" />
+                  ) : (
+                    <User className="w-3.5 h-3.5 text-[#0F766E] dark:text-[#2DD4BF]" />
+                  )}
+                  <span className="max-w-[180px] truncate">
+                    {isAdmin ? `مدیر: ${authUser.fullName}` : authUser.fullName}
+                  </span>
                 </button>
                 <button
                   type="button"

@@ -409,9 +409,11 @@ export default function App() {
 
   const handleOtpSuccess = async (result: OtpVerifyResponse) => {
     hasCookieSessionRef.current = true;
+    let loggedInAsAdmin = Boolean(result.user.isAdmin);
     try {
       const data = await fetchCurrentUserData();
       hydrateUserFromPayload(data);
+      loggedInAsAdmin = Boolean(data.user.isAdmin);
     } catch (err) {
       console.error('Failed to hydrate OTP user data:', err);
       setAuthUser({
@@ -428,8 +430,21 @@ export default function App() {
       });
       setRole(result.user.role);
     }
-    showToast('با شماره موبایل با موفقیت وارد شدید.');
+    if (loggedInAsAdmin) {
+      navigate('admin');
+      showToast('به پنل مدیریت جامع سایت اجاره خوش آمدید.');
+    } else {
+      showToast('با شماره موبایل با موفقیت وارد شدید.');
+    }
   };
+
+  // Admin operates strictly as Site Manager — redirect regular user dashboard to /admin
+  useEffect(() => {
+    if (authUser?.isAdmin && currentView === 'dashboard') {
+      navigate('admin');
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authUser?.isAdmin, currentView]);
 
   const handleUpdateProfile = async (payload: {
     fullName: string;
@@ -1272,7 +1287,8 @@ export default function App() {
       case 'admin':
         return (
           <AdminConsoleView
-            onBack={() => navigate('dashboard')}
+            onBack={() => navigate('home')}
+            onOpenListing={handleSelectListing}
             onShowToast={showToast}
             onSettingsUpdated={(next) => setMonetizationSettings(next)}
             onMarketplaceChanged={() => {
@@ -1383,6 +1399,7 @@ export default function App() {
           currentView={currentView}
           onNavigate={navigate}
           unreadMessages={unreadMessages}
+          isAdmin={Boolean(authUser?.isAdmin)}
         />
       )}
 
