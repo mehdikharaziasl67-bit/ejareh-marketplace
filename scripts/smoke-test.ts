@@ -17,6 +17,7 @@ import crypto from 'crypto';
 import { and, eq, isNull } from 'drizzle-orm';
 import { db } from '../src/db/index.ts';
 import { userSessions, users } from '../src/db/schema.ts';
+import { isMelipayamakConfigured } from '../src/lib/melipayamak.ts';
 
 const BASE = process.env.SMOKE_BASE_URL || 'http://127.0.0.1:3000';
 const CSRF = { 'x-requested-with': 'Ejareh-Web' };
@@ -196,9 +197,20 @@ async function main() {
     check('ساخت نشست مدیر', false, 'کاربر seed:owner-admin یافت نشد');
   }
 
-  // ---------- 5) رفتار مورد انتظار بدون پنل پیامک ----------
-  const otp = await send('POST', '/api/auth/otp/request', { phone: '09121234567' });
-  check('OTP بدون تنظیم ملی‌پیامک → 503 (رفتار صحیح)', otp.status === 503, `status=${otp.status}`);
+  // ---------- 5) وضعیت پنل پیامک (OTP) ----------
+  if (isMelipayamakConfigured()) {
+    // اگر ملی‌پیامک در .env تنظیم شده باشد، پیامک واقعی ارسال نمی‌کنیم تا اعتبار هدر نرود
+    // و به شماره آزمایشی پیامک نفرستد؛ فقط بررسی اعتبارسنجی ورودی نامعتبر را تست می‌کنیم.
+    const badOtp = await send('POST', '/api/auth/otp/request', { phone: '123' });
+    check(
+      'OTP با ملی‌پیامک فعال: رد شماره نامعتبر (بدون ارسال پیامک واقعی)',
+      badOtp.status === 400,
+      `status=${badOtp.status}`
+    );
+  } else {
+    const otp = await send('POST', '/api/auth/otp/request', { phone: '09121234567' });
+    check('OTP بدون تنظیم ملی‌پیامک → 503 (رفتار صحیح)', otp.status === 503, `status=${otp.status}`);
+  }
 
   // ---------- 6) پاک‌سازی ----------
   await revokeSession(renter.cookie);
