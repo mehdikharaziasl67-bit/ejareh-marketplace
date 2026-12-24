@@ -8,7 +8,12 @@ export type AppView =
   | 'dashboard'
   | 'messages'
   | 'safety'
-  | 'concepts';
+  | 'guides'
+  | 'terms'
+  | 'privacy'
+  | 'contact'
+  | 'concepts'
+  | 'admin';
 
 export type UserRole = 'renter' | 'owner';
 
@@ -47,6 +52,10 @@ export interface OwnerProfile {
   reviewCount: number;
   responseTime: string;
   verified: boolean;
+  kycStatus?: 'unverified' | 'pending' | 'verified' | 'rejected';
+  isBlacklisted?: boolean;
+  renterRating?: number;
+  renterReviewCount?: number;
   identityVerifiedAt?: string;
   activeListingsCount: number;
   completedRentals: number;
@@ -113,6 +122,22 @@ export interface Listing {
   photoCount: number;
   cancellationPolicy: string;
   requiredDocs: string;
+  // 5-Layer Safety terms
+  guaranteeType?: string;
+  lateFeeMultiplier?: number;
+  itemDeclaredValue?: number;
+  // Monetization / Divar promotion fields
+  status?: 'active' | 'draft' | 'paused' | 'pending_payment' | 'pending_review' | 'rejected' | 'expired';
+  isUrgent?: boolean;
+  isPelle?: boolean;
+  pelleUntil?: string;
+  ladderCount?: number;
+  ladderedAt?: string;
+  expiresAt?: string;
+  listingFeeAmount?: number;
+  paymentStatus?: 'paid' | 'pending_payment' | 'waived';
+  rejectionReason?: string;
+  reviewedAt?: string;
 }
 
 export interface RentalRequest {
@@ -131,6 +156,27 @@ export interface RentalRequest {
   counterpartyName: string;
   createdAt: string;
   isPrototypeSubmission?: boolean;
+  // 5-Layer Safety fields
+  contractCode?: string;
+  guaranteeNote?: string;
+  lateFeePerDay?: number;
+  handoverPhotos?: string[];
+  handoverNote?: string;
+  handoverConfirmedByOwner?: boolean;
+  handoverConfirmedByRenter?: boolean;
+  handoverConfirmedAt?: string;
+  returnPhotos?: string[];
+  returnNote?: string;
+  returnConfirmedByOwner?: boolean;
+  returnConfirmedByRenter?: boolean;
+  returnConfirmedAt?: string;
+  extensionRequestedDays?: number;
+  extensionStatus?: 'none' | 'pending' | 'approved' | 'rejected';
+  reminderSent?: boolean;
+  renterReviewed?: boolean;
+  counterpartyVerified?: boolean;
+  counterpartyRenterRating?: number;
+  counterpartyRenterReviewCount?: number;
 }
 
 export interface MessageItem {
@@ -182,6 +228,8 @@ export interface ListingDraft {
   priceDaily: string;
   priceWeekly: string;
   priceMonthly: string;
+  priceYearly?: string;
+  realEstateType?: 'short_stay' | 'long_term';
   deposit: string;
   minDays: string;
   maxDays: string;
@@ -196,4 +244,131 @@ export interface ListingDraft {
   securityNotes: string;
   cancellationPolicy: string;
   specialConditions: string;
+  guaranteeType?: string;
+  lateFeeMultiplier?: string;
+  itemDeclaredValue?: string;
+}
+
+export interface MonetizationSettings {
+  itemListingFee: number;
+  shortStayListingFee: number;
+  longTermListingFee: number;
+  ladderFee: number;
+  pelleFee?: number;
+  pelleDays?: number;
+  urgentFee: number;
+  renewFee: number;
+  proPackagePrice: number;
+  agencyPackagePrice: number;
+  listingValidityDays: number;
+  reminderDaysBeforeExpiry?: number;
+  smsNotificationsEnabled?: boolean;
+  welcomeCreditAmount?: number;
+  firstListingFree: boolean;
+  requirePaymentBeforePublish: boolean;
+  requireAdminApproval?: boolean;
+  gatewayMode: 'manual' | 'zarinpal' | 'zibal';
+  manualCardNumber: string;
+  manualAccountOwner: string;
+  configuredGateways?: { zarinpal: boolean; zibal: boolean };
+}
+
+export interface PaymentOrder {
+  id: string;
+  orderCode: string;
+  userId?: string;
+  userName?: string;
+  userPhone?: string;
+  listingId?: string;
+  listingTitle?: string;
+  orderType: 'listing_fee' | 'ladder' | 'pelle' | 'urgent' | 'renew' | 'package_pro' | 'package_agency';
+  amount: number;
+  discountAmount?: number;
+  couponCode?: string;
+  status: 'pending' | 'awaiting_review' | 'paid' | 'rejected' | 'waived';
+  paymentMethod: 'manual_card' | 'free_quota' | 'gateway_pending' | 'admin_waived';
+  trackingRef?: string;
+  adminNote?: string;
+  paidAt?: string;
+  paidAtIso?: string;
+  createdAt: string;
+  createdAtIso?: string;
+}
+
+export interface DiscountCodeItem {
+  id: string;
+  code: string;
+  title: string;
+  description: string;
+  discountType: 'percent' | 'fixed';
+  discountValue: number;
+  maxDiscountAmount?: number | null;
+  minOrderAmount?: number;
+  appliesTo: string;
+  usageLimit?: number | null;
+  usedCount?: number;
+  perUserLimit?: number;
+  expiresAt?: string | null;
+  isActive?: boolean;
+  isPublicPromo?: boolean;
+}
+
+export interface SmsLogItem {
+  id: string;
+  userName: string;
+  listingTitle?: string;
+  phone: string;
+  eventType: string;
+  message: string;
+  status: 'sent' | 'failed' | 'queued_not_configured';
+  providerDetail?: string;
+  createdAt: string;
+}
+
+export interface SiteCmsSettings {
+  heroTitle: string;
+  heroSubtitle: string;
+  announcementText: string;
+  announcementEnabled: boolean;
+  supportEmail: string;
+  supportPhone: string;
+  supportHours: string;
+  footerAbout: string;
+  updatedAt?: string;
+}
+
+export interface SiteRule {
+  id: string;
+  section: 'terms' | 'privacy' | 'safety';
+  title: string;
+  body: string;
+  sortOrder: number;
+  isActive: boolean;
+}
+
+export interface SiteGuide {
+  id?: string;
+  slug: string;
+  title: string;
+  categoryLabel: string;
+  readTime: string;
+  summary: string;
+  searchCategoryId?: string;
+  sections: { heading: string; paragraphs: string[]; bullets?: string[] }[];
+  published?: boolean;
+  updatedAt?: string;
+}
+
+export interface SiteCmsPayload {
+  settings: SiteCmsSettings;
+  rules: SiteRule[];
+  guides: SiteGuide[];
+}
+
+export interface BlacklistEntry {
+  id: string;
+  phone?: string;
+  nationalCode?: string;
+  reason: string;
+  createdAt: string;
 }

@@ -1,0 +1,1403 @@
+import { and, desc, eq, inArray, lt, or, sql } from 'drizzle-orm';
+import { db } from './index.ts';
+import {
+  dispatchSmsNotification,
+  recordDiscountRedemption,
+  validateAndComputeDiscount,
+} from './promoAndSmsRepo.ts';
+import { addDays, formatJalaliFull, parseJalaliLabel } from '../utils/jalali.ts';
+import {
+  blacklistEntries,
+  discountCodes,
+  listings,
+  monetizationSettings,
+  notifications,
+  paymentOrders,
+  rentalRequests,
+  renterReviews,
+  safetyReports,
+  smsLogs,
+  users,
+} from './schema.ts';
+
+function isSafeImageUrl(raw: string): boolean {
+  const value = raw.trim();
+  if (!value) return false;
+  if (value.startsWith('blob:') || value.startsWith('javascript:')) return false;
+  if (value.startsWith('/assets/') || value.startsWith('/images/')) return value.length <= 400;
+  if (/^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(value)) {
+    return value.length <= 450_000;
+  }
+  try {
+    const parsed = new URL(value);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
+function makeOrderCode(): string {
+  const rnd = Math.floor(1000 + Math.random() * 9000);
+  return `INV-${Date.now().toString().slice(-5)}-${rnd}`;
+}
+
+export async function getMonetizationSettingsRow() {
+  const [existing] = await db
+    .select()
+    .from(monetizationSettings)
+    .where(eq(monetizationSettings.id, 1));
+  if (existing) return existing;
+  const [created] = await db
+    .insert(monetizationSettings)
+    .values({ id: 1 })
+    .onConflictDoNothing()
+    .returning();
+  if (created) return created;
+  const [refetched] = await db
+    .select()
+    .from(monetizationSettings)
+    .where(eq(monetizationSettings.id, 1));
+  return refetched;
+}
+
+export async function updateMonetizationSettingsRow(patch: {
+  itemListingFee?: number;
+  shortStayListingFee?: number;
+  longTermListingFee?: number;
+  ladderFee?: number;
+  pelleFee?: number;
+  pelleDays?: number;
+  urgentFee?: number;
+  renewFee?: number;
+  proPackagePrice?: number;
+  agencyPackagePrice?: number;
+  listingValidityDays?: number;
+  reminderDaysBeforeExpiry?: number;
+  smsNotificationsEnabled?: boolean;
+  welcomeCreditAmount?: number;
+  firstListingFree?: boolean;
+  requirePaymentBeforePublish?: boolean;
+  requireAdminApproval?: boolean;
+  gatewayMode?: 'manual' | 'zarinpal' | 'zibal';
+  manualCardNumber?: string;
+  manualAccountOwner?: string;
+}) {
+  await getMonetizationSettingsRow();
+  const [updated] = await db
+    .update(monetizationSettings)
+    .set({
+      ...(patch.itemListingFee !== undefined ? { itemListingFee: patch.itemListingFee } : {}),
+      ...(patch.shortStayListingFee !== undefined
+        ? { shortStayListingFee: patch.shortStayListingFee }
+        : {}),
+      ...(patch.longTermListingFee !== undefined
+        ? { longTermListingFee: patch.longTermListingFee }
+        : {}),
+      ...(patch.ladderFee !== undefined ? { ladderFee: patch.ladderFee } : {}),
+      ...(patch.pelleFee !== undefined ? { pelleFee: patch.pelleFee } : {}),
+      ...(patch.pelleDays !== undefined
+        ? { pelleDays: Math.max(1, Math.min(30, Math.round(patch.pelleDays))) }
+        : {}),
+      ...(patch.urgentFee !== undefined ? { urgentFee: patch.urgentFee } : {}),
+      ...(patch.renewFee !== undefined ? { renewFee: patch.renewFee } : {}),
+      ...(patch.proPackagePrice !== undefined ? { proPackagePrice: patch.proPackagePrice } : {}),
+      ...(patch.agencyPackagePrice !== undefined
+        ? { agencyPackagePrice: patch.agencyPackagePrice }
+        : {}),
+      ...(patch.listingValidityDays !== undefined
+        ? { listingValidityDays: patch.listingValidityDays }
+        : {}),
+      ...(patch.reminderDaysBeforeExpiry !== undefined
+        ? {
+            reminderDaysBeforeExpiry: Math.max(
+              1,
+              Math.min(14, Math.round(patch.reminderDaysBeforeExpiry))
+            ),
+          }
+        : {}),
+      ...(patch.smsNotificationsEnabled !== undefined
+        ? { smsNotificationsEnabled: patch.smsNotificationsEnabled }
+        : {}),
+      ...(patch.welcomeCreditAmount !== undefined
+        ? { welcomeCreditAmount: Math.max(0, Math.min(20, Math.round(patch.welcomeCreditAmount))) }
+        : {}),
+      ...(patch.firstListingFree !== undefined ? { firstListingFree: patch.firstListingFree } : {}),
+      ...(patch.requirePaymentBeforePublish !== undefined
+        ? { requirePaymentBeforePublish: patch.requirePaymentBeforePublish }
+        : {}),
+      ...(patch.requireAdminApproval !== undefined
+        ? { requireAdminApproval: patch.requireAdminApproval }
+        : {}),
+      ...(patch.gatewayMode !== undefined ? { gatewayMode: patch.gatewayMode } : {}),
+      ...(patch.manualCardNumber !== undefined ? { manualCardNumber: patch.manualCardNumber } : {}),
+      ...(patch.manualAccountOwner !== undefined
+        ? { manualAccountOwner: patch.manualAccountOwner }
+        : {}),
+      updatedAt: new Date(),
+    })
+    .where(eq(monetizationSettings.id, 1))
+    .returning();
+  return updated;
+}
+
+export async function isIdentityBlacklisted(phone?: string | null, nationalCode?: string | null) {
+  const conditions = [];
+  if (phone && phone.trim()) conditions.push(eq(blacklistEntries.phone, phone.trim()));
+  if (nationalCode && nationalCode.trim()) {
+    conditions.push(eq(blacklistEntries.nationalCode, nationalCode.trim()));
+  }
+  if (conditions.length === 0) return null;
+  const [entry] = await db
+    .select()
+    .from(blacklistEntries)
+    .where(conditions.length === 1 ? conditions[0] : or(...conditions))
+    .limit(1);
+  return entry ?? null;
+}
+
+export async function submitUserKyc(
+  userId: number,
+  input: { fullName: string; nationalCode: string; bankCardLast4: string }
+) {
+  const blocked = await isIdentityBlacklisted(null, input.nationalCode);
+  if (blocked) {
+    throw new Error('BLACKLISTED');
+  }
+  const [updated] = await db
+    .update(users)
+    .set({
+      fullName: input.fullName.trim(),
+      nationalCode: input.nationalCode,
+      bankCardLast4: input.bankCardLast4,
+      kycStatus: 'pending',
+      verificationNote: 'درخواست احراز هویت ثبت شد و در انتظار بررسی مدیر است.',
+      updatedAt: new Date(),
+    })
+    .where(eq(users.id, userId))
+    .returning();
+
+  await db.insert(notifications).values({
+    userId,
+    title: 'درخواست احراز هویت ثبت شد',
+    description: 'کد ملی و اطلاعات حساب شما برای تأیید هویت ارسال شد و پس از بررسی مدیر فعال می‌گردد.',
+    type: 'safety',
+  });
+  return updated;
+}
+
+export async function saveRequestHandover(
+  requestId: number,
+  userId: number,
+  phase: 'handover' | 'return',
+  input: { photos: string[]; note: string; confirm: boolean }
+) {
+  const [reqRow] = await db
+    .select()
+    .from(rentalRequests)
+    .where(eq(rentalRequests.id, requestId));
+  if (!reqRow) return null;
+
+  const isOwner = reqRow.ownerId === userId;
+  const isRenter = reqRow.renterId === userId;
+  if (!isOwner && !isRenter) {
+    throw new Error('FORBIDDEN');
+  }
+
+  const safePhotos = input.photos.filter(isSafeImageUrl).slice(0, 6);
+  const safeNote = input.note.trim().slice(0, 1200);
+  const now = new Date();
+
+  if (phase === 'handover') {
+    const mergedPhotos = safePhotos.length > 0 ? safePhotos : (reqRow.handoverPhotos ?? []);
+    const ownerOk = isOwner && input.confirm ? true : reqRow.handoverConfirmedByOwner;
+    const renterOk = isRenter && input.confirm ? true : reqRow.handoverConfirmedByRenter;
+    const bothConfirmed = ownerOk && renterOk;
+
+    const [updated] = await db
+      .update(rentalRequests)
+      .set({
+        handoverPhotos: mergedPhotos,
+        handoverNote: safeNote || reqRow.handoverNote,
+        handoverConfirmedByOwner: ownerOk,
+        handoverConfirmedByRenter: renterOk,
+        handoverConfirmedAt: bothConfirmed ? reqRow.handoverConfirmedAt ?? now : reqRow.handoverConfirmedAt,
+        status:
+          bothConfirmed && (reqRow.status === 'تایید شده' || reqRow.status === 'در انتظار تایید')
+            ? 'در حال اجاره'
+            : reqRow.status,
+        updatedAt: now,
+      })
+      .where(eq(rentalRequests.id, requestId))
+      .returning();
+
+    const targetUserId = isOwner ? reqRow.renterId : reqRow.ownerId;
+    await db.insert(notifications).values({
+      userId: targetUserId,
+      title: bothConfirmed ? 'صورت‌جلسه تحویل نهایی شد' : 'بروزرسانی صورت‌جلسه تحویل کالا',
+      description: bothConfirmed
+        ? `هر دو طرف تحویل سالم (${reqRow.contractCode ?? `#${reqRow.id}`}) را تأیید کردند و اجاره فعال شد.`
+        : `طرف مقابل مستندات تحویل (${reqRow.contractCode ?? `#${reqRow.id}`}) را ثبت کرد؛ لطفاً بررسی و تأیید کنید.`,
+      type: 'safety',
+    });
+
+    return updated;
+  }
+
+  // Return phase
+  const mergedPhotos = safePhotos.length > 0 ? safePhotos : (reqRow.returnPhotos ?? []);
+  const ownerOk = isOwner && input.confirm ? true : reqRow.returnConfirmedByOwner;
+  const renterOk = isRenter && input.confirm ? true : reqRow.returnConfirmedByRenter;
+  const bothConfirmed = ownerOk && renterOk;
+
+  const [updated] = await db
+    .update(rentalRequests)
+    .set({
+      returnPhotos: mergedPhotos,
+      returnNote: safeNote || reqRow.returnNote,
+      returnConfirmedByOwner: ownerOk,
+      returnConfirmedByRenter: renterOk,
+      returnConfirmedAt: bothConfirmed ? reqRow.returnConfirmedAt ?? now : reqRow.returnConfirmedAt,
+      status: bothConfirmed ? 'پایان‌یافته' : reqRow.status,
+      updatedAt: now,
+    })
+    .where(eq(rentalRequests.id, requestId))
+    .returning();
+
+  if (bothConfirmed && reqRow.status !== 'پایان‌یافته') {
+    await db
+      .update(users)
+      .set({ completedRentals: sql`${users.completedRentals} + 1` })
+      .where(eq(users.id, reqRow.ownerId));
+  }
+
+  const targetUserId = isOwner ? reqRow.renterId : reqRow.ownerId;
+  await db.insert(notifications).values({
+    userId: targetUserId,
+    title: bothConfirmed ? 'تحویل بازگشت کالا تأیید شد' : 'بروزرسانی صورت‌جلسه بازگشت کالا',
+    description: bothConfirmed
+      ? `بازگشت سالم کالا (${reqRow.contractCode ?? `#${reqRow.id}`}) توسط هر دو طرف تأیید و قرارداد بسته شد.`
+      : `طرف مقابل مستندات بازگشت (${reqRow.contractCode ?? `#${reqRow.id}`}) را ثبت کرد.`,
+    type: 'safety',
+  });
+
+  return updated;
+}
+
+export async function handleRequestExtension(
+  requestId: number,
+  userId: number,
+  action: 'request' | 'approve' | 'reject',
+  extraDays?: number
+) {
+  const [reqRow] = await db
+    .select()
+    .from(rentalRequests)
+    .where(eq(rentalRequests.id, requestId));
+  if (!reqRow) return null;
+
+  if (action === 'request') {
+    if (reqRow.renterId !== userId) throw new Error('FORBIDDEN');
+    if (
+      reqRow.status !== 'در انتظار تایید' &&
+      reqRow.status !== 'تایید شده' &&
+      reqRow.status !== 'در حال اجاره'
+    ) {
+      throw new Error('EXTENSION_NOT_ALLOWED');
+    }
+    const safeDays = Math.max(1, Math.min(365, Math.round(extraDays || 1)));
+    const parsedEnd = parseJalaliLabel(reqRow.endDateLabel);
+    const nextEndLabel = parsedEnd
+      ? formatJalaliFull(addDays(parsedEnd, safeDays))
+      : `${reqRow.endDateLabel} (+${safeDays.toLocaleString('fa-IR')} روز)`;
+
+    const [updated] = await db
+      .update(rentalRequests)
+      .set({
+        extensionRequestedDays: safeDays,
+        extensionStatus: 'pending',
+        updatedAt: new Date(),
+      })
+      .where(eq(rentalRequests.id, requestId))
+      .returning();
+
+    await db.insert(notifications).values({
+      userId: reqRow.ownerId,
+      title: `درخواست تمدید اجاره (${safeDays.toLocaleString('fa-IR')} روز)`,
+      description: `اجاره‌گیرنده برای قرارداد ${reqRow.contractCode ?? `#${reqRow.id}`} درخواست تمدید تا ${nextEndLabel} ثبت کرده است.`,
+      type: 'request',
+    });
+    return updated;
+  }
+
+  if (reqRow.ownerId !== userId) throw new Error('FORBIDDEN');
+  if (reqRow.extensionStatus !== 'pending' || !reqRow.extensionRequestedDays) {
+    throw new Error('NO_PENDING_EXTENSION');
+  }
+
+  if (action === 'approve') {
+    const newDays = reqRow.days + reqRow.extensionRequestedDays;
+    const avgDaily = reqRow.days > 0 ? Math.round(Number(reqRow.rentalFee) / reqRow.days) : 0;
+    const extraFee = avgDaily * reqRow.extensionRequestedDays;
+    const newRentalFee = Number(reqRow.rentalFee) + extraFee;
+    const parsedEnd = parseJalaliLabel(reqRow.endDateLabel);
+    const newEndDateLabel = parsedEnd
+      ? formatJalaliFull(addDays(parsedEnd, reqRow.extensionRequestedDays))
+      : reqRow.endDateLabel;
+    const [updated] = await db
+      .update(rentalRequests)
+      .set({
+        days: newDays,
+        endDateLabel: newEndDateLabel,
+        rentalFee: newRentalFee,
+        totalEstimated: newRentalFee + Number(reqRow.deposit),
+        extensionStatus: 'approved',
+        updatedAt: new Date(),
+      })
+      .where(eq(rentalRequests.id, requestId))
+      .returning();
+
+    await db.insert(notifications).values({
+      userId: reqRow.renterId,
+      title: 'تمدید اجاره تأیید شد',
+      description: `مالک درخواست تمدید ${reqRow.extensionRequestedDays.toLocaleString('fa-IR')} روزه (${reqRow.contractCode ?? `#${reqRow.id}`}) را تأیید کرد. تاریخ پایان جدید: ${newEndDateLabel}.`,
+      type: 'request',
+    });
+    return updated;
+  }
+
+  const [updated] = await db
+    .update(rentalRequests)
+    .set({ extensionStatus: 'rejected', updatedAt: new Date() })
+    .where(eq(rentalRequests.id, requestId))
+    .returning();
+
+  await db.insert(notifications).values({
+    userId: reqRow.renterId,
+    title: 'درخواست تمدید رد شد',
+    description: `لطفاً کالا را طبق موعد اولیه قرارداد ${reqRow.contractCode ?? `#${reqRow.id}`} تحویل دهید.`,
+    type: 'request',
+  });
+  return updated;
+}
+
+export async function sendReturnReminder(requestId: number, ownerId: number) {
+  const [reqRow] = await db
+    .select()
+    .from(rentalRequests)
+    .where(eq(rentalRequests.id, requestId));
+  if (!reqRow) return null;
+  if (reqRow.ownerId !== ownerId) throw new Error('FORBIDDEN');
+
+  await db
+    .update(rentalRequests)
+    .set({ reminderSent: true, updatedAt: new Date() })
+    .where(eq(rentalRequests.id, requestId));
+
+  await db.insert(notifications).values({
+    userId: reqRow.renterId,
+    title: 'یادآوری موعد بازگشت کالا',
+    description: `یادآور از طرف مالک: لطفاً قرارداد ${reqRow.contractCode ?? `#${reqRow.id}`} را در موعد مقرر (${reqRow.endDateLabel}) تحویل دهید تا مشمول جریمه دیرکرد نشوید.`,
+    type: 'safety',
+  });
+
+  return { ok: true };
+}
+
+export async function createRenterReviewRecord(
+  requestId: number,
+  ownerId: number,
+  input: { rating: number; onTimeReturn: boolean; itemConditionOk: boolean; comment: string }
+) {
+  const [reqRow] = await db
+    .select()
+    .from(rentalRequests)
+    .where(eq(rentalRequests.id, requestId));
+  if (!reqRow) return null;
+  if (reqRow.ownerId !== ownerId) throw new Error('FORBIDDEN');
+  if (reqRow.status !== 'پایان‌یافته') throw new Error('NOT_COMPLETED');
+
+  const safeRating = Math.max(1, Math.min(5, Number(input.rating) || 5));
+
+  const [created] = await db
+    .insert(renterReviews)
+    .values({
+      requestId,
+      renterId: reqRow.renterId,
+      ownerId,
+      rating: safeRating,
+      onTimeReturn: input.onTimeReturn,
+      itemConditionOk: input.itemConditionOk,
+      comment: input.comment.trim().slice(0, 800),
+    })
+    .returning();
+
+  const all = await db
+    .select({ rating: renterReviews.rating })
+    .from(renterReviews)
+    .where(eq(renterReviews.renterId, reqRow.renterId));
+  const avg = Number((all.reduce((s, r) => s + r.rating, 0) / all.length).toFixed(1));
+
+  await db
+    .update(users)
+    .set({
+      renterRating: avg,
+      renterReviewCount: all.length,
+      updatedAt: new Date(),
+    })
+    .where(eq(users.id, reqRow.renterId));
+
+  await db.insert(notifications).values({
+    userId: reqRow.renterId,
+    title: 'امتیاز خوش‌قولی جدید ثبت شد',
+    description: `مالک برای قرارداد ${reqRow.contractCode ?? `#${reqRow.id}`} امتیاز ${safeRating.toLocaleString('fa-IR')} از ۵ ثبت کرد.`,
+    type: 'safety',
+  });
+
+  return created;
+}
+
+export async function createPromotionOrPackageOrder(
+  userId: number,
+  input: {
+    orderType: 'listing_fee' | 'ladder' | 'pelle' | 'urgent' | 'renew' | 'package_pro' | 'package_agency';
+    listingId?: number;
+    trackingRef?: string;
+    couponCode?: string;
+  }
+) {
+  const settings = await getMonetizationSettingsRow();
+  let listingRow: typeof listings.$inferSelect | null = null;
+  if (input.listingId) {
+    const [found] = await db
+      .select()
+      .from(listings)
+      .where(and(eq(listings.id, input.listingId), eq(listings.ownerId, userId)));
+    if (!found) throw new Error('LISTING_NOT_FOUND');
+    listingRow = found;
+  }
+
+  let baseAmount = 0;
+  if (input.orderType === 'ladder') baseAmount = Number(settings.ladderFee);
+  else if (input.orderType === 'pelle') baseAmount = Number(settings.pelleFee);
+  else if (input.orderType === 'urgent') baseAmount = Number(settings.urgentFee);
+  else if (input.orderType === 'renew') baseAmount = Number(settings.renewFee);
+  else if (input.orderType === 'package_pro') baseAmount = Number(settings.proPackagePrice);
+  else if (input.orderType === 'package_agency') baseAmount = Number(settings.agencyPackagePrice);
+  else if (input.orderType === 'listing_fee') {
+    baseAmount = listingRow
+      ? Number(listingRow.listingFeeAmount) || Number(settings.itemListingFee)
+      : Number(settings.itemListingFee);
+  }
+
+  let appliedCoupon: { discountCodeId: number; code: string; discountAmount: number; finalAmount: number } | null = null;
+  if (input.couponCode && input.couponCode.trim()) {
+    const check = await validateAndComputeDiscount(userId, input.couponCode, input.orderType, baseAmount);
+    if (!check.valid) {
+      throw new Error(`COUPON:${check.error}`);
+    }
+    appliedCoupon = {
+      discountCodeId: check.discountCodeId,
+      code: check.code,
+      discountAmount: check.discountAmount,
+      finalAmount: check.finalAmount,
+    };
+  }
+
+  const finalAmount = appliedCoupon ? appliedCoupon.finalAmount : baseAmount;
+  const discountAmount = appliedCoupon ? appliedCoupon.discountAmount : 0;
+
+  const hasTracking = Boolean(input.trackingRef && input.trackingRef.trim().length >= 3);
+  const autoApply =
+    (!settings.requirePaymentBeforePublish && settings.gatewayMode === 'manual' && !hasTracking) ||
+    (Boolean(appliedCoupon) && finalAmount === 0);
+  const orderStatus = hasTracking ? 'awaiting_review' : autoApply ? 'paid' : 'pending';
+  const method = autoApply ? (appliedCoupon && finalAmount === 0 ? 'free_quota' : 'admin_waived') : 'manual_card';
+
+  const [order] = await db
+    .insert(paymentOrders)
+    .values({
+      orderCode: makeOrderCode(),
+      userId,
+      listingId: listingRow?.id ?? null,
+      orderType: input.orderType,
+      amount: autoApply && !appliedCoupon ? 0 : finalAmount,
+      discountAmount,
+      couponCode: appliedCoupon?.code ?? null,
+      status: orderStatus,
+      paymentMethod: method,
+      trackingRef: hasTracking ? input.trackingRef!.trim().slice(0, 80) : null,
+      paidAt: autoApply ? new Date() : null,
+    })
+    .returning();
+
+  if (appliedCoupon) {
+    await recordDiscountRedemption({
+      discountCodeId: appliedCoupon.discountCodeId,
+      userId,
+      orderId: order.id,
+      discountAmount,
+    });
+  }
+
+  if (autoApply) {
+    await applyPaidOrderEffects(order);
+  } else {
+    await db.insert(notifications).values({
+      userId,
+      title: `سفارش مالی ${order.orderCode} ثبت شد`,
+      description: hasTracking
+        ? 'کد پیگیری کارت‌به‌کارت شما ثبت شد و پس از تأیید مدیر سایت اعمال می‌شود.'
+        : appliedCoupon
+        ? `کد تخفیف ${appliedCoupon.code} (${discountAmount.toLocaleString('fa-IR')} تومان) اعمال شد. مبلغ قابل پرداخت: ${finalAmount.toLocaleString('fa-IR')} تومان.`
+        : 'سفارش شما در انتظار ثبت کد پیگیری کارت‌به‌کارت یا پرداخت از درگاه بانکی است.',
+      type: 'system',
+    });
+  }
+
+  return order;
+}
+
+export async function submitOrderTrackingRef(
+  orderId: number,
+  userId: number,
+  trackingRef: string
+) {
+  const [order] = await db
+    .select()
+    .from(paymentOrders)
+    .where(and(eq(paymentOrders.id, orderId), eq(paymentOrders.userId, userId)));
+  if (!order) return null;
+  if (order.status === 'paid' || order.status === 'waived') {
+    throw new Error('ALREADY_SETTLED');
+  }
+  const [updated] = await db
+    .update(paymentOrders)
+    .set({
+      trackingRef: trackingRef.trim().slice(0, 80),
+      status: 'awaiting_review',
+      paymentMethod: 'manual_card',
+    })
+    .where(eq(paymentOrders.id, orderId))
+    .returning();
+
+  await db.insert(notifications).values({
+    userId,
+    title: `کد پیگیری برای ${order.orderCode} ثبت شد`,
+    description: 'پس از بررسی و تأیید مدیر سایت، آگهی یا بسته شما فوراً فعال می‌شود.',
+    type: 'system',
+  });
+  return updated;
+}
+
+export async function getOrderByIdForUser(orderId: number, userId: number) {
+  const [order] = await db
+    .select()
+    .from(paymentOrders)
+    .where(and(eq(paymentOrders.id, orderId), eq(paymentOrders.userId, userId)))
+    .limit(1);
+  return order ?? null;
+}
+
+export async function getOrderForGatewayCallback(orderCode?: string, trackingId?: string) {
+  if (orderCode && orderCode.trim()) {
+    const [byCode] = await db
+      .select()
+      .from(paymentOrders)
+      .where(eq(paymentOrders.orderCode, orderCode.trim()))
+      .limit(1);
+    if (byCode) return byCode;
+  }
+  if (trackingId && trackingId.trim()) {
+    const [byTrack] = await db
+      .select()
+      .from(paymentOrders)
+      .where(eq(paymentOrders.trackingRef, trackingId.trim()))
+      .limit(1);
+    if (byTrack) return byTrack;
+  }
+  return null;
+}
+
+export async function attachGatewayAuthority(orderId: number, authorityOrTrackId: string) {
+  const [updated] = await db
+    .update(paymentOrders)
+    .set({
+      paymentMethod: 'gateway_pending',
+      trackingRef: authorityOrTrackId.slice(0, 80),
+    })
+    .where(eq(paymentOrders.id, orderId))
+    .returning();
+  return updated ?? null;
+}
+
+export async function settleGatewayOrderAtomically(orderId: number, refId: string) {
+  const now = new Date();
+  const [updated] = await db
+    .update(paymentOrders)
+    .set({
+      status: 'paid',
+      trackingRef: refId.slice(0, 80),
+      adminNote: 'پرداخت آنلاین با تأیید خودکار درگاه بانکی',
+      paidAt: now,
+    })
+    .where(
+      and(
+        eq(paymentOrders.id, orderId),
+        inArray(paymentOrders.status, ['pending', 'awaiting_review', 'rejected'])
+      )
+    )
+    .returning();
+
+  if (!updated) return null; // Already settled idempotently
+
+  await applyPaidOrderEffects(updated);
+  await db.insert(notifications).values({
+    userId: updated.userId,
+    title: `پرداخت آنلاین سفارش ${updated.orderCode} موفق بود`,
+    description: `کد رهگیری بانکی: ${refId}. آگهی یا بسته شما بلافاصله فعال شد.`,
+    type: 'system',
+  });
+  return updated;
+}
+
+export async function markGatewayOrderFailed(orderId: number, reason: string) {
+  await db
+    .update(paymentOrders)
+    .set({
+      adminNote: reason.slice(0, 300),
+    })
+    .where(and(eq(paymentOrders.id, orderId), eq(paymentOrders.status, 'pending')));
+}
+
+export async function expireStaleListings(): Promise<number> {
+  const now = new Date();
+  const expired = await db
+    .update(listings)
+    .set({ status: 'expired', updatedAt: now })
+    .where(and(eq(listings.status, 'active'), lt(listings.expiresAt, now)))
+    .returning({ id: listings.id, ownerId: listings.ownerId, title: listings.title });
+
+  for (const item of expired) {
+    await db.insert(notifications).values({
+      userId: item.ownerId,
+      title: 'اعتبار آگهی به پایان رسید',
+      description: `آگهی «${item.title}» منقضی شد. از بخش صورت‌حساب و ارتقا می‌توانید آن را تمدید کنید.`,
+      type: 'system',
+    });
+    void dispatchSmsNotification({
+      userId: item.ownerId,
+      listingId: item.id,
+      eventType: 'listing_expired',
+      message: `اجاره: اعتبار آگهی «${item.title.slice(0, 45)}» به پایان رسید. برای تمدید وارد پنل کاربری شوید.`,
+      patternArgs: [item.title.slice(0, 45), '0'],
+    });
+  }
+  return expired.length;
+}
+
+export async function applyPaidOrderEffects(order: typeof paymentOrders.$inferSelect) {
+  const settings = await getMonetizationSettingsRow();
+  const validityDays = Math.max(7, settings.listingValidityDays || 30);
+  const pelleDays = Math.max(1, settings.pelleDays || 3);
+  const now = new Date();
+  const expiry = new Date(now.getTime() + validityDays * 86_400_000);
+
+  if (order.orderType === 'listing_fee' && order.listingId) {
+    const needsAdminReview = Boolean(settings.requireAdminApproval);
+    const [updatedListing] = await db
+      .update(listings)
+      .set({
+        status: needsAdminReview ? 'pending_review' : 'active',
+        paymentStatus: 'paid',
+        expiresAt: needsAdminReview ? null : expiry,
+        expiryReminderSentAt: null,
+        updatedAt: now,
+      })
+      .where(eq(listings.id, order.listingId))
+      .returning({ id: listings.id, title: listings.title });
+    if (updatedListing) {
+      await db.insert(notifications).values({
+        userId: order.userId,
+        title: needsAdminReview
+          ? `پرداخت آگهی «${updatedListing.title}» تأیید شد (در صف بررسی)`
+          : `پرداخت آگهی «${updatedListing.title}» تأیید و منتشر شد`,
+        description: needsAdminReview
+          ? 'هزینه ثبت آگهی دریافت شد. آگهی شما اکنون در صف بررسی تطابق با ضوابط و قوانین پلتفرم قرار دارد و طی ۱ تا ۲۴ ساعت آینده منتشر می‌شود.'
+          : `هزینه ثبت آگهی دریافت شد و آگهی شما به مدت ${validityDays.toLocaleString('fa-IR')} روز در سایت منتشر شد.`,
+        type: 'system',
+      });
+    }
+    if (needsAdminReview && updatedListing) {
+      const admins = await db
+        .select({ id: users.id })
+        .from(users)
+        .where(eq(users.isAdmin, true));
+      for (const admin of admins) {
+        if (admin.id === order.userId) continue;
+        await db.insert(notifications).values({
+          userId: admin.id,
+          title: 'آگهی پرداخت‌شده منتظر بررسی (۱ تا ۲۴ ساعت)',
+          description: `هزینه آگهی «${updatedListing.title}» پرداخت شد و اکنون منتظر بررسی ضوابط و تأیید نهایی شما در پنل مدیریت است.`,
+          type: 'safety',
+        });
+      }
+    }
+  } else if (order.orderType === 'ladder' && order.listingId) {
+    const [l] = await db
+      .update(listings)
+      .set({
+        ladderedAt: now,
+        ladderCount: sql`${listings.ladderCount} + 1`,
+        updatedAt: now,
+      })
+      .where(eq(listings.id, order.listingId))
+      .returning({ title: listings.title });
+    if (l) {
+      await db.insert(notifications).values({
+        userId: order.userId,
+        title: `نردبان آگهی «${l.title}» انجام شد`,
+        description: 'آگهی شما با موفقیت به بالای فهرست آگهی‌های عادی منتقل شد.',
+        type: 'system',
+      });
+      void dispatchSmsNotification({
+        userId: order.userId,
+        listingId: order.listingId,
+        eventType: 'promotion_applied',
+        message: `اجاره: نردبان برای آگهی «${l.title.slice(0, 45)}» با موفقیت انجام شد و به بالای لیست منتقل گردید.`,
+        patternArgs: [l.title.slice(0, 45), 'نردبان شد'],
+      });
+    }
+  } else if (order.orderType === 'pelle' && order.listingId) {
+    const pelleUntil = new Date(now.getTime() + pelleDays * 86_400_000);
+    const [l] = await db
+      .update(listings)
+      .set({
+        pelleUntil,
+        ladderedAt: now,
+        updatedAt: now,
+      })
+      .where(eq(listings.id, order.listingId))
+      .returning({ title: listings.title });
+    if (l) {
+      await db.insert(notifications).values({
+        userId: order.userId,
+        title: `پله آگهی «${l.title}» فعال شد`,
+        description: `آگهی شما به مدت ${pelleDays.toLocaleString('fa-IR')} روز با نشان «پله» در بالای فهرست نمایش داده می‌شود.`,
+        type: 'system',
+      });
+      void dispatchSmsNotification({
+        userId: order.userId,
+        listingId: order.listingId,
+        eventType: 'promotion_applied',
+        message: `اجاره: پله برای آگهی «${l.title.slice(0, 45)}» به مدت ${pelleDays.toLocaleString('fa-IR')} روز فعال شد.`,
+        patternArgs: [l.title.slice(0, 45), `پله ${pelleDays} روزه`],
+      });
+    }
+  } else if (order.orderType === 'urgent' && order.listingId) {
+    const urgentUntil = new Date(now.getTime() + 7 * 86_400_000);
+    const [l] = await db
+      .update(listings)
+      .set({ isUrgent: true, urgentUntil, updatedAt: now })
+      .where(eq(listings.id, order.listingId))
+      .returning({ title: listings.title });
+    if (l) {
+      await db.insert(notifications).values({
+        userId: order.userId,
+        title: `نشان فوری آگهی «${l.title}» فعال شد`,
+        description: 'نشان «فوری» به مدت ۷ روز روی آگهی شما نمایش داده می‌شود.',
+        type: 'system',
+      });
+    }
+  } else if (order.orderType === 'renew' && order.listingId) {
+    const [l] = await db
+      .update(listings)
+      .set({ status: 'active', expiresAt: expiry, expiryReminderSentAt: null, updatedAt: now })
+      .where(eq(listings.id, order.listingId))
+      .returning({ title: listings.title });
+    if (l) {
+      await db.insert(notifications).values({
+        userId: order.userId,
+        title: `آگهی «${l.title}» تمدید شد`,
+        description: `اعتبار آگهی شما به مدت ${validityDays.toLocaleString('fa-IR')} روز دیگر تمدید شد.`,
+        type: 'system',
+      });
+      void dispatchSmsNotification({
+        userId: order.userId,
+        listingId: order.listingId,
+        eventType: 'promotion_applied',
+        message: `اجاره: آگهی «${l.title.slice(0, 45)}» به مدت ${validityDays.toLocaleString('fa-IR')} روز تمدید شد.`,
+        patternArgs: [l.title.slice(0, 45), 'تمدید شد'],
+      });
+    }
+  } else if (order.orderType === 'package_pro') {
+    await db
+      .update(users)
+      .set({
+        monetizationPlan: 'pro',
+        planExpiresAt: new Date(now.getTime() + 30 * 86_400_000),
+        adCreditBalance: sql`${users.adCreditBalance} + 10`,
+        updatedAt: now,
+      })
+      .where(eq(users.id, order.userId));
+  } else if (order.orderType === 'package_agency') {
+    await db
+      .update(users)
+      .set({
+        monetizationPlan: 'agency',
+        planExpiresAt: new Date(now.getTime() + 30 * 86_400_000),
+        adCreditBalance: sql`${users.adCreditBalance} + 35`,
+        updatedAt: now,
+      })
+      .where(eq(users.id, order.userId));
+  }
+}
+
+export async function getUserOrdersAndListings(userId: number) {
+  const [orderRows, myListingRows, userRow] = await Promise.all([
+    db
+      .select()
+      .from(paymentOrders)
+      .where(eq(paymentOrders.userId, userId))
+      .orderBy(desc(paymentOrders.createdAt)),
+    db
+      .select({
+        id: listings.id,
+        title: listings.title,
+        description: listings.description,
+        city: listings.city,
+        neighborhood: listings.neighborhood,
+        priceDaily: listings.priceDaily,
+        deposit: listings.deposit,
+        status: listings.status,
+        paymentStatus: listings.paymentStatus,
+        isUrgent: listings.isUrgent,
+        pelleUntil: listings.pelleUntil,
+        ladderCount: listings.ladderCount,
+        ladderedAt: listings.ladderedAt,
+        expiresAt: listings.expiresAt,
+        listingFeeAmount: listings.listingFeeAmount,
+        rejectionReason: listings.rejectionReason,
+        reviewedAt: listings.reviewedAt,
+      })
+      .from(listings)
+      .where(eq(listings.ownerId, userId))
+      .orderBy(desc(listings.createdAt)),
+    db.select().from(users).where(eq(users.id, userId)).limit(1),
+  ]);
+
+  const listingMap = new Map(myListingRows.map((l) => [l.id, l.title]));
+  const u = userRow[0];
+  const now = new Date();
+
+  return {
+    monetizationPlan: u?.monetizationPlan ?? 'free',
+    adCreditBalance: u?.adCreditBalance ?? 0,
+    smsOptIn: u?.smsOptIn ?? true,
+    kycStatus: u?.kycStatus ?? 'unverified',
+    nationalCodeMasked:
+      u?.nationalCode && u.nationalCode.length === 10
+        ? `${u.nationalCode.slice(0, 3)}****${u.nationalCode.slice(-3)}`
+        : null,
+    bankCardLast4: u?.bankCardLast4 ?? null,
+    renterRating: u?.renterRating ?? 5,
+    renterReviewCount: u?.renterReviewCount ?? 0,
+    isBlacklisted: u?.isBlacklisted ?? false,
+    orders: orderRows.map((o) => ({
+      id: String(o.id),
+      orderCode: o.orderCode,
+      listingId: o.listingId ? String(o.listingId) : undefined,
+      listingTitle: o.listingId ? listingMap.get(o.listingId) : undefined,
+      orderType: o.orderType as 'listing_fee' | 'ladder' | 'pelle' | 'urgent' | 'renew' | 'package_pro' | 'package_agency',
+      amount: Number(o.amount),
+      discountAmount: Number(o.discountAmount ?? 0),
+      couponCode: o.couponCode ?? undefined,
+      status: o.status as 'pending' | 'awaiting_review' | 'paid' | 'rejected' | 'waived',
+      paymentMethod: o.paymentMethod as 'manual_card' | 'free_quota' | 'gateway_pending' | 'admin_waived',
+      trackingRef: o.trackingRef ?? undefined,
+      adminNote: o.adminNote ?? undefined,
+      paidAt: o.paidAt ? o.paidAt.toISOString() : undefined,
+      createdAt: o.createdAt.toLocaleDateString('fa-IR'),
+    })),
+    listingsMeta: myListingRows.map((l) => ({
+      id: String(l.id),
+      title: l.title,
+      description: l.description,
+      city: l.city,
+      neighborhood: l.neighborhood,
+      priceDaily: Number(l.priceDaily),
+      deposit: Number(l.deposit),
+      status: l.status,
+      paymentStatus: l.paymentStatus,
+      isUrgent: l.isUrgent,
+      isPelle: Boolean(l.pelleUntil && l.pelleUntil > now),
+      pelleUntil: l.pelleUntil && l.pelleUntil > now ? l.pelleUntil.toLocaleDateString('fa-IR') : undefined,
+      ladderCount: l.ladderCount ?? 0,
+      ladderedAt: l.ladderedAt ? l.ladderedAt.toLocaleDateString('fa-IR') : undefined,
+      expiresAt: l.expiresAt ? l.expiresAt.toLocaleDateString('fa-IR') : undefined,
+      listingFeeAmount: Number(l.listingFeeAmount),
+      rejectionReason: l.rejectionReason ?? undefined,
+      reviewedAt: l.reviewedAt ? l.reviewedAt.toLocaleDateString('fa-IR') : undefined,
+    })),
+  };
+}
+
+export async function getAdminDashboardData() {
+  const [settings, allUsers, allListings, allOrders, allReports, allBlacklist, allCoupons, recentSms] = await Promise.all([
+    getMonetizationSettingsRow(),
+    db.select().from(users).orderBy(desc(users.createdAt)),
+    db.select().from(listings).orderBy(desc(listings.createdAt)),
+    db.select().from(paymentOrders).orderBy(desc(paymentOrders.createdAt)),
+    db.select().from(safetyReports).orderBy(desc(safetyReports.createdAt)),
+    db.select().from(blacklistEntries).orderBy(desc(blacklistEntries.createdAt)),
+    db.select({ id: discountCodes.id, isActive: discountCodes.isActive }).from(discountCodes),
+    db.select({ id: smsLogs.id, status: smsLogs.status }).from(smsLogs),
+  ]);
+
+  const now = new Date();
+  const userMap = new Map(allUsers.map((u) => [u.id, u]));
+  const listingMap = new Map(allListings.map((l) => [l.id, l]));
+
+  const totalPaidRevenue = allOrders
+    .filter((o) => o.status === 'paid')
+    .reduce((sum, o) => sum + Number(o.amount), 0);
+  const pendingOrdersCount = allOrders.filter(
+    (o) => o.status === 'pending' || o.status === 'awaiting_review'
+  ).length;
+  const pendingListingsCount = allListings.filter((l) => l.status === 'pending_payment').length;
+  const pendingReviewListingsCount = allListings.filter((l) => l.status === 'pending_review').length;
+  const rejectedListingsCount = allListings.filter((l) => l.status === 'rejected').length;
+  const pendingKycCount = allUsers.filter((u) => u.kycStatus === 'pending').length;
+
+  return {
+    settings: {
+      itemListingFee: Number(settings.itemListingFee),
+      shortStayListingFee: Number(settings.shortStayListingFee),
+      longTermListingFee: Number(settings.longTermListingFee),
+      ladderFee: Number(settings.ladderFee),
+      pelleFee: Number(settings.pelleFee),
+      pelleDays: settings.pelleDays,
+      urgentFee: Number(settings.urgentFee),
+      renewFee: Number(settings.renewFee),
+      proPackagePrice: Number(settings.proPackagePrice),
+      agencyPackagePrice: Number(settings.agencyPackagePrice),
+      listingValidityDays: settings.listingValidityDays,
+      reminderDaysBeforeExpiry: settings.reminderDaysBeforeExpiry,
+      smsNotificationsEnabled: settings.smsNotificationsEnabled,
+      welcomeCreditAmount: settings.welcomeCreditAmount,
+      firstListingFree: settings.firstListingFree,
+      requirePaymentBeforePublish: settings.requirePaymentBeforePublish,
+      requireAdminApproval: settings.requireAdminApproval,
+      gatewayMode: settings.gatewayMode as 'manual' | 'zarinpal' | 'zibal',
+      manualCardNumber: settings.manualCardNumber,
+      manualAccountOwner: settings.manualAccountOwner,
+    },
+    stats: {
+      totalPaidRevenue,
+      pendingOrdersCount,
+      activeListingsCount: allListings.filter((l) => l.status === 'active').length,
+      pendingListingsCount,
+      pendingReviewListingsCount,
+      rejectedListingsCount,
+      totalUsersCount: allUsers.length,
+      pendingKycCount,
+      openReportsCount: allReports.filter((r) => r.status !== 'resolved').length,
+      blacklistCount: allBlacklist.length,
+      activeCouponsCount: allCoupons.filter((c) => c.isActive).length,
+      smsSentCount: recentSms.length,
+    },
+    orders: allOrders.map((o) => ({
+      id: String(o.id),
+      orderCode: o.orderCode,
+      userId: String(o.userId),
+      userName: userMap.get(o.userId)?.fullName ?? 'کاربر',
+      userPhone: userMap.get(o.userId)?.phone ?? undefined,
+      listingId: o.listingId ? String(o.listingId) : undefined,
+      listingTitle: o.listingId ? listingMap.get(o.listingId)?.title : undefined,
+      orderType: o.orderType,
+      amount: Number(o.amount),
+      discountAmount: Number(o.discountAmount ?? 0),
+      couponCode: o.couponCode ?? undefined,
+      status: o.status,
+      paymentMethod: o.paymentMethod,
+      trackingRef: o.trackingRef ?? undefined,
+      adminNote: o.adminNote ?? undefined,
+      paidAt: o.paidAt ? o.paidAt.toLocaleDateString('fa-IR') : undefined,
+      paidAtIso: o.paidAt ? o.paidAt.toISOString() : undefined,
+      createdAt: o.createdAt.toLocaleDateString('fa-IR'),
+      createdAtIso: o.createdAt.toISOString(),
+    })),
+    listings: allListings.map((l) => {
+      const owner = userMap.get(l.ownerId);
+      return {
+        id: String(l.id),
+        title: l.title,
+        description: l.description,
+        categoryId: l.categoryId,
+        priceDaily: Number(l.priceDaily),
+        deposit: Number(l.deposit),
+        images: Array.isArray(l.images) ? l.images : [],
+        ownerName: owner?.fullName ?? 'کاربر',
+        ownerPhone: owner?.phone ?? undefined,
+        city: l.city,
+        neighborhood: l.neighborhood,
+        guaranteeType: l.guaranteeType,
+        requiredDocs: l.requiredDocs,
+        status: l.status,
+        paymentStatus: l.paymentStatus,
+        isUrgent: l.isUrgent,
+        isPelle: Boolean(l.pelleUntil && l.pelleUntil > now),
+        pelleUntil: l.pelleUntil && l.pelleUntil > now ? l.pelleUntil.toLocaleDateString('fa-IR') : undefined,
+        ladderCount: l.ladderCount ?? 0,
+        listingFeeAmount: Number(l.listingFeeAmount),
+        rejectionReason: l.rejectionReason ?? undefined,
+        reviewedAt: l.reviewedAt ? l.reviewedAt.toLocaleDateString('fa-IR') : undefined,
+        expiresAt: l.expiresAt ? l.expiresAt.toLocaleDateString('fa-IR') : undefined,
+        createdAt: l.createdAt.toLocaleDateString('fa-IR'),
+      };
+    }),
+    users: allUsers.map((u) => ({
+      id: String(u.id),
+      fullName: u.fullName,
+      email: u.email,
+      phone: u.phone ?? undefined,
+      nationalCode: u.nationalCode ?? undefined,
+      bankCardLast4: u.bankCardLast4 ?? undefined,
+      kycStatus: u.kycStatus,
+      verified: u.verified,
+      isAdmin: u.isAdmin,
+      isBlacklisted: u.isBlacklisted,
+      blacklistReason: u.blacklistReason ?? undefined,
+      renterRating: u.renterRating,
+      renterReviewCount: u.renterReviewCount,
+      monetizationPlan: u.monetizationPlan,
+      adCreditBalance: u.adCreditBalance,
+      completedRentals: u.completedRentals,
+    })),
+    reports: allReports.map((r) => ({
+      id: String(r.id),
+      reportType: r.reportType,
+      targetRef: r.targetRef ?? undefined,
+      description: r.description,
+      status: r.status,
+      reporterName: r.reporterId ? userMap.get(r.reporterId)?.fullName ?? 'کاربر' : 'ناشناس',
+      createdAt: r.createdAt.toLocaleDateString('fa-IR'),
+    })),
+    blacklist: allBlacklist.map((b) => ({
+      id: String(b.id),
+      phone: b.phone ?? undefined,
+      nationalCode: b.nationalCode ?? undefined,
+      reason: b.reason,
+      createdAt: b.createdAt.toLocaleDateString('fa-IR'),
+    })),
+  };
+}
+
+export async function adminReviewOrder(
+  orderId: number,
+  action: 'approve' | 'reject' | 'waive',
+  adminNote?: string
+) {
+  const [order] = await db.select().from(paymentOrders).where(eq(paymentOrders.id, orderId));
+  if (!order) return null;
+  const alreadySettled = order.status === 'paid' || order.status === 'waived';
+
+  const now = new Date();
+  const nextStatus = action === 'approve' ? 'paid' : action === 'waive' ? 'waived' : 'rejected';
+
+  const [updated] = await db
+    .update(paymentOrders)
+    .set({
+      status: nextStatus,
+      paymentMethod: action === 'waive' ? 'admin_waived' : order.paymentMethod,
+      adminNote: adminNote?.trim() || null,
+      paidAt: action === 'reject' ? null : order.paidAt ?? now,
+    })
+    .where(eq(paymentOrders.id, orderId))
+    .returning();
+
+  if (action === 'approve' || action === 'waive') {
+    if (!alreadySettled) {
+      await applyPaidOrderEffects(updated);
+    }
+    await db.insert(notifications).values({
+      userId: order.userId,
+      title: `تأیید پرداخت سفارش ${order.orderCode}`,
+      description: 'پرداخت شما توسط مدیر سایت تأیید شد و آگهی/سرویس مربوطه فعال گردید.',
+      type: 'system',
+    });
+  } else {
+    await db.insert(notifications).values({
+      userId: order.userId,
+      title: `عدم تأیید سفارش ${order.orderCode}`,
+      description: adminNote?.trim() || 'کد پیگیری تأیید نشد؛ لطفاً مجدداً بررسی و ارسال کنید.',
+      type: 'system',
+    });
+  }
+  return updated;
+}
+
+export async function adminReviewUserKyc(
+  userId: number,
+  action: 'verify' | 'reject',
+  note?: string
+) {
+  const verified = action === 'verify';
+  const [updated] = await db
+    .update(users)
+    .set({
+      verified,
+      kycStatus: verified ? 'verified' : 'rejected',
+      verificationNote: note?.trim() || (verified ? 'تأیید شده توسط مدیر سایت' : 'مدارک نیازمند اصلاح است.'),
+      updatedAt: new Date(),
+    })
+    .where(eq(users.id, userId))
+    .returning();
+  if (!updated) return null;
+
+  await db.insert(notifications).values({
+    userId,
+    title: verified ? 'احراز هویت شما تأیید شد' : 'احراز هویت نیازمند اصلاح است',
+    description: verified
+      ? 'نشان «تأیید هویت» در پروفایل و آگهی‌های شما فعال شد.'
+      : note?.trim() || 'لطفاً اطلاعات کد ملی و کارت بانکی خود را بررسی و دوباره ارسال کنید.',
+    type: 'safety',
+  });
+  return updated;
+}
+
+export async function adminSetBlacklist(
+  adminUserId: number,
+  input: { userId?: number; phone?: string; nationalCode?: string; reason: string; ban: boolean }
+) {
+  if (input.ban) {
+    let targetPhone = input.phone?.trim() || null;
+    let targetNational = input.nationalCode?.trim() || null;
+    if (input.userId) {
+      const [u] = await db
+        .update(users)
+        .set({
+          isBlacklisted: true,
+          blacklistReason: input.reason.trim(),
+          updatedAt: new Date(),
+        })
+        .where(eq(users.id, input.userId))
+        .returning();
+      if (u) {
+        targetPhone = targetPhone || u.phone || null;
+        targetNational = targetNational || u.nationalCode || null;
+        await db.insert(notifications).values({
+          userId: u.id,
+          title: 'حساب کاربری مسدود شد',
+          description: input.reason.trim(),
+          type: 'safety',
+        });
+      }
+    }
+    if (targetPhone || targetNational) {
+      await db.insert(blacklistEntries).values({
+        phone: targetPhone,
+        nationalCode: targetNational,
+        reason: input.reason.trim(),
+        addedByUserId: adminUserId,
+      });
+    }
+    return { ok: true };
+  }
+
+  if (input.userId) {
+    const [u] = await db
+      .update(users)
+      .set({ isBlacklisted: false, blacklistReason: null, updatedAt: new Date() })
+      .where(eq(users.id, input.userId))
+      .returning();
+    if (u?.phone) await db.delete(blacklistEntries).where(eq(blacklistEntries.phone, u.phone));
+    if (u?.nationalCode) {
+      await db.delete(blacklistEntries).where(eq(blacklistEntries.nationalCode, u.nationalCode));
+    }
+  }
+  return { ok: true };
+}
+
+export async function adminRemoveBlacklistEntry(entryId: number) {
+  const [deleted] = await db
+    .delete(blacklistEntries)
+    .where(eq(blacklistEntries.id, entryId))
+    .returning();
+  return deleted ?? null;
+}
+
+export async function adminUpdateReportStatus(
+  reportId: number,
+  status: 'open' | 'reviewing' | 'resolved'
+) {
+  const [updated] = await db
+    .update(safetyReports)
+    .set({ status })
+    .where(eq(safetyReports.id, reportId))
+    .returning();
+  return updated ?? null;
+}
+
+export async function adminUpdateListing(
+  listingId: number,
+  patch: {
+    status?: 'active' | 'paused' | 'expired' | 'pending_payment' | 'pending_review' | 'rejected';
+    isUrgent?: boolean;
+    isPelle?: boolean;
+    paymentStatus?: 'paid' | 'pending_payment' | 'waived';
+    rejectionReason?: string | null;
+  }
+) {
+  const settings = await getMonetizationSettingsRow();
+  const pelleDays = Math.max(1, settings.pelleDays || 3);
+  const now = new Date();
+  const [updated] = await db
+    .update(listings)
+    .set({
+      ...(patch.status !== undefined ? { status: patch.status } : {}),
+      ...(patch.paymentStatus !== undefined ? { paymentStatus: patch.paymentStatus } : {}),
+      ...(patch.rejectionReason !== undefined ? { rejectionReason: patch.rejectionReason } : {}),
+      ...(patch.isUrgent !== undefined
+        ? {
+            isUrgent: patch.isUrgent,
+            urgentUntil: patch.isUrgent ? new Date(now.getTime() + 7 * 86_400_000) : null,
+          }
+        : {}),
+      ...(patch.isPelle !== undefined
+        ? {
+            pelleUntil: patch.isPelle ? new Date(now.getTime() + pelleDays * 86_400_000) : null,
+            ...(patch.isPelle ? { ladderedAt: now } : {}),
+          }
+        : {}),
+      updatedAt: now,
+    })
+    .where(eq(listings.id, listingId))
+    .returning();
+  return updated ?? null;
+}
+
+export async function adminReviewListing(
+  listingId: number,
+  adminUserId: number,
+  action: 'approve' | 'reject',
+  reason?: string,
+  sendEmergencySms = false
+) {
+  const [existing] = await db.select().from(listings).where(eq(listings.id, listingId)).limit(1);
+  if (!existing) return null;
+
+  const settings = await getMonetizationSettingsRow();
+  const validityDays = Math.max(7, settings.listingValidityDays || 30);
+  const now = new Date();
+
+  if (action === 'approve') {
+    const nextExpiry = existing.expiresAt && existing.expiresAt > now
+      ? existing.expiresAt
+      : new Date(now.getTime() + validityDays * 86_400_000);
+    const [updated] = await db
+      .update(listings)
+      .set({
+        status: 'active',
+        paymentStatus:
+          existing.paymentStatus === 'pending_payment' ? 'waived' : existing.paymentStatus,
+        expiresAt: nextExpiry,
+        expiryReminderSentAt: null,
+        rejectionReason: null,
+        reviewedAt: now,
+        reviewedByUserId: adminUserId,
+        updatedAt: now,
+      })
+      .where(eq(listings.id, listingId))
+      .returning();
+
+    if (updated) {
+      await db.insert(notifications).values({
+        userId: existing.ownerId,
+        title: `آگهی «${existing.title}» تأیید و منتشر شد`,
+        description: `آگهی شما توسط مدیر سایت تأیید شد و اکنون در نتایج جستجو برای کاربران نمایش داده می‌شود.`,
+        type: 'system',
+      });
+      void dispatchSmsNotification({
+        userId: existing.ownerId,
+        listingId: existing.id,
+        eventType: 'listing_approved',
+        message: `اجاره: آگهی «${existing.title.slice(0, 45)}» تأیید و منتشر شد.`,
+        patternArgs: [existing.title.slice(0, 45), 'تأیید و منتشر شد'],
+      });
+    }
+    return updated ?? null;
+  }
+
+  const finalReason =
+    reason?.trim() || 'آگهی با قوانین انتشار سایت مطابقت ندارد. لطفاً اطلاعات را اصلاح و دوباره ارسال کنید.';
+
+  const [updated] = await db
+    .update(listings)
+    .set({
+      status: 'rejected',
+      rejectionReason: finalReason.slice(0, 500),
+      reviewedAt: now,
+      reviewedByUserId: adminUserId,
+      updatedAt: now,
+    })
+    .where(eq(listings.id, listingId))
+    .returning();
+
+  if (updated) {
+    await db.insert(notifications).values({
+      userId: existing.ownerId,
+      title: `آگهی «${existing.title}» نیازمند اصلاح است`,
+      description: `دلیل عدم تأیید: ${finalReason.slice(0, 300)} — از بخش «آگهی‌های من» می‌توانید آن را ویرایش و مجدداً ارسال کنید.`,
+      type: 'safety',
+    });
+    void dispatchSmsNotification({
+      userId: existing.ownerId,
+      listingId: existing.id,
+      eventType: 'listing_rejected',
+      message: `اجاره: آگهی «${existing.title.slice(0, 45)}» نیازمند اصلاح است: ${finalReason.slice(0, 60)}`,
+      patternArgs: [existing.title.slice(0, 45), 'نیازمند اصلاح'],
+      priority: sendEmergencySms ? 'emergency' : 'normal',
+      forceEvenIfOptOut: Boolean(sendEmergencySms),
+    });
+  }
+  return updated ?? null;
+}
+
+export async function adminDeleteListing(listingId: number) {
+  const [deleted] = await db.delete(listings).where(eq(listings.id, listingId)).returning();
+  return deleted ?? null;
+}
+
+export async function adminUpdateUserControls(
+  targetUserId: number,
+  actorUserId: number,
+  patch: { isAdmin?: boolean; adCreditDelta?: number }
+) {
+  if (patch.isAdmin === false && targetUserId === actorUserId) {
+    throw new Error('CANNOT_REVOKE_SELF');
+  }
+  const [updated] = await db
+    .update(users)
+    .set({
+      ...(patch.isAdmin !== undefined ? { isAdmin: patch.isAdmin } : {}),
+      ...(patch.adCreditDelta !== undefined
+        ? {
+            adCreditBalance: sql`GREATEST(0, ${users.adCreditBalance} + ${Math.trunc(
+              patch.adCreditDelta
+            )})`,
+          }
+        : {}),
+      updatedAt: new Date(),
+    })
+    .where(eq(users.id, targetUserId))
+    .returning();
+  return updated ?? null;
+}
+
+export async function adminDeleteOrder(orderId: number) {
+  const [deleted] = await db
+    .delete(paymentOrders)
+    .where(eq(paymentOrders.id, orderId))
+    .returning();
+  return deleted ?? null;
+}

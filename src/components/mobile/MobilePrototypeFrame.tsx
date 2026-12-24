@@ -1,16 +1,34 @@
 import React, { useState } from 'react';
-import { Bell, Monitor, Wifi } from 'lucide-react';
-import type { AppView } from '../../types/marketplace';
+import { Bell, Menu, Monitor, Wifi } from 'lucide-react';
+import type { AppView, UserRole } from '../../types/marketplace';
 import { toPersianDigits } from '../../utils/format';
 import { BrandLogo } from '../ui/BrandLogo';
 import { MobileBottomNav } from '../layout/MobileBottomNav';
+import { MobileMenuDrawer } from '../layout/MobileMenuDrawer';
 
 interface MobilePrototypeFrameProps {
   currentView: AppView;
   onNavigate: (view: AppView) => void;
+  role: UserRole;
+  onToggleRole: (role: UserRole) => void;
+  darkMode: boolean;
+  onToggleDarkMode: () => void;
   unreadMessages: number;
   unreadNotifications: number;
+  favoriteCount: number;
   onOpenNotifications: () => void;
+  onOpenFavorites: () => void;
+  authUser: {
+    fullName: string;
+    email?: string;
+    phone?: string;
+    city?: string;
+    avatarInitials?: string;
+    verified?: boolean;
+    isAdmin?: boolean;
+  } | null;
+  onSignIn: () => void;
+  onSignOut: () => void;
   onExitPreview: () => void;
   children: React.ReactNode;
 }
@@ -18,13 +36,23 @@ interface MobilePrototypeFrameProps {
 export const MobilePrototypeFrame: React.FC<MobilePrototypeFrameProps> = ({
   currentView,
   onNavigate,
+  role,
+  onToggleRole,
+  darkMode,
+  onToggleDarkMode,
   unreadMessages,
   unreadNotifications,
+  favoriteCount,
   onOpenNotifications,
+  onOpenFavorites,
+  authUser,
+  onSignIn,
+  onSignOut,
   onExitPreview,
   children,
 }) => {
   const [platform, setPlatform] = useState<'ios' | 'android'>('ios');
+  const [menuOpen, setMenuOpen] = useState(false);
 
   return (
     <div className="min-h-[calc(100vh-104px)] bg-slate-200/70 dark:bg-[#070B14] py-6 px-4 flex flex-col items-center gap-5">
@@ -72,7 +100,7 @@ export const MobilePrototypeFrame: React.FC<MobilePrototypeFrameProps> = ({
         } bg-[#111827] p-2.5 shadow-2xl shadow-slate-900/35 border border-slate-700/70 flex flex-col`}
       >
         <div
-          className={`flex-1 w-full bg-[#F8FAFC] dark:bg-[#0B1120] ${
+          className={`relative flex-1 w-full bg-[#F8FAFC] dark:bg-[#0B1120] ${
             platform === 'ios' ? 'rounded-[38px]' : 'rounded-[24px]'
           } overflow-hidden flex flex-col`}
         >
@@ -92,7 +120,17 @@ export const MobilePrototypeFrame: React.FC<MobilePrototypeFrameProps> = ({
 
           {/* Mobile App Header */}
           <div className="px-4 py-2.5 bg-white dark:bg-[#0B1120] border-b border-[#E2E8F0] dark:border-[#1E293B] flex items-center justify-between shrink-0">
-            <BrandLogo compact onClick={() => onNavigate('home')} />
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setMenuOpen(true)}
+                className="w-9 h-9 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-center cursor-pointer"
+                aria-label="باز کردن منو"
+              >
+                <Menu className="w-5 h-5" />
+              </button>
+              <BrandLogo compact onClick={() => onNavigate('home')} />
+            </div>
             <button
               type="button"
               onClick={onOpenNotifications}
@@ -129,6 +167,26 @@ export const MobilePrototypeFrame: React.FC<MobilePrototypeFrameProps> = ({
               </div>
             )}
           </div>
+          {/* Contained Mobile Hamburger Drawer */}
+          <MobileMenuDrawer
+            contained
+            open={menuOpen}
+            onClose={() => setMenuOpen(false)}
+            currentView={currentView}
+            onNavigate={onNavigate}
+            role={role}
+            onToggleRole={onToggleRole}
+            darkMode={darkMode}
+            onToggleDarkMode={onToggleDarkMode}
+            unreadNotifications={unreadNotifications}
+            unreadMessages={unreadMessages}
+            favoriteCount={favoriteCount}
+            onOpenNotifications={onOpenNotifications}
+            onOpenFavorites={onOpenFavorites}
+            authUser={authUser}
+            onSignIn={onSignIn}
+            onSignOut={onSignOut}
+          />
         </div>
       </div>
     </div>

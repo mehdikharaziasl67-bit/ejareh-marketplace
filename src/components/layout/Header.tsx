@@ -1,19 +1,21 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   Bell,
   Heart,
   LogIn,
   LogOut,
+  Menu,
   MessageSquare,
   Moon,
   Plus,
-  Smartphone,
+  ShieldCheck,
   Sun,
   User,
 } from 'lucide-react';
 import type { AppView, DesignConcept, UserRole } from '../../types/marketplace';
 import { toPersianDigits } from '../../utils/format';
 import { BrandLogo } from '../ui/BrandLogo';
+import { MobileMenuDrawer } from './MobileMenuDrawer';
 
 interface HeaderProps {
   currentView: AppView;
@@ -29,7 +31,16 @@ interface HeaderProps {
   mobilePreview: boolean;
   onToggleMobilePreview: () => void;
   onOpenNotifications: () => void;
-  authUser: { fullName: string; email: string } | null;
+  onOpenFavorites: () => void;
+  authUser: {
+    fullName: string;
+    email: string;
+    phone?: string;
+    city?: string;
+    avatarInitials?: string;
+    verified?: boolean;
+    isAdmin?: boolean;
+  } | null;
   onSignIn: () => void;
   onSignOut: () => void;
 }
@@ -48,6 +59,7 @@ export const Header: React.FC<HeaderProps> = ({
   mobilePreview,
   onToggleMobilePreview,
   onOpenNotifications,
+  onOpenFavorites,
   authUser,
   onSignIn,
   onSignOut,
@@ -55,10 +67,12 @@ export const Header: React.FC<HeaderProps> = ({
   const navItems: { id: AppView; label: string }[] = [
     { id: 'home', label: 'خانه' },
     { id: 'search', label: 'آگهی‌ها' },
-    { id: 'concepts', label: 'مقایسه طرح‌ها' },
+    { id: 'guides', label: 'راهنما و مقالات' },
     { id: 'safety', label: 'اعتماد و امنیت' },
     { id: 'dashboard', label: 'حساب من' },
   ];
+
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const isForcedDark = concept === 'dark';
 
@@ -72,9 +86,24 @@ export const Header: React.FC<HeaderProps> = ({
             : 'bg-white/95 dark:bg-[#0B1120]/95 border-[#E2E8F0] dark:border-[#1E293B] text-[#111827] dark:text-white'
         }`}
       >
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4 lg:gap-8">
-          {/* Zone 1: Brand mark */}
-          <BrandLogo inverted={isForcedDark} onClick={() => onNavigate('home')} />
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-3 lg:gap-8">
+          {/* Zone 1: Mobile hamburger + Brand mark */}
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(true)}
+              aria-expanded={mobileMenuOpen}
+              aria-label="باز کردن منو"
+              className={`md:hidden w-10 h-10 rounded-xl flex items-center justify-center transition-colors cursor-pointer ${
+                isForcedDark
+                  ? 'hover:bg-slate-800 text-slate-200'
+                  : 'hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200'
+              }`}
+            >
+              <Menu className="w-5 h-5" />
+            </button>
+            <BrandLogo inverted={isForcedDark} onClick={() => onNavigate('home')} />
+          </div>
 
           {/* Zone 2: 5 concise single-line nav links */}
           <nav
@@ -187,7 +216,7 @@ export const Header: React.FC<HeaderProps> = ({
 
             <button
               type="button"
-              onClick={() => onNavigate('dashboard')}
+              onClick={onOpenFavorites}
               className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg hover:bg-slate-200/60 dark:hover:bg-slate-800 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
             >
               <Heart className="w-3.5 h-3.5" />
@@ -213,19 +242,6 @@ export const Header: React.FC<HeaderProps> = ({
 
             <button
               type="button"
-              onClick={onToggleMobilePreview}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-                mobilePreview
-                  ? 'bg-[#0F766E] text-white'
-                  : 'hover:bg-slate-200/60 dark:hover:bg-slate-800'
-              }`}
-            >
-              <Smartphone className="w-3.5 h-3.5" />
-              <span>{mobilePreview ? 'بازگشت به وب' : 'پیش‌نمایش اپ موبایل'}</span>
-            </button>
-
-            <button
-              type="button"
               onClick={onToggleDarkMode}
               className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg hover:bg-slate-200/60 dark:hover:bg-slate-800 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
               aria-label="تغییر حالت روشن و تاریک"
@@ -233,6 +249,21 @@ export const Header: React.FC<HeaderProps> = ({
               {darkMode ? <Sun className="w-3.5 h-3.5 text-amber-400" /> : <Moon className="w-3.5 h-3.5" />}
               <span>{darkMode ? 'روشن' : 'تاریک'}</span>
             </button>
+
+            {authUser?.isAdmin && (
+              <button
+                type="button"
+                onClick={() => onNavigate('admin')}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg whitespace-nowrap shrink-0 transition-colors cursor-pointer font-semibold ${
+                  currentView === 'admin'
+                    ? 'bg-[#0F766E] text-white'
+                    : 'text-[#0F766E] dark:text-[#2DD4BF] hover:bg-teal-50 dark:hover:bg-teal-950/40'
+                }`}
+              >
+                <ShieldCheck className="w-3.5 h-3.5" />
+                <span>پنل مدیر</span>
+              </button>
+            )}
 
             {authUser ? (
               <div className="inline-flex items-center gap-1">
@@ -243,7 +274,7 @@ export const Header: React.FC<HeaderProps> = ({
                   title={authUser.email}
                 >
                   <User className="w-3.5 h-3.5 text-[#0F766E] dark:text-[#2DD4BF]" />
-                  <span className="max-w-[110px] truncate">{authUser.fullName}</span>
+                  <span className="max-w-[180px] truncate">{authUser.fullName}</span>
                 </button>
                 <button
                   type="button"
@@ -268,6 +299,26 @@ export const Header: React.FC<HeaderProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Mobile Slide-In Hamburger Menu Drawer */}
+      <MobileMenuDrawer
+        open={mobileMenuOpen}
+        onClose={() => setMobileMenuOpen(false)}
+        currentView={currentView}
+        onNavigate={onNavigate}
+        role={role}
+        onToggleRole={onToggleRole}
+        darkMode={darkMode}
+        onToggleDarkMode={onToggleDarkMode}
+        unreadNotifications={unreadNotifications}
+        unreadMessages={unreadMessages}
+        favoriteCount={favoriteCount}
+        onOpenNotifications={onOpenNotifications}
+        onOpenFavorites={onOpenFavorites}
+        authUser={authUser}
+        onSignIn={onSignIn}
+        onSignOut={onSignOut}
+      />
     </div>
   );
 };

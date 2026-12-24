@@ -8,8 +8,9 @@ import {
   ShieldCheck,
   Wallet,
 } from 'lucide-react';
-import { CATEGORIES, CITIES, HERO_IMAGE } from '../../data/mockData';
+import { CITIES, HERO_IMAGE } from '../../constants/marketplace';
 import type {
+  Category,
   CategoryId,
   DesignConcept,
   Listing,
@@ -21,6 +22,7 @@ import { CategoryIcon } from '../ui/CategoryIcon';
 import { ListingCard } from '../ui/ListingCard';
 
 interface HomeViewProps {
+  categories: Category[];
   listings: Listing[];
   owners: Record<string, OwnerProfile>;
   favorites: string[];
@@ -28,15 +30,18 @@ interface HomeViewProps {
   onSelectListing: (id: string) => void;
   onSearchSubmit: (params: { query: string; categoryId: CategoryId | 'all'; city: string }) => void;
   onOpenWizard: () => void;
-  onOpenConcepts: () => void;
+  onOpenGuides?: () => void;
   onOpenSafety: () => void;
   concept: DesignConcept;
   role: UserRole;
   onToggleRole: (role: UserRole) => void;
   compactMobile?: boolean;
+  heroTitle?: string;
+  heroSubtitle?: string;
 }
 
 export const HomeView: React.FC<HomeViewProps> = ({
+  categories,
   listings,
   owners,
   favorites,
@@ -44,12 +49,14 @@ export const HomeView: React.FC<HomeViewProps> = ({
   onSelectListing,
   onSearchSubmit,
   onOpenWizard,
-  onOpenConcepts,
+  onOpenGuides,
   onOpenSafety,
   concept,
   role,
   onToggleRole,
   compactMobile = false,
+  heroTitle,
+  heroSubtitle,
 }) => {
   const [query, setQuery] = useState('');
   const [categoryId, setCategoryId] = useState<CategoryId | 'all'>('all');
@@ -127,7 +134,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
         {/* Horizontal Categories */}
         <div className="flex items-center gap-2.5 overflow-x-auto no-scrollbar px-4 py-0.5">
-          {CATEGORIES.slice(0, 7).map((cat) => (
+          {categories.slice(0, 7).map((cat) => (
             <button
               key={cat.id}
               type="button"
@@ -202,15 +209,15 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 isClassic ? 'text-[#111827]' : 'text-white'
               }`}
             >
-              هر چیزی که نیاز داری، لازم نیست بخری؛ اجاره کن!
+              {heroTitle?.trim() || 'هر چیزی که نیاز داری، لازم نیست بخری؛ اجاره کن!'}
             </h1>
             <p
               className={`text-sm sm:text-base lg:text-lg leading-relaxed max-w-xl ${
                 isClassic ? 'text-slate-600' : 'text-slate-300'
               }`}
             >
-              دوربین حرفه‌ای، ابزار تخصصی، خودرو یا اقامتگاه را مستقیماً از مالکان واقعی با
-              شفافیت کامل در اجاره‌بها و ودیعه قابل بازگشت اجاره کنید.
+              {heroSubtitle?.trim() ||
+                'دوربین حرفه‌ای، ابزار تخصصی، خودرو یا اقامتگاه را مستقیماً از مالکان واقعی با شفافیت کامل در اجاره‌بها و ودیعه قابل بازگشت اجاره کنید.'}
             </p>
 
             {/* Primary CTA row */}
@@ -263,7 +270,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 <option value="all" className="text-slate-900">
                   همه دسته‌ها
                 </option>
-                {CATEGORIES.map((cat) => (
+                {categories.map((cat) => (
                   <option key={cat.id} value={cat.id} className="text-slate-900">
                     {cat.name}
                   </option>
@@ -310,7 +317,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
           {[
             { icon: ShieldCheck, title: 'پروفایل‌های قابل اعتماد', sub: 'تفکیک شفاف وضعیت تأیید مالک' },
             { icon: FileCheck2, title: 'شفافیت در شرایط اجاره', sub: 'قوانین و مدارک پیش از رزرو' },
-            { icon: Wallet, title: 'هزینه‌های روشن و مشخص', sub: 'جداسازی اجاره‌بها از ودیعه' },
+            { icon: Wallet, title: 'کارمزد ۰٪ از اجاره‌گیرنده', sub: 'جداسازی اجاره‌بها از ودیعه و رسید دیجیتال' },
             { icon: Clock, title: 'صرفه‌جویی در زمان و هزینه', sub: 'اجاره دقیقاً برای مدت نیاز' },
           ].map(({ icon: Icon, title, sub }) => (
             <div key={title} className="flex items-start gap-3">
@@ -347,7 +354,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
         </div>
 
         <div className="grid grid-cols-2 sm:grid-cols-5 lg:grid-cols-5 gap-3">
-          {CATEGORIES.map((cat) => (
+          {categories.map((cat) => (
             <button
               key={cat.id}
               type="button"
@@ -500,13 +507,15 @@ export const HomeView: React.FC<HomeViewProps> = ({
             >
               مطالعه اصول اعتماد و امنیت
             </button>
-            <button
-              type="button"
-              onClick={onOpenConcepts}
-              className={`font-medium hover:underline cursor-pointer ${mutedText}`}
-            >
-              مقایسه سه کانسپت بصری طراحی
-            </button>
+            {onOpenGuides && (
+              <button
+                type="button"
+                onClick={onOpenGuides}
+                className={`font-medium hover:underline cursor-pointer ${mutedText}`}
+              >
+                مطالعه راهنما و چک‌لیست‌های اجاره ایمن
+              </button>
+            )}
           </div>
         </div>
 
@@ -518,8 +527,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
               کالای ارزشمندی دارید که همیشه استفاده نمی‌شود؟
             </h2>
             <p className="text-sm text-slate-300 leading-relaxed">
-              تنها در چند دقیقه آگهی خود را ثبت کنید، مبلغ اجاره و ودیعه دلخواهتان را تعیین کنید و
-              درخواست‌ها را در داشبورد صاحب کالا مدیریت نمایید.
+              تنها با پرداخت هزینه ثابت ثبت آگهی (مانند دیوار) و بدون هیچ کارمزدی از مبلغ اجاره،
+              آگهی کالا یا ملک خود را منتشر کنید و مستقیم با اجاره‌گیرنده تسویه نمایید.
             </p>
           </div>
 

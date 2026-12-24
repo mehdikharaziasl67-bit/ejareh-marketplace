@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import type { MessageThread } from '../../types/marketplace';
 import { formatToman, toPersianDigits } from '../../utils/format';
+import { compressImageToDataUrl } from '../../utils/image';
 import { ListingMedia } from '../ui/ListingMedia';
 
 interface MessagesViewProps {
@@ -16,6 +17,7 @@ interface MessagesViewProps {
   onSelectThread: (id: string) => void;
   onSendMessage: (threadId: string, payload: { text?: string; imageUrl?: string; isRentalShortcut?: boolean }) => void;
   onOpenListing: (listingId: string) => void;
+  authUser?: { id?: string; fullName: string } | null;
   compactMobile?: boolean;
 }
 
@@ -25,10 +27,12 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
   onSelectThread,
   onSendMessage,
   onOpenListing,
+  authUser = null,
   compactMobile = false,
 }) => {
   const [draftText, setDraftText] = useState('');
   const [mobileShowChat, setMobileShowChat] = useState(false);
+  const [uploadError, setUploadError] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
 
   const activeThread = threads.find((t) => t.id === activeThreadId) ?? threads[0];
@@ -36,14 +40,22 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
   const handleSend = (e: React.FormEvent) => {
     e.preventDefault();
     if (!draftText.trim() || !activeThread) return;
+    setUploadError('');
     onSendMessage(activeThread.id, { text: draftText.trim() });
     setDraftText('');
   };
 
-  const handleImagePick = (files: FileList | null) => {
+  const handleImagePick = async (files: FileList | null) => {
     if (!files || !files[0] || !activeThread) return;
-    const url = URL.createObjectURL(files[0]);
-    onSendMessage(activeThread.id, { imageUrl: url });
+    setUploadError('');
+    try {
+      const dataUrl = await compressImageToDataUrl(files[0], 800, 0.76);
+      onSendMessage(activeThread.id, { imageUrl: dataUrl });
+    } catch (err) {
+      setUploadError(err instanceof Error ? err.message : 'ارسال تصویر انجام نشد.');
+    } finally {
+      if (fileRef.current) fileRef.current.value = '';
+    }
   };
 
   if (!activeThread) {
@@ -56,9 +68,14 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
 
   return (
     <div className={`max-w-7xl mx-auto ${compactMobile ? 'px-2 py-2 pb-16' : 'px-4 sm:px-6 lg:px-8 py-6 pb-20'}`}>
-      <div className="mb-3 text-xs text-slate-500 dark:text-slate-400">
-        توجه: پیام‌رسانی در این پیش‌نمایش محلی است و به سرور واقعی متصل نیست.
-      </div>
+      {!authUser && (
+        <div className="mb-3 text-xs text-amber-700 dark:text-amber-400">
+          برای ذخیره دائمی پیام‌ها و دریافت اعلان پاسخ، وارد حساب کاربری خود شوید.
+        </div>
+      )}
+      {uploadError && (
+        <div className="mb-3 text-xs text-rose-600 dark:text-rose-400">{uploadError}</div>
+      )}
 
       <div
         className={`rounded-2xl border border-[#E2E8F0] dark:border-[#1E293B] bg-white dark:bg-[#111827] overflow-hidden grid grid-cols-1 ${

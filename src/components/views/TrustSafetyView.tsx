@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   CheckCircle2,
   FileText,
@@ -8,19 +8,68 @@ import {
   UserCheck,
 } from 'lucide-react';
 
-import { apiSubmitSafetyReport } from '../../lib/api.ts';
+import {
+  apiFetchMyReports,
+  apiSubmitSafetyReport,
+  type UserSafetyReport,
+} from '../../lib/api.ts';
+import type { SiteRule } from '../../types/marketplace';
+import { toPersianDigits } from '../../utils/format';
 
-export const TrustSafetyView: React.FC = () => {
+interface TrustSafetyViewProps {
+  authUser?: {
+    id?: string;
+    fullName: string;
+    email?: string;
+    phone?: string;
+    verified?: boolean;
+  } | null;
+  initialReportRef?: string;
+  extraRules?: SiteRule[];
+  onRequestLogin?: () => void;
+}
+
+export const TrustSafetyView: React.FC<TrustSafetyViewProps> = ({
+  authUser = null,
+  initialReportRef = '',
+  extraRules = [],
+  onRequestLogin,
+}) => {
   const [reportType, setReportType] = useState<'listing' | 'user' | 'dispute'>('listing');
-  const [reportRef, setReportRef] = useState('');
+  const [reportRef, setReportRef] = useState(initialReportRef);
   const [reportDesc, setReportDesc] = useState('');
   const [submitted, setSubmitted] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState('');
+  const [myReports, setMyReports] = useState<UserSafetyReport[]>([]);
+
+  useEffect(() => {
+    if (initialReportRef) {
+      setReportRef(initialReportRef);
+    }
+  }, [initialReportRef]);
+
+  useEffect(() => {
+    if (!authUser) {
+      setMyReports([]);
+      return;
+    }
+    let active = true;
+    apiFetchMyReports().then((rows) => {
+      if (active) setMyReports(rows);
+    });
+    return () => {
+      active = false;
+    };
+  }, [authUser?.id]);
 
   const handleReportSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!reportDesc.trim()) return;
+    if (reportDesc.trim().length < 5) {
+      setSubmitError('لطفاً حداقل ۵ حرف برای شرح گزارش بنویسید.');
+      return;
+    }
     setSubmitting(true);
     setSubmitError('');
     try {
@@ -32,6 +81,10 @@ export const TrustSafetyView: React.FC = () => {
       setSubmitted(true);
       setReportDesc('');
       setReportRef('');
+      if (authUser) {
+        const refreshed = await apiFetchMyReports();
+        setMyReports(refreshed);
+      }
     } catch (err) {
       setSubmitError(err instanceof Error ? err.message : 'ثبت گزارش ناموفق بود.');
     } finally {
@@ -86,6 +139,29 @@ export const TrustSafetyView: React.FC = () => {
         ))}
       </div>
 
+      {/* Admin-managed extra safety rules */}
+      {extraRules.filter((r) => r.isActive).length > 0 && (
+        <div className="space-y-4">
+          <h2 className="text-lg font-extrabold">اصول و دستورالعمل‌های ایمنی اجاره</h2>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {extraRules
+              .filter((r) => r.isActive)
+              .sort((a, b) => a.sortOrder - b.sortOrder)
+              .map((rule) => (
+                <div
+                  key={rule.id}
+                  className="rounded-2xl border border-[#E2E8F0] dark:border-[#1E293B] bg-white dark:bg-[#111827] p-5 space-y-2"
+                >
+                  <h3 className="font-bold text-sm">{rule.title}</h3>
+                  <p className="text-xs leading-7 text-slate-600 dark:text-slate-300 whitespace-pre-line">
+                    {rule.body}
+                  </p>
+                </div>
+              ))}
+          </div>
+        </div>
+      )}
+
       {/* Honest Verification Status Card + Report Form */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         <div className="lg:col-span-5 rounded-2xl border border-[#E2E8F0] dark:border-[#1E293B] bg-white dark:bg-[#111827] p-6 space-y-4">
@@ -93,11 +169,32 @@ export const TrustSafetyView: React.FC = () => {
             <ShieldCheck className="w-5 h-5 text-[#0F766E] dark:text-[#2DD4BF]" />
             <span>وضعیت احراز هویت حساب فعلی</span>
           </div>
-          <div className="p-4 rounded-xl bg-amber-50/80 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900 text-xs text-amber-900 dark:text-amber-300 leading-relaxed">
-            وضعیت فعلی: <strong>تأیید نشده (حساب پیش‌نمایش)</strong>. در نسخه نهایی متصل به سرور،
-            فرآیند احراز هویت رسمی از طریق سامانه معتبر انجام شده و نشان تأیید تنها پس از اتمام
-            بررسی نمایش داده می‌شود.
-          </div>
+          {authUser?.verified ? (
+            <div className="p-4 rounded-xl bg-emerald-50/80 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900 text-xs text-emerald-900 dark:text-emerald-300 leading-relaxed">
+              وضعیت فعلی: <strong>هویت تایید شده</strong>. حساب کاربری <strong>{authUser.fullName}</strong> دارای نشان تأیید معتبر است.
+            </div>
+          ) : authUser?.phone ? (
+            <div className="p-4 rounded-xl bg-teal-50/80 dark:bg-teal-950/30 border border-teal-200 dark:border-teal-800 text-xs text-teal-900 dark:text-teal-200 leading-relaxed">
+              وضعیت فعلی: <strong>شماره موبایل تایید شده ({toPersianDigits(authUser.phone)})</strong>. برای دریافت نشان کامل هویت، بررسی مدارک شناسایی در مراحل بعدی انجام می‌شود.
+            </div>
+          ) : authUser ? (
+            <div className="p-4 rounded-xl bg-amber-50/80 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900 text-xs text-amber-900 dark:text-amber-300 leading-relaxed">
+              وضعیت فعلی: <strong>احراز هویت تکمیل نشده</strong>. برای افزایش اعتماد کاربران، شماره موبایل خود را تایید کنید.
+            </div>
+          ) : (
+            <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-900 border border-[#E2E8F0] dark:border-[#1E293B] text-xs text-slate-700 dark:text-slate-300 leading-relaxed space-y-2.5">
+              <p>برای مشاهده وضعیت احراز هویت و پیگیری گزارش‌های ثبت‌شده، وارد حساب کاربری شوید.</p>
+              {onRequestLogin && (
+                <button
+                  type="button"
+                  onClick={onRequestLogin}
+                  className="px-3.5 py-2 rounded-lg bg-[#0F766E] text-white font-semibold cursor-pointer"
+                >
+                  ورود به حساب کاربری
+                </button>
+              )}
+            </div>
+          )}
 
           <div className="pt-2 space-y-2.5 text-sm">
             <h3 className="font-bold">نکات مهم ایمنی پیش از تحویل</h3>
@@ -195,6 +292,43 @@ export const TrustSafetyView: React.FC = () => {
           </button>
         </form>
       </div>
+
+      {authUser && myReports.length > 0 && (
+        <div className="rounded-2xl border border-[#E2E8F0] dark:border-[#1E293B] bg-white dark:bg-[#111827] p-6 space-y-4">
+          <h2 className="font-bold text-base">
+            گزارش‌های ثبت‌شده شما ({toPersianDigits(myReports.length)})
+          </h2>
+          <div className="divide-y divide-slate-100 dark:divide-slate-800">
+            {myReports.map((rep) => (
+              <div key={rep.id} className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                <div className="space-y-1 min-w-0">
+                  <div className="font-bold">
+                    {rep.reportType === 'listing'
+                      ? 'آگهی مشکوک'
+                      : rep.reportType === 'user'
+                      ? 'تخلف کاربر'
+                      : 'ثبت اختلاف'}
+                    {rep.targetRef ? ` · ${rep.targetRef}` : ''}
+                  </div>
+                  <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
+                    {rep.description}
+                  </p>
+                </div>
+                <div className="flex items-center gap-3 shrink-0">
+                  <span className="text-slate-400">{rep.createdAt}</span>
+                  <span className="font-semibold text-[#0F766E] dark:text-[#2DD4BF]">
+                    {rep.status === 'resolved'
+                      ? 'بررسی و حل‌شده'
+                      : rep.status === 'reviewing'
+                      ? 'در حال بررسی'
+                      : 'ثبت‌شده'}
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 };

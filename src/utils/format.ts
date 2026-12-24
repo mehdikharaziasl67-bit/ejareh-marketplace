@@ -25,9 +25,77 @@ export function formatCompactToman(value: number): string {
   return formatToman(value);
 }
 
+export const LISTING_REGISTRATION_FEES = {
+  item: 35_000,
+  shortStayProperty: 90_000,
+  longTermProperty: 120_000,
+} as const;
+
+export function isLongTermRealEstate(input: {
+  categoryId?: string;
+  title?: string;
+  description?: string;
+  specs?: { label: string; value: string }[];
+}): boolean {
+  if (input.specs?.some((s) => s.label === 'مدل قیمت‌گذاری' && s.value.includes('ماهانه'))) {
+    return true;
+  }
+  if (input.specs?.some((s) => s.label === 'مدل قیمت‌گذاری' && s.value.includes('روزانه'))) {
+    return false;
+  }
+  if (input.categoryId !== 'real-estate') return false;
+  const hay = `${input.title ?? ''} ${input.description ?? ''}`;
+  const shortStayKeywords = ['سوئیت', 'سوییت', 'اتاق', 'ویلا', 'اقامتگاه', 'بوم‌گردی', 'کلبه', 'پانسیون', 'هتل'];
+  if (shortStayKeywords.some((kw) => hay.includes(kw))) return false;
+  const longTermKeywords = ['خانه', 'خونه', 'آپارتمان', 'زمین', 'مغازه', 'دفتر', 'اداری', 'انبار', 'سوله', 'تجاری', 'باغ', 'واحد مسکونی'];
+  return longTermKeywords.some((kw) => hay.includes(kw));
+}
+
+export function getListingRegistrationFee(input: {
+  categoryId?: string;
+  title?: string;
+  description?: string;
+  specs?: { label: string; value: string }[];
+}): number {
+  if (isLongTermRealEstate(input)) return LISTING_REGISTRATION_FEES.longTermProperty;
+  if (input.categoryId === 'real-estate') return LISTING_REGISTRATION_FEES.shortStayProperty;
+  return LISTING_REGISTRATION_FEES.item;
+}
+
+export function getEffectiveMonthlyPrice(priceDaily: number, priceMonthly?: number): number {
+  return priceMonthly && priceMonthly > 0 ? priceMonthly : priceDaily * 30;
+}
+
+export function getEffectiveYearlyPrice(priceDaily: number, priceMonthly?: number): number {
+  return getEffectiveMonthlyPrice(priceDaily, priceMonthly) * 12;
+}
+
+export function formatDurationFa(days: number): string {
+  const safe = Math.max(1, Math.round(days));
+  if (safe > 365) {
+    const years = Math.floor(safe / 365);
+    const remDays = safe % 365;
+    const remMonths = Math.floor(remDays / 30);
+    if (remMonths > 0) {
+      return `${toPersianDigits(years)} سال و ${toPersianDigits(remMonths)} ماه (${toPersianDigits(safe)} روز)`;
+    }
+    return `${toPersianDigits(years)} سال و ${toPersianDigits(remDays)} روز`;
+  }
+  if (safe === 365) {
+    return `۱۲ ماه (${toPersianDigits(365)} روز)`;
+  }
+  if (safe >= 30) {
+    const months = Math.floor(safe / 30);
+    const remDays = safe % 30;
+    if (remDays === 0) return `${toPersianDigits(months)} ماه (${toPersianDigits(safe)} روز)`;
+    return `${toPersianDigits(months)} ماه و ${toPersianDigits(remDays)} روز`;
+  }
+  return `${toPersianDigits(safe)} روز`;
+}
+
 export interface CostBreakdown {
   days: number;
-  appliedTier: 'daily' | 'weekly' | 'monthly';
+  appliedTier: 'daily' | 'weekly' | 'monthly' | 'yearly';
   appliedTierLabel: string;
   baseRentalFee: number;
   serviceFee: number;
@@ -41,21 +109,44 @@ export function calculateRentalCost(
   priceDaily: number,
   priceWeekly: number | undefined,
   priceMonthly: number | undefined,
-  deposit: number
+  deposit: number,
+  options?: { isLongTermProperty?: boolean }
 ): CostBreakdown {
   const safeDays = Math.max(1, days);
   const fullDailyCost = safeDays * priceDaily;
+  const isLongTerm = Boolean(options?.isLongTermProperty);
+  const effectiveMonthly = getEffectiveMonthlyPrice(priceDaily, priceMonthly);
 
   let baseRentalFee = fullDailyCost;
-  let appliedTier: 'daily' | 'weekly' | 'monthly' = 'daily';
-  let appliedTierLabel = 'تعرفه روزانه';
+  let appliedTier: 'daily' | 'weekly' | 'monthly' | 'yearly' = isLongTerm ? 'monthly' : 'daily';
+  let appliedTierLabel = isLongTerm ? 'تعرفه ماهانه' : 'تعرفه روزانه';
 
-  if (safeDays >= 30 && priceMonthly) {
+  if (safeDays > 365) {
+    if (isLongTerm || priceMonthly) {
+      const years = Math.floor(safeDays / 365);
+      const remDays = safeDays % 365;
+      const remMonths = Math.floor(remDays / 30);
+      const remExtraDays = remDays % 30;
+      const perDayRem = isLongTerm ? Math.round(effectiveMonthly / 30) : priceDaily;
+      baseRentalFee =
+        years * (effectiveMonthly * 12) + remMonths * effectiveMonthly + remExtraDays * perDayRem;
+    } else {
+      baseRentalFee = fullDailyCost;
+    }
+    appliedTier = 'yearly';
+    appliedTierLabel = 'تعرفه سالانه (بیش از ۱۲ ماه)';
+  } else if (isLongTerm) {
+    const months = Math.floor(safeDays / 30);
+    const remDays = safeDays % 30;
+    baseRentalFee = months * effectiveMonthly + Math.round((remDays / 30) * effectiveMonthly);
+    appliedTier = 'monthly';
+    appliedTierLabel = safeDays >= 360 ? 'تعرفه ماهانه (۱۲ ماه)' : 'تعرفه ماهانه';
+  } else if (safeDays >= 30 && priceMonthly) {
     const months = Math.floor(safeDays / 30);
     const remainderDays = safeDays % 30;
     baseRentalFee = months * priceMonthly + remainderDays * priceDaily;
     appliedTier = 'monthly';
-    appliedTierLabel = 'تعرفه ماهانه به‌صرفه';
+    appliedTierLabel = safeDays >= 360 ? 'تعرفه ماهانه (۱ سال)' : 'تعرفه ماهانه به‌صرفه';
   } else if (safeDays >= 7 && priceWeekly) {
     const weeks = Math.floor(safeDays / 7);
     const remainderDays = safeDays % 7;
@@ -64,10 +155,10 @@ export function calculateRentalCost(
     appliedTierLabel = 'تعرفه هفتگی به‌صرفه';
   }
 
-  const savings = Math.max(0, fullDailyCost - baseRentalFee);
-  // 5% transparent platform service fee (prototype calculation)
-  const serviceFee = Math.round(baseRentalFee * 0.05);
-  const totalEstimated = baseRentalFee + serviceFee + deposit;
+  const savings = isLongTerm ? 0 : Math.max(0, fullDailyCost - baseRentalFee);
+  // Divar-style monetization: zero commission from renters; revenue comes solely from listing registration fees paid by owners
+  const serviceFee = 0;
+  const totalEstimated = baseRentalFee + deposit;
 
   return {
     days: safeDays,

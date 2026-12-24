@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, or } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, isNull, lt, or, sql } from 'drizzle-orm';
 import { db } from './index.ts';
 import {
   categories,
@@ -8,11 +8,18 @@ import {
   listingSpecs,
   messages,
   notifications,
+  otpCodes,
+  paymentOrders,
   rentalRequests,
+  renterReviews,
   reviews,
   safetyReports,
   users,
+  userSessions,
 } from './schema.ts';
+import { dispatchSmsNotification } from './promoAndSmsRepo.ts';
+import { doRentalDateRangesOverlap } from '../utils/jalali.ts';
+import { getMonetizationSettingsRow, isIdentityBlacklisted } from './trustAndRevenueRepo.ts';
 
 function handleDbError(context: string, error: unknown): never {
   console.error(`Database error [${context}]:`, error);
@@ -20,31 +27,100 @@ function handleDbError(context: string, error: unknown): never {
 }
 
 function makeInitials(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
+  const parts = name
+    .trim()
+    .split(/\s+/)
+    .filter((p) => p && !/^\d+$/.test(p) && !/^[۰-۹]+$/.test(p));
   if (parts.length === 0) return 'کا';
   if (parts.length === 1) return parts[0].slice(0, 2);
   return `${parts[0][0]}${parts[1][0]}`;
 }
 
-export async function getOrCreateUser(uid: string, email: string, displayName?: string) {
+function isSafeImageUrl(raw: string): boolean {
+  const value = raw.trim();
+  if (!value) return false;
+  if (value.startsWith('blob:') || value.startsWith('javascript:')) return false;
+  if (value.startsWith('/assets/') || value.startsWith('/images/')) return value.length <= 400;
+  if (/^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(value)) {
+    return value.length <= 450_000;
+  }
   try {
-    const safeName = displayName?.trim() || email.split('@')[0] || 'کاربر اجاره';
+    const parsed = new URL(value);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
+function formatRelativeFa(date: Date): string {
+  const diffMs = Date.now() - date.getTime();
+  if (diffMs < 60_000) return 'همین الان';
+  const diffMin = Math.floor(diffMs / 60_000);
+  if (diffMin < 60) return `${diffMin.toLocaleString('fa-IR')} دقیقه پیش`;
+  const diffHours = Math.floor(diffMin / 60);
+  if (diffHours < 24) return `${diffHours.toLocaleString('fa-IR')} ساعت پیش`;
+  const diffDays = Math.floor(diffHours / 24);
+  if (diffDays === 1) return 'دیروز';
+  if (diffDays < 30) return `${diffDays.toLocaleString('fa-IR')} روز پیش`;
+  return date.toLocaleDateString('fa-IR');
+}
+
+export async function getUserByUid(uid: string) {
+  try {
+    const [row] = await db.select().from(users).where(eq(users.uid, uid)).limit(1);
+    return row ?? null;
+  } catch (error) {
+    handleDbError('getUserByUid', error);
+  }
+}
+
+export async function getOrCreateUser(
+  uid: string,
+  email: string,
+  displayName?: string,
+  phone?: string
+) {
+  try {
+    const safePhone = phone?.trim() || null;
+    const safeName =
+      displayName?.trim() ||
+      (email ? email.split('@')[0] : '') ||
+      (safePhone ? `کاربر ${safePhone.slice(-4)}` : 'کاربر اجاره');
+    const [existing] = await db.select({ id: users.id }).from(users).where(eq(users.uid, uid)).limit(1);
+    let welcomeCredit = 0;
+    if (!existing) {
+      const settings = await getMonetizationSettingsRow().catch(() => null);
+      if (settings && settings.welcomeCreditAmount > 0) {
+        welcomeCredit = Math.min(20, Math.max(0, settings.welcomeCreditAmount));
+      }
+    }
     const result = await db
       .insert(users)
       .values({
         uid,
         email,
+        phone: safePhone,
         fullName: safeName,
         avatarInitials: makeInitials(safeName),
+        adCreditBalance: welcomeCredit,
       })
       .onConflictDoUpdate({
         target: users.uid,
         set: {
-          email,
+          ...(email ? { email } : {}),
+          ...(safePhone ? { phone: safePhone } : {}),
           updatedAt: new Date(),
         },
       })
       .returning();
+    if (!existing && welcomeCredit > 0 && result[0]) {
+      await db.insert(notifications).values({
+        userId: result[0].id,
+        title: `هدیه خوش‌آمدگویی: ${welcomeCredit.toLocaleString('fa-IR')} اعتبار ثبت آگهی`,
+        description: `بابت عضویت در اجاره، ${welcomeCredit.toLocaleString('fa-IR')} اعتبار رایگان ثبت آگهی به حساب شما اضافه شد.`,
+        type: 'system',
+      });
+    }
     return result[0];
   } catch (error) {
     handleDbError('getOrCreateUser', error);
@@ -53,15 +129,17 @@ export async function getOrCreateUser(uid: string, email: string, displayName?: 
 
 export async function updateUserProfile(
   uid: string,
-  data: { fullName?: string; city?: string; role?: 'renter' | 'owner' }
+  data: { fullName?: string; email?: string; city?: string; role?: 'renter' | 'owner'; smsOptIn?: boolean }
 ) {
   try {
     const [updated] = await db
       .update(users)
       .set({
         ...(data.fullName ? { fullName: data.fullName, avatarInitials: makeInitials(data.fullName) } : {}),
+        ...(data.email !== undefined ? { email: data.email } : {}),
         ...(data.city ? { city: data.city } : {}),
         ...(data.role ? { role: data.role } : {}),
+        ...(data.smsOptIn !== undefined ? { smsOptIn: data.smsOptIn } : {}),
         updatedAt: new Date(),
       })
       .where(eq(users.uid, uid))
@@ -81,7 +159,10 @@ export async function getMarketplaceData() {
         .select()
         .from(listings)
         .where(eq(listings.status, 'active'))
-        .orderBy(desc(listings.createdAt)),
+        .orderBy(
+          sql`CASE WHEN ${listings.pelleUntil} IS NOT NULL AND ${listings.pelleUntil} > NOW() THEN 0 ELSE 1 END ASC`,
+          sql`COALESCE(${listings.ladderedAt}, ${listings.createdAt}) DESC`
+        ),
       db.select().from(listingSpecs).orderBy(asc(listingSpecs.sortOrder)),
       db.select().from(reviews).orderBy(desc(reviews.createdAt)),
     ]);
@@ -137,6 +218,10 @@ export async function getMarketplaceData() {
         reviewCount: number;
         responseTime: string;
         verified: boolean;
+        kycStatus?: string;
+        isBlacklisted?: boolean;
+        renterRating?: number;
+        renterReviewCount?: number;
         identityVerifiedAt?: string;
         activeListingsCount: number;
         completedRentals: number;
@@ -145,7 +230,19 @@ export async function getMarketplaceData() {
     > = {};
 
     for (const u of ownerRows) {
-      const activeCount = listingRows.filter((l) => l.ownerId === u.id).length;
+      const ownerListings = listingRows.filter((l) => l.ownerId === u.id);
+      const activeCount = ownerListings.length;
+      const ownerReviews = ownerListings.flatMap((l) => reviewsByListing.get(l.id) ?? []);
+      const avgOwnerRating =
+        ownerReviews.length > 0
+          ? Number(
+              (ownerReviews.reduce((sum, rv) => sum + rv.rating, 0) / ownerReviews.length).toFixed(1)
+            )
+          : ownerListings.length > 0
+          ? Number(
+              (ownerListings.reduce((sum, l) => sum + l.rating, 0) / ownerListings.length).toFixed(1)
+            )
+          : 5;
       ownersMap[String(u.id)] = {
         id: String(u.id),
         name: u.fullName,
@@ -153,10 +250,14 @@ export async function getMarketplaceData() {
         avatarBg: u.avatarBg,
         city: u.city,
         memberSince: u.memberSince,
-        rating: 4.8,
-        reviewCount: Math.max(activeCount * 5, u.completedRentals),
+        rating: avgOwnerRating,
+        reviewCount: ownerReviews.length,
         responseTime: u.responseTime,
         verified: u.verified,
+        kycStatus: u.kycStatus,
+        isBlacklisted: u.isBlacklisted,
+        renterRating: u.renterRating,
+        renterReviewCount: u.renterReviewCount,
         identityVerifiedAt: u.verificationNote ?? undefined,
         activeListingsCount: activeCount,
         completedRentals: u.completedRentals,
@@ -190,7 +291,7 @@ export async function getMarketplaceData() {
       ownerId: String(l.ownerId),
       rating: l.rating,
       reviewCount: l.reviewCount,
-      postedAgo: 'ثبت‌شده در پایگاه داده',
+      postedAgo: formatRelativeFa(l.createdAt),
       featured: l.featured,
       recommended: l.recommended,
       isNew: l.isNew,
@@ -199,6 +300,18 @@ export async function getMarketplaceData() {
       photoCount: Math.max(1, Array.isArray(l.images) ? l.images.length : 1),
       cancellationPolicy: l.cancellationPolicy,
       requiredDocs: l.requiredDocs,
+      guaranteeType: l.guaranteeType,
+      lateFeeMultiplier: l.lateFeeMultiplier,
+      itemDeclaredValue: Number(l.itemDeclaredValue),
+      status: l.status,
+      isUrgent: l.isUrgent && (!l.urgentUntil || l.urgentUntil > new Date()),
+      isPelle: Boolean(l.pelleUntil && l.pelleUntil > new Date()),
+      pelleUntil: l.pelleUntil && l.pelleUntil > new Date() ? l.pelleUntil.toISOString() : undefined,
+      ladderCount: l.ladderCount ?? 0,
+      ladderedAt: l.ladderedAt ? l.ladderedAt.toISOString() : undefined,
+      expiresAt: l.expiresAt ? l.expiresAt.toISOString() : undefined,
+      listingFeeAmount: Number(l.listingFeeAmount),
+      paymentStatus: l.paymentStatus,
     }));
 
     const mappedCategories = catRows.map((c) => ({
@@ -209,10 +322,33 @@ export async function getMarketplaceData() {
       count: countByCat.get(c.id) ?? 0,
     }));
 
+    const demoUser = ownerRows.find((u) => u.uid === 'seed-demo-user');
+    let showcase = {
+      favorites: [] as string[],
+      requests: [] as Awaited<ReturnType<typeof getUserRequestsAndNotifications>>['requests'],
+      notifications: [] as Awaited<ReturnType<typeof getUserRequestsAndNotifications>>['notifications'],
+      conversations: [] as Awaited<ReturnType<typeof getUserConversations>>,
+    };
+
+    if (demoUser) {
+      const [demoFavs, demoDash, demoConvs] = await Promise.all([
+        getFavoriteListingIds(demoUser.id),
+        getUserRequestsAndNotifications(demoUser.id),
+        getUserConversations(demoUser.id),
+      ]);
+      showcase = {
+        favorites: demoFavs,
+        requests: demoDash.requests,
+        notifications: demoDash.notifications,
+        conversations: demoConvs,
+      };
+    }
+
     return {
       categories: mappedCategories,
       owners: ownersMap,
       listings: mappedListings,
+      showcase,
     };
   } catch (error) {
     handleDbError('getMarketplaceData', error);
@@ -245,9 +381,51 @@ export async function createListingRecord(
     requiredDocs: string;
     cancellationPolicy: string;
     specs: { label: string; value: string }[];
+    guaranteeType?: string;
+    lateFeeMultiplier?: number;
+    itemDeclaredValue?: number;
   }
 ) {
   try {
+    const [ownerRow] = await db.select().from(users).where(eq(users.id, ownerId)).limit(1);
+    if (!ownerRow) throw new Error('USER_NOT_FOUND');
+    const blacklisted =
+      ownerRow.isBlacklisted || (await isIdentityBlacklisted(ownerRow.phone, ownerRow.nationalCode));
+    if (blacklisted) throw new Error('BLACKLISTED');
+
+    const settings = await getMonetizationSettingsRow();
+    const isLongTerm = input.specs.some(
+      (s) => s.label === 'مدل قیمت‌گذاری' && s.value.includes('ماهانه')
+    );
+    const feeAmount = isLongTerm
+      ? Number(settings.longTermListingFee)
+      : input.categoryId === 'real-estate'
+      ? Number(settings.shortStayListingFee)
+      : Number(settings.itemListingFee);
+
+    const existingOwnerListings = await db
+      .select({ id: listings.id })
+      .from(listings)
+      .where(eq(listings.ownerId, ownerId));
+
+    const eligibleFirstFree = settings.firstListingFree && existingOwnerListings.length === 0;
+    const hasCredit = ownerRow.adCreditBalance > 0;
+    const needsPayment = settings.requirePaymentBeforePublish && !eligibleFirstFree && !hasCredit;
+    const needsAdminReview = Boolean(settings.requireAdminApproval);
+
+    const initialStatus = needsPayment
+      ? 'pending_payment'
+      : needsAdminReview
+      ? 'pending_review'
+      : 'active';
+    const paymentStatus = eligibleFirstFree || hasCredit ? 'waived' : needsPayment ? 'pending_payment' : 'paid';
+    const now = new Date();
+    const validityDays = Math.max(7, settings.listingValidityDays || 30);
+    const expiresAt =
+      needsPayment || needsAdminReview
+        ? null
+        : new Date(now.getTime() + validityDays * 86_400_000);
+
     const slug = `lst-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     const [created] = await db
       .insert(listings)
@@ -270,14 +448,20 @@ export async function createListingRecord(
         maxDays: input.maxDays,
         deliveryAvailable: input.deliveryAvailable,
         pickupAvailable: input.pickupAvailable,
-        images: input.images.filter((u) => !u.startsWith('blob:')), // don't persist ephemeral blob URLs
+        images: input.images.filter(isSafeImageUrl).slice(0, 8),
         hasVideo: input.hasVideo,
         artType: input.artType,
         rules: input.rules,
         requiredDocs: input.requiredDocs,
         cancellationPolicy: input.cancellationPolicy,
+        guaranteeType: input.guaranteeType?.trim() || 'ودیعه نقدی',
+        lateFeeMultiplier: Math.max(1, Math.min(3, Number(input.lateFeeMultiplier) || 1.5)),
+        itemDeclaredValue: Math.max(0, Number(input.itemDeclaredValue) || 0),
         isNew: true,
-        status: 'active',
+        status: initialStatus,
+        paymentStatus,
+        listingFeeAmount: eligibleFirstFree ? 0 : feeAmount,
+        expiresAt,
       })
       .returning();
 
@@ -294,9 +478,176 @@ export async function createListingRecord(
       );
     }
 
+    if (hasCredit && !eligibleFirstFree) {
+      await db
+        .update(users)
+        .set({ adCreditBalance: sql`GREATEST(0, ${users.adCreditBalance} - 1)` })
+        .where(eq(users.id, ownerId));
+    }
+
+    // Create revenue ledger invoice record
+    const orderCode = `INV-${Date.now().toString().slice(-5)}-${Math.floor(1000 + Math.random() * 9000)}`;
+    await db.insert(paymentOrders).values({
+      orderCode,
+      userId: ownerId,
+      listingId: created.id,
+      orderType: 'listing_fee',
+      amount: eligibleFirstFree || hasCredit ? 0 : feeAmount,
+      status: eligibleFirstFree || hasCredit ? 'waived' : needsPayment ? 'pending' : 'waived',
+      paymentMethod: eligibleFirstFree || hasCredit ? 'free_quota' : needsPayment ? 'manual_card' : 'admin_waived',
+      paidAt: needsPayment ? null : now,
+    });
+
+    await db.insert(notifications).values({
+      userId: ownerId,
+      title: needsPayment
+        ? `آگهی «${created.title}» در انتظار پرداخت هزینه ثبت`
+        : needsAdminReview
+        ? `آگهی «${created.title}» در صف بررسی ۱ تا ۲۴ ساعته`
+        : `آگهی «${created.title}» منتشر شد`,
+      description: needsPayment
+        ? `برای ارسال آگهی به مرحله بررسی، هزینه ثبت (${feeAmount.toLocaleString('fa-IR')} تومان) را در بخش «مالی و ارتقا» پرداخت و کد پیگیری را ثبت کنید. پس از تأیید پرداخت، آگهی بین ۱ تا ۲۴ ساعت از نظر تطابق با قوانین و ضوابط پلتفرم بررسی و منتشر می‌شود.`
+        : needsAdminReview
+        ? 'آگهی شما با موفقیت ثبت شد و بین ۱ تا ۲۴ ساعت آینده از نظر تطابق با قوانین و ضوابط سایت اجاره بررسی و در صورت تأیید منتشر خواهد شد.'
+        : eligibleFirstFree
+        ? `آگهی اول شما رایگان منتشر شد و تا ${validityDays.toLocaleString('fa-IR')} روز فعال است.`
+        : `آگهی شما در ${created.city} (${created.neighborhood}) در نتایج جستجو نمایش داده می‌شود.`,
+      type: 'system',
+    });
+
+    if (initialStatus === 'pending_review') {
+      const admins = await db
+        .select({ id: users.id })
+        .from(users)
+        .where(eq(users.isAdmin, true));
+      for (const admin of admins) {
+        if (admin.id === ownerId) continue;
+        await db.insert(notifications).values({
+          userId: admin.id,
+          title: 'آگهی جدید در انتظار بررسی (۱ تا ۲۴ ساعت)',
+          description: `آگهی «${created.title}» توسط ${ownerRow.fullName} ثبت شد و منتظر بررسی ضوابط و قوانین در پنل مدیریت است.`,
+          type: 'safety',
+        });
+      }
+    }
+
+    void dispatchSmsNotification({
+      userId: ownerId,
+      listingId: created.id,
+      eventType: 'listing_created',
+      message: needsPayment
+        ? `اجاره: آگهی «${created.title.slice(0, 45)}» ثبت شد و منتظر پرداخت هزینه ثبت (${feeAmount.toLocaleString('fa-IR')} تومان) است.`
+        : needsAdminReview
+        ? `اجاره: آگهی «${created.title.slice(0, 45)}» ثبت شد و در صف بررسی مدیر قرار گرفت.`
+        : `اجاره: آگهی «${created.title.slice(0, 45)}» با موفقیت منتشر شد.`,
+      patternArgs: [
+        created.title.slice(0, 45),
+        needsPayment ? 'در انتظار پرداخت' : needsAdminReview ? 'در صف بررسی' : 'منتشر شد',
+      ],
+    });
+
     return created;
   } catch (error) {
+    if (error instanceof Error && (error.message === 'BLACKLISTED' || error.message === 'USER_NOT_FOUND')) {
+      throw error;
+    }
     handleDbError('createListingRecord', error);
+  }
+}
+
+export async function updateListingForOwner(
+  listingId: number,
+  ownerId: number,
+  patch: {
+    title?: string;
+    description?: string;
+    priceDaily?: number;
+    deposit?: number;
+    city?: string;
+    neighborhood?: string;
+    status?: 'active' | 'paused';
+  }
+) {
+  try {
+    const [existing] = await db
+      .select()
+      .from(listings)
+      .where(and(eq(listings.id, listingId), eq(listings.ownerId, ownerId)))
+      .limit(1);
+    if (!existing) return null;
+
+    const hasContentEdit =
+      patch.title !== undefined ||
+      patch.description !== undefined ||
+      patch.priceDaily !== undefined ||
+      patch.deposit !== undefined ||
+      patch.city !== undefined ||
+      patch.neighborhood !== undefined;
+
+    const isUnapprovedStatus =
+      existing.status === 'pending_payment' ||
+      existing.status === 'pending_review' ||
+      existing.status === 'rejected' ||
+      existing.status === 'expired';
+
+    let nextStatus = existing.status;
+    let shouldClearRejection = false;
+    let resubmittedForReview = false;
+
+    if (existing.status === 'rejected' && hasContentEdit) {
+      nextStatus = 'pending_review';
+      shouldClearRejection = true;
+      resubmittedForReview = true;
+    } else if (patch.status !== undefined) {
+      // Never allow owner to force-activate an unapproved/rejected/pending_payment listing
+      if (patch.status === 'active' && isUnapprovedStatus) {
+        nextStatus = existing.status;
+      } else {
+        nextStatus = patch.status;
+      }
+    }
+
+    const [updated] = await db
+      .update(listings)
+      .set({
+        ...(patch.title !== undefined ? { title: patch.title } : {}),
+        ...(patch.description !== undefined ? { description: patch.description } : {}),
+        ...(patch.priceDaily !== undefined ? { priceDaily: patch.priceDaily } : {}),
+        ...(patch.deposit !== undefined ? { deposit: patch.deposit } : {}),
+        ...(patch.city !== undefined ? { city: patch.city } : {}),
+        ...(patch.neighborhood !== undefined ? { neighborhood: patch.neighborhood } : {}),
+        status: nextStatus,
+        ...(shouldClearRejection ? { rejectionReason: null, reviewedAt: null } : {}),
+        updatedAt: new Date(),
+      })
+      .where(and(eq(listings.id, listingId), eq(listings.ownerId, ownerId)))
+      .returning();
+
+    if (resubmittedForReview && updated) {
+      await db.insert(notifications).values({
+        userId: ownerId,
+        title: `آگهی «${updated.title}» مجدداً ارسال شد`,
+        description: 'ویرایش‌های شما ذخیره شد و آگهی دوباره در صف بررسی مدیر قرار گرفت.',
+        type: 'system',
+      });
+      const admins = await db
+        .select({ id: users.id })
+        .from(users)
+        .where(eq(users.isAdmin, true));
+      for (const admin of admins) {
+        if (admin.id === ownerId) continue;
+        await db.insert(notifications).values({
+          userId: admin.id,
+          title: 'ارسال مجدد آگهی برای تأیید',
+          description: `آگهی «${updated.title}» پس از اصلاح توسط مالک مجدداً منتظر بررسی است.`,
+          type: 'safety',
+        });
+      }
+    }
+
+    return updated ?? null;
+  } catch (error) {
+    handleDbError('updateListingForOwner', error);
   }
 }
 
@@ -309,6 +660,90 @@ export async function deleteListingForOwner(listingId: number, ownerId: number) 
     return deleted[0] ?? null;
   } catch (error) {
     handleDbError('deleteListingForOwner', error);
+  }
+}
+
+export async function createReviewRecord(
+  listingId: number,
+  author: { id: number; fullName: string; avatarInitials: string },
+  input: { rating: number; comment: string }
+) {
+  try {
+    const [item] = await db.select().from(listings).where(eq(listings.id, listingId));
+    if (!item) return null;
+
+    const priorRental = await db
+      .select({ id: rentalRequests.id })
+      .from(rentalRequests)
+      .where(
+        and(
+          eq(rentalRequests.listingId, listingId),
+          eq(rentalRequests.renterId, author.id),
+          inArray(rentalRequests.status, ['تایید شده', 'در حال اجاره', 'پایان‌یافته'])
+        )
+      )
+      .limit(1);
+
+    const dateLabel = new Date().toLocaleDateString('fa-IR', {
+      year: 'numeric',
+      month: 'long',
+      day: 'numeric',
+    });
+
+    const [created] = await db
+      .insert(reviews)
+      .values({
+        listingId,
+        authorId: author.id,
+        authorName: author.fullName,
+        authorInitials: author.avatarInitials,
+        rating: input.rating,
+        comment: input.comment.trim(),
+        verifiedRental: priorRental.length > 0,
+        dateLabel,
+      })
+      .returning();
+
+    // Recompute listing average rating and review count atomically from PostgreSQL
+    const allReviews = await db
+      .select({ rating: reviews.rating })
+      .from(reviews)
+      .where(eq(reviews.listingId, listingId));
+    const reviewCount = allReviews.length;
+    const avgRating =
+      reviewCount > 0
+        ? Number((allReviews.reduce((sum, r) => sum + Number(r.rating), 0) / reviewCount).toFixed(1))
+        : 5;
+
+    await db
+      .update(listings)
+      .set({ rating: avgRating, reviewCount, updatedAt: new Date() })
+      .where(eq(listings.id, listingId));
+
+    if (item.ownerId !== author.id) {
+      await db.insert(notifications).values({
+        userId: item.ownerId,
+        title: `نظر جدید روی «${item.title}»`,
+        description: `${author.fullName} امتیاز ${input.rating.toLocaleString('fa-IR')} ثبت کرد: ${input.comment.trim().slice(0, 90)}`,
+        type: 'system',
+      });
+    }
+
+    return {
+      review: {
+        id: `rv-${created.id}`,
+        authorName: created.authorName,
+        authorInitials: created.authorInitials,
+        rating: created.rating,
+        date: created.dateLabel,
+        comment: created.comment,
+        verifiedRental: created.verifiedRental,
+      },
+      rating: avgRating,
+      reviewCount,
+    };
+  } catch (error) {
+    handleDbError('createReviewRecord', error);
   }
 }
 
@@ -359,10 +794,84 @@ export async function createRentalRequestRecord(
     const [item] = await db.select().from(listings).where(eq(listings.id, input.listingId));
     if (!item) return null;
 
-    // Server-authoritative cost calculation (never trust client-sent prices!)
-    const safeDays = Math.max(item.minDays, Math.min(item.maxDays, input.days));
+    // Prevent blacklisted users from creating rental requests
+    const [renterRow] = await db.select().from(users).where(eq(users.id, renterId)).limit(1);
+    if (
+      renterRow &&
+      (renterRow.isBlacklisted ||
+        (await isIdentityBlacklisted(renterRow.phone, renterRow.nationalCode)))
+    ) {
+      throw new Error('BLACKLISTED');
+    }
+
+    // Prevent owners from sending a rental request for their own listing
+    if (item.ownerId === renterId) {
+      throw new Error('SELF_REQUEST');
+    }
+
+    // Prevent the same user from submitting duplicate/overlapping requests for the same item on overlapping dates.
+    const existingActiveRequests = await db
+      .select({
+        id: rentalRequests.id,
+        startDateLabel: rentalRequests.startDateLabel,
+        endDateLabel: rentalRequests.endDateLabel,
+        status: rentalRequests.status,
+      })
+      .from(rentalRequests)
+      .where(
+        and(
+          eq(rentalRequests.listingId, item.id),
+          eq(rentalRequests.renterId, renterId),
+          inArray(rentalRequests.status, ['در انتظار تایید', 'تایید شده', 'در حال اجاره'])
+        )
+      );
+
+    for (const existing of existingActiveRequests) {
+      if (
+        doRentalDateRangesOverlap(
+          input.startDateLabel,
+          input.endDateLabel,
+          existing.startDateLabel,
+          existing.endDateLabel
+        )
+      ) {
+        throw new Error('DUPLICATE_DATE_REQUEST');
+      }
+    }
+
+    // Server-authoritative cost calculation (Divar-style: 0% commission from renters; revenue comes from listing fees)
+    const safeDays = Math.max(item.minDays, Math.min(1825, input.days));
+    const itemSpecs = await db
+      .select({ label: listingSpecs.label, value: listingSpecs.value })
+      .from(listingSpecs)
+      .where(eq(listingSpecs.listingId, item.id));
+    const pricingModeSpec = itemSpecs.find((s) => s.label === 'مدل قیمت‌گذاری');
+    const hay = `${item.title} ${item.description}`;
+    const shortStayKeywords = ['سوئیت', 'سوییت', 'اتاق', 'ویلا', 'اقامتگاه', 'بوم‌گردی', 'کلبه', 'پانسیون', 'هتل'];
+    const longTermKeywords = ['خانه', 'خونه', 'آپارتمان', 'زمین', 'مغازه', 'دفتر', 'اداری', 'انبار', 'سوله', 'تجاری', 'باغ', 'واحد مسکونی'];
+    const isLongTerm = pricingModeSpec
+      ? pricingModeSpec.value.includes('ماهانه')
+      : item.categoryId === 'real-estate' &&
+        !shortStayKeywords.some((kw) => hay.includes(kw)) &&
+        longTermKeywords.some((kw) => hay.includes(kw));
+    const effectiveMonthly =
+      item.priceMonthly && Number(item.priceMonthly) > 0
+        ? Number(item.priceMonthly)
+        : Number(item.priceDaily) * 30;
     let rentalFee = safeDays * Number(item.priceDaily);
-    if (safeDays >= 30 && item.priceMonthly) {
+    if (safeDays > 365 && (isLongTerm || item.priceMonthly)) {
+      const years = Math.floor(safeDays / 365);
+      const remDays = safeDays % 365;
+      const remMonths = Math.floor(remDays / 30);
+      const remExtraDays = remDays % 30;
+      const perDayRem = isLongTerm ? Math.round(effectiveMonthly / 30) : Number(item.priceDaily);
+      rentalFee =
+        years * (effectiveMonthly * 12) + remMonths * effectiveMonthly + remExtraDays * perDayRem;
+    } else if (isLongTerm) {
+      const months = Math.floor(safeDays / 30);
+      const remDays = safeDays % 30;
+      rentalFee = months * effectiveMonthly + Math.round((remDays / 30) * effectiveMonthly);
+    } else if (safeDays >= 30 && item.priceMonthly) {
       rentalFee =
         Math.floor(safeDays / 30) * Number(item.priceMonthly) +
         (safeDays % 30) * Number(item.priceDaily);
@@ -371,9 +880,16 @@ export async function createRentalRequestRecord(
         Math.floor(safeDays / 7) * Number(item.priceWeekly) +
         (safeDays % 7) * Number(item.priceDaily);
     }
-    const serviceFee = Math.round(rentalFee * 0.05);
+    const serviceFee = 0;
     const deposit = Number(item.deposit);
-    const totalEstimated = rentalFee + serviceFee + deposit;
+    const totalEstimated = rentalFee + deposit;
+
+    const contractCode = `EJ-${Date.now().toString().slice(-5)}-${Math.floor(100 + Math.random() * 900)}`;
+    const lateFeePerDay = Math.round(
+      (isLongTerm ? Math.round(effectiveMonthly / 30) : Number(item.priceDaily)) *
+        (Number(item.lateFeeMultiplier) || 1.5)
+    );
+    const guaranteeNote = item.guaranteeType || 'ودیعه نقدی قابل بازگشت';
 
     const [created] = await db
       .insert(rentalRequests)
@@ -390,6 +906,9 @@ export async function createRentalRequestRecord(
         totalEstimated,
         status: 'در انتظار تایید',
         notes: input.notes ?? null,
+        contractCode,
+        guaranteeNote,
+        lateFeePerDay,
       })
       .returning();
 
@@ -398,13 +917,13 @@ export async function createRentalRequestRecord(
       {
         userId: item.ownerId,
         title: `درخواست اجاره جدید برای «${item.title}»`,
-        description: `بازه ${input.startDateLabel} تا ${input.endDateLabel} (${safeDays} روز)`,
+        description: `بازه ${input.startDateLabel} تا ${input.endDateLabel} (${safeDays.toLocaleString('fa-IR')} روز) · کد قرارداد ${contractCode} منتظر بررسی شماست.`,
         type: 'request',
       },
       {
         userId: renterId,
-        title: 'درخواست اجاره شما در پایگاه داده ثبت شد',
-        description: `برای «${item.title}» در انتظار تایید مالک است.`,
+        title: 'درخواست اجاره و رسید دیجیتال ثبت شد',
+        description: `درخواست شما برای «${item.title}» با کد قرارداد ${contractCode} در انتظار تایید مالک است.`,
         type: 'request',
       },
     ]);
@@ -415,13 +934,21 @@ export async function createRentalRequestRecord(
       listingImage: Array.isArray(item.images) ? item.images[0] ?? '' : '',
     };
   } catch (error) {
+    if (
+      error instanceof Error &&
+      (error.message === 'SELF_REQUEST' ||
+        error.message === 'BLACKLISTED' ||
+        error.message === 'DUPLICATE_DATE_REQUEST')
+    ) {
+      throw error;
+    }
     handleDbError('createRentalRequestRecord', error);
   }
 }
 
 export async function getUserRequestsAndNotifications(userId: number) {
   try {
-    const [reqRows, notifRows, userRows, listingRows] = await Promise.all([
+    const [reqRows, notifRows, userRows, listingRows, renterRevRows] = await Promise.all([
       db
         .select()
         .from(rentalRequests)
@@ -434,10 +961,12 @@ export async function getUserRequestsAndNotifications(userId: number) {
         .orderBy(desc(notifications.createdAt)),
       db.select().from(users),
       db.select().from(listings),
+      db.select({ requestId: renterReviews.requestId }).from(renterReviews),
     ]);
 
     const userMap = new Map(userRows.map((u) => [u.id, u]));
     const listingMap = new Map(listingRows.map((l) => [l.id, l]));
+    const reviewedRequestIds = new Set(renterRevRows.map((r) => r.requestId));
 
     const mappedRequests = reqRows.map((r) => {
       const l = listingMap.get(r.listingId);
@@ -457,7 +986,27 @@ export async function getUserRequestsAndNotifications(userId: number) {
         status: r.status,
         roleView: isOwner ? 'owner' : 'renter',
         counterpartyName: other?.fullName ?? 'کاربر',
-        createdAt: 'ذخیره‌شده',
+        counterpartyVerified: Boolean(other?.verified),
+        counterpartyRenterRating: other?.renterRating ?? 5,
+        counterpartyRenterReviewCount: other?.renterReviewCount ?? 0,
+        createdAt: formatRelativeFa(r.createdAt),
+        contractCode: r.contractCode ?? `EJ-${r.id}`,
+        guaranteeNote: r.guaranteeNote ?? l?.guaranteeType ?? 'ودیعه نقدی',
+        lateFeePerDay: Number(r.lateFeePerDay ?? 0),
+        handoverPhotos: Array.isArray(r.handoverPhotos) ? r.handoverPhotos : [],
+        handoverNote: r.handoverNote ?? undefined,
+        handoverConfirmedByOwner: Boolean(r.handoverConfirmedByOwner),
+        handoverConfirmedByRenter: Boolean(r.handoverConfirmedByRenter),
+        handoverConfirmedAt: r.handoverConfirmedAt ? formatRelativeFa(r.handoverConfirmedAt) : undefined,
+        returnPhotos: Array.isArray(r.returnPhotos) ? r.returnPhotos : [],
+        returnNote: r.returnNote ?? undefined,
+        returnConfirmedByOwner: Boolean(r.returnConfirmedByOwner),
+        returnConfirmedByRenter: Boolean(r.returnConfirmedByRenter),
+        returnConfirmedAt: r.returnConfirmedAt ? formatRelativeFa(r.returnConfirmedAt) : undefined,
+        extensionRequestedDays: r.extensionRequestedDays ?? undefined,
+        extensionStatus: r.extensionStatus as 'none' | 'pending' | 'approved' | 'rejected',
+        reminderSent: Boolean(r.reminderSent),
+        renterReviewed: reviewedRequestIds.has(r.id),
       };
     });
 
@@ -465,7 +1014,7 @@ export async function getUserRequestsAndNotifications(userId: number) {
       id: String(n.id),
       title: n.title,
       description: n.description,
-      timeAgo: 'ثبت‌شده',
+      timeAgo: formatRelativeFa(n.createdAt),
       read: n.read,
       type: n.type,
     }));
@@ -488,8 +1037,27 @@ export async function updateRequestStatusAuthorized(
       .where(eq(rentalRequests.id, requestId));
     if (!existing) return null;
 
-    if (existing.ownerId !== userId && existing.renterId !== userId) {
+    const isOwner = existing.ownerId === userId;
+    const isRenter = existing.renterId === userId;
+    if (!isOwner && !isRenter) {
       throw new Error('FORBIDDEN');
+    }
+
+    const allowedByOwner: Record<string, string[]> = {
+      'در انتظار تایید': ['تایید شده', 'لغو شده'],
+      'تایید شده': ['در حال اجاره', 'لغو شده'],
+      'در حال اجاره': ['پایان‌یافته'],
+    };
+    const allowedByRenter: Record<string, string[]> = {
+      'در انتظار تایید': ['لغو شده'],
+    };
+
+    const allowedNext = isOwner
+      ? allowedByOwner[existing.status] ?? []
+      : allowedByRenter[existing.status] ?? [];
+
+    if (!allowedNext.includes(nextStatus)) {
+      throw new Error('INVALID_TRANSITION');
     }
 
     const [updated] = await db
@@ -498,10 +1066,63 @@ export async function updateRequestStatusAuthorized(
       .where(eq(rentalRequests.id, requestId))
       .returning();
 
+    if (nextStatus === 'پایان‌یافته') {
+      await db
+        .update(users)
+        .set({
+          completedRentals: sql`${users.completedRentals} + 1`,
+          updatedAt: new Date(),
+        })
+        .where(inArray(users.id, [existing.ownerId, existing.renterId]));
+    }
+
+    const [item] = await db
+      .select({ title: listings.title })
+      .from(listings)
+      .where(eq(listings.id, existing.listingId));
+    const counterpartyId = isOwner ? existing.renterId : existing.ownerId;
+    const listingTitle = item?.title ?? 'کالا';
+
+    await db.insert(notifications).values({
+      userId: counterpartyId,
+      title: `وضعیت درخواست «${listingTitle}» تغییر کرد`,
+      description: `وضعیت جدید: ${nextStatus} (${existing.startDateLabel} تا ${existing.endDateLabel}).`,
+      type: 'request',
+    });
+
     return updated;
   } catch (error) {
-    if (error instanceof Error && error.message === 'FORBIDDEN') throw error;
+    if (error instanceof Error && (error.message === 'FORBIDDEN' || error.message === 'INVALID_TRANSITION')) {
+      throw error;
+    }
     handleDbError('updateRequestStatusAuthorized', error);
+  }
+}
+
+export async function getUserNotifications(userId: number) {
+  try {
+    const rows = await db
+      .select()
+      .from(notifications)
+      .where(eq(notifications.userId, userId))
+      .orderBy(desc(notifications.createdAt));
+
+    const items = rows.map((n) => ({
+      id: String(n.id),
+      title: n.title,
+      description: n.description,
+      timeAgo: formatRelativeFa(n.createdAt),
+      createdAt: n.createdAt.toISOString(),
+      read: n.read,
+      type: n.type,
+    }));
+
+    return {
+      notifications: items,
+      unreadCount: items.filter((n) => !n.read).length,
+    };
+  } catch (error) {
+    handleDbError('getUserNotifications', error);
   }
 }
 
@@ -513,6 +1134,19 @@ export async function markAllNotificationsRead(userId: number) {
       .where(eq(notifications.userId, userId));
   } catch (error) {
     handleDbError('markAllNotificationsRead', error);
+  }
+}
+
+export async function markNotificationReadAuthorized(notificationId: number, userId: number) {
+  try {
+    const [updated] = await db
+      .update(notifications)
+      .set({ read: true })
+      .where(and(eq(notifications.id, notificationId), eq(notifications.userId, userId)))
+      .returning();
+    return updated ?? null;
+  } catch (error) {
+    handleDbError('markNotificationReadAuthorized', error);
   }
 }
 
@@ -604,7 +1238,7 @@ export async function getUserConversations(userId: number) {
         otherVerified: other?.verified ?? false,
         otherOnline: true,
         unreadCount: 0,
-        lastMessageAt: 'ثبت‌شده',
+        lastMessageAt: formatRelativeFa(c.lastMessageAt),
         messages: cMsgs,
       };
     });
@@ -628,13 +1262,20 @@ export async function addMessageRecord(
       throw new Error('FORBIDDEN');
     }
 
+    const safeImage =
+      payload.imageUrl && isSafeImageUrl(payload.imageUrl) ? payload.imageUrl.trim() : null;
+    const safeText = payload.text?.trim() || null;
+    if (!safeText && !safeImage) {
+      throw new Error('EMPTY_MESSAGE');
+    }
+
     const [created] = await db
       .insert(messages)
       .values({
         conversationId,
         senderId,
-        text: payload.text ?? null,
-        imageUrl: payload.imageUrl && !payload.imageUrl.startsWith('blob:') ? payload.imageUrl : null,
+        text: safeText,
+        imageUrl: safeImage,
         isRentalShortcut: Boolean(payload.isRentalShortcut),
       })
       .returning();
@@ -644,9 +1285,25 @@ export async function addMessageRecord(
       .set({ lastMessageAt: new Date() })
       .where(eq(conversations.id, conversationId));
 
+    const recipientId = conv.renterId === senderId ? conv.ownerId : conv.renterId;
+    const [senderRow, listingRow] = await Promise.all([
+      db.select({ fullName: users.fullName }).from(users).where(eq(users.id, senderId)).limit(1),
+      db.select({ title: listings.title }).from(listings).where(eq(listings.id, conv.listingId)).limit(1),
+    ]);
+    await db.insert(notifications).values({
+      userId: recipientId,
+      title: `پیام جدید از ${senderRow[0]?.fullName ?? 'کاربر'}`,
+      description: safeText
+        ? `${listingRow[0]?.title ? `«${listingRow[0].title}»: ` : ''}${safeText.slice(0, 100)}`
+        : `یک تصویر درباره «${listingRow[0]?.title ?? 'آگهی'}» ارسال شد.`,
+      type: 'message',
+    });
+
     return created;
   } catch (error) {
-    if (error instanceof Error && error.message === 'FORBIDDEN') throw error;
+    if (error instanceof Error && (error.message === 'FORBIDDEN' || error.message === 'EMPTY_MESSAGE')) {
+      throw error;
+    }
     handleDbError('addMessageRecord', error);
   }
 }
@@ -665,8 +1322,208 @@ export async function createSafetyReportRecord(
         description: input.description,
       })
       .returning();
+
+    if (reporterId) {
+      await db.insert(notifications).values({
+        userId: reporterId,
+        title: 'گزارش امنیتی شما ثبت شد',
+        description: input.targetRef
+          ? `گزارش مربوط به «${input.targetRef}» در صف بررسی پشتیبانی قرار گرفت.`
+          : 'گزارش شما در صف بررسی پشتیبانی قرار گرفت.',
+        type: 'safety',
+      });
+    }
+
     return created;
   } catch (error) {
     handleDbError('createSafetyReportRecord', error);
   }
 }
+
+export async function getUserSafetyReports(userId: number) {
+  try {
+    const rows = await db
+      .select()
+      .from(safetyReports)
+      .where(eq(safetyReports.reporterId, userId))
+      .orderBy(desc(safetyReports.createdAt));
+
+    return rows.map((r) => ({
+      id: String(r.id),
+      reportType: r.reportType as 'listing' | 'user' | 'dispute',
+      targetRef: r.targetRef ?? undefined,
+      description: r.description,
+      status: r.status as 'open' | 'reviewing' | 'resolved',
+      createdAt: formatRelativeFa(r.createdAt),
+    }));
+  } catch (error) {
+    handleDbError('getUserSafetyReports', error);
+  }
+}
+
+export async function createOtpChallenge(phone: string, codeHash: string, expiresAt: Date) {
+  try {
+    const [created] = await db
+      .insert(otpCodes)
+      .values({
+        phone,
+        codeHash,
+        expiresAt,
+      })
+      .returning();
+    return created;
+  } catch (error) {
+    handleDbError('createOtpChallenge', error);
+  }
+}
+
+export async function getLatestOtpForPhone(phone: string) {
+  try {
+    const [latest] = await db
+      .select()
+      .from(otpCodes)
+      .where(eq(otpCodes.phone, phone))
+      .orderBy(desc(otpCodes.createdAt))
+      .limit(1);
+    return latest ?? null;
+  } catch (error) {
+    handleDbError('getLatestOtpForPhone', error);
+  }
+}
+
+export async function deleteOtpChallenge(id: number) {
+  try {
+    await db.delete(otpCodes).where(eq(otpCodes.id, id));
+  } catch (error) {
+    handleDbError('deleteOtpChallenge', error);
+  }
+}
+
+export type OtpVerifyResult = 'OK' | 'NOT_FOUND' | 'EXPIRED' | 'MAX_ATTEMPTS' | 'INVALID';
+
+export async function consumeValidOtpChallenge(
+  phone: string,
+  verifyFn: (storedHash: string) => boolean
+): Promise<OtpVerifyResult> {
+  try {
+    const [latest] = await db
+      .select()
+      .from(otpCodes)
+      .where(and(eq(otpCodes.phone, phone), eq(otpCodes.consumed, false)))
+      .orderBy(desc(otpCodes.createdAt))
+      .limit(1);
+
+    if (!latest) return 'NOT_FOUND';
+    if (latest.expiresAt.getTime() < Date.now()) return 'EXPIRED';
+    if (latest.attempts >= 5) return 'MAX_ATTEMPTS';
+
+    if (!verifyFn(latest.codeHash)) {
+      const nextAttempts = latest.attempts + 1;
+      await db
+        .update(otpCodes)
+        .set({ attempts: nextAttempts })
+        .where(eq(otpCodes.id, latest.id));
+      return nextAttempts >= 5 ? 'MAX_ATTEMPTS' : 'INVALID';
+    }
+
+    const updated = await db
+      .update(otpCodes)
+      .set({ consumed: true })
+      .where(and(eq(otpCodes.id, latest.id), eq(otpCodes.consumed, false)))
+      .returning();
+
+    return updated.length > 0 ? 'OK' : 'INVALID';
+  } catch (error) {
+    handleDbError('consumeValidOtpChallenge', error);
+  }
+}
+
+export async function createUserSession(
+  userId: number,
+  tokenHash: string,
+  expiresAt: Date,
+  userAgent?: string
+) {
+  try {
+    // Prune expired sessions for this user to keep the table compact
+    await db
+      .delete(userSessions)
+      .where(and(eq(userSessions.userId, userId), lt(userSessions.expiresAt, new Date())));
+
+    const safeUa = userAgent ? userAgent.slice(0, 240) : null;
+    const [created] = await db
+      .insert(userSessions)
+      .values({
+        userId,
+        tokenHash,
+        userAgent: safeUa,
+        expiresAt,
+      })
+      .returning();
+    return created;
+  } catch (error) {
+    handleDbError('createUserSession', error);
+  }
+}
+
+export async function findValidUserSession(tokenHash: string) {
+  try {
+    const now = new Date();
+    const rows = await db
+      .select({
+        sessionId: userSessions.id,
+        expiresAt: userSessions.expiresAt,
+        lastSeenAt: userSessions.lastSeenAt,
+        user: users,
+      })
+      .from(userSessions)
+      .innerJoin(users, eq(userSessions.userId, users.id))
+      .where(
+        and(
+          eq(userSessions.tokenHash, tokenHash),
+          isNull(userSessions.revokedAt),
+          gt(userSessions.expiresAt, now)
+        )
+      )
+      .limit(1);
+
+    const row = rows[0];
+    if (!row) return null;
+
+    // Throttle lastSeenAt updates to once per hour to avoid excess DB writes
+    if (now.getTime() - row.lastSeenAt.getTime() > 60 * 60 * 1000) {
+      await db
+        .update(userSessions)
+        .set({ lastSeenAt: now })
+        .where(eq(userSessions.id, row.sessionId));
+    }
+
+    return row;
+  } catch (error) {
+    handleDbError('findValidUserSession', error);
+  }
+}
+
+export async function revokeUserSessionByHash(tokenHash: string) {
+  try {
+    await db
+      .update(userSessions)
+      .set({ revokedAt: new Date() })
+      .where(and(eq(userSessions.tokenHash, tokenHash), isNull(userSessions.revokedAt)));
+  } catch (error) {
+    handleDbError('revokeUserSessionByHash', error);
+  }
+}
+
+export async function revokeAllUserSessionsForUser(userId: number) {
+  try {
+    await db
+      .update(userSessions)
+      .set({ revokedAt: new Date() })
+      .where(and(eq(userSessions.userId, userId), isNull(userSessions.revokedAt)));
+  } catch (error) {
+    handleDbError('revokeAllUserSessionsForUser', error);
+  }
+}
+
+

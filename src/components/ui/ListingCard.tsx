@@ -1,7 +1,12 @@
 import React from 'react';
 import { Heart, MapPin, ShieldCheck, Star, Camera } from 'lucide-react';
 import type { DesignConcept, Listing, OwnerProfile } from '../../types/marketplace';
-import { formatToman, toPersianDigits } from '../../utils/format';
+import {
+  formatToman,
+  getEffectiveMonthlyPrice,
+  isLongTermRealEstate,
+  toPersianDigits,
+} from '../../utils/format';
 import { ListingMedia } from './ListingMedia';
 
 interface ListingCardProps {
@@ -27,6 +32,12 @@ export const ListingCard: React.FC<ListingCardProps> = ({
     e.stopPropagation();
     onToggleFavorite(listing.id);
   };
+
+  const isLongTerm = isLongTermRealEstate(listing);
+  const displayPriceLabel = isLongTerm ? 'اجاره ماهانه' : 'اجاره روزانه';
+  const displayPriceValue = isLongTerm
+    ? getEffectiveMonthlyPrice(listing.priceDaily, listing.priceMonthly)
+    : listing.priceDaily;
 
   const isClassic = concept === 'classic';
   const isForcedDark = concept === 'dark';
@@ -64,9 +75,9 @@ export const ListingCard: React.FC<ListingCardProps> = ({
 
           <div className="mt-3 space-y-1">
             <div className="flex items-baseline justify-between gap-2 text-xs">
-              <span className={mutedText}>اجاره روزانه</span>
+              <span className={mutedText}>{displayPriceLabel}</span>
               <span className={`font-bold tabular-nums ${priceText}`}>
-                {formatToman(listing.priceDaily)}
+                {formatToman(displayPriceValue)}
               </span>
             </div>
             <div className="flex items-baseline justify-between gap-2 text-[11px]">
@@ -92,6 +103,20 @@ export const ListingCard: React.FC<ListingCardProps> = ({
           >
             <Heart className={`w-4 h-4 ${isFavorite ? 'fill-rose-500 text-rose-500' : ''}`} />
           </button>
+          {(listing.isPelle || listing.isUrgent) && (
+            <div className="absolute top-2 right-2 flex items-center gap-1">
+              {listing.isPelle && (
+                <span className="px-1.5 py-0.5 rounded-md bg-amber-500 text-white text-[10px] font-bold">
+                  پله
+                </span>
+              )}
+              {listing.isUrgent && (
+                <span className="px-1.5 py-0.5 rounded-md bg-rose-600 text-white text-[10px] font-bold">
+                  فوری
+                </span>
+              )}
+            </div>
+          )}
           <div className="absolute bottom-0 inset-x-0 px-2 py-1.5 bg-gradient-to-t from-black/75 to-transparent flex items-center justify-between text-[11px] text-white tabular-nums">
             <span className="inline-flex items-center gap-0.5">
               <Star className="w-3 h-3 fill-amber-400 text-amber-400" />
@@ -130,6 +155,20 @@ export const ListingCard: React.FC<ListingCardProps> = ({
           >
             <Heart className={`w-4 h-4 ${isFavorite ? 'fill-rose-500 text-rose-500' : ''}`} />
           </button>
+          {(listing.isPelle || listing.isUrgent) && (
+            <div className="absolute top-3 right-3 flex items-center gap-1.5">
+              {listing.isPelle && (
+                <span className="px-2 py-0.5 rounded-md bg-amber-500 text-white text-[11px] font-bold">
+                  پله
+                </span>
+              )}
+              {listing.isUrgent && (
+                <span className="px-2 py-0.5 rounded-md bg-rose-600 text-white text-[11px] font-bold">
+                  فوری
+                </span>
+              )}
+            </div>
+          )}
         </div>
 
         <div className="flex-1 p-5 flex flex-col justify-between gap-4">
@@ -163,9 +202,9 @@ export const ListingCard: React.FC<ListingCardProps> = ({
           <div className={`pt-4 border-t ${dividerClass} flex flex-wrap items-end justify-between gap-4`}>
             <div className="flex items-center gap-6">
               <div>
-                <div className={`text-xs ${mutedText}`}>اجاره روزانه</div>
+                <div className={`text-xs ${mutedText}`}>{displayPriceLabel}</div>
                 <div className={`text-base font-bold tabular-nums ${priceText}`}>
-                  {formatToman(listing.priceDaily)}
+                  {formatToman(displayPriceValue)}
                 </div>
               </div>
               <div>
@@ -213,6 +252,20 @@ export const ListingCard: React.FC<ListingCardProps> = ({
         >
           <Heart className={`w-4 h-4 ${isFavorite ? 'fill-rose-500 text-rose-500' : ''}`} />
         </button>
+        {(listing.isPelle || listing.isUrgent) && (
+          <div className="absolute top-3 right-3 flex items-center gap-1.5">
+            {listing.isPelle && (
+              <span className="px-2 py-0.5 rounded-md bg-amber-500 text-white text-[11px] font-bold">
+                پله
+              </span>
+            )}
+            {listing.isUrgent && (
+              <span className="px-2 py-0.5 rounded-md bg-rose-600 text-white text-[11px] font-bold">
+                فوری
+              </span>
+            )}
+          </div>
+        )}
       </div>
 
       <div className="flex-1 flex flex-col p-4">
@@ -250,9 +303,9 @@ export const ListingCard: React.FC<ListingCardProps> = ({
         {/* Baseline-aligned pricing footer */}
         <div className={`mt-auto pt-3.5 border-t ${dividerClass} space-y-1.5`}>
           <div className="flex items-baseline justify-between gap-2">
-            <span className={`text-xs ${mutedText}`}>اجاره روزانه</span>
+            <span className={`text-xs ${mutedText}`}>{displayPriceLabel}</span>
             <span className={`text-[15px] font-extrabold tabular-nums ${priceText}`}>
-              {formatToman(listing.priceDaily)}
+              {formatToman(displayPriceValue)}
             </span>
           </div>
           <div className="flex items-baseline justify-between gap-2 text-xs">

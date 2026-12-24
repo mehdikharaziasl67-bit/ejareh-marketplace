@@ -1,0 +1,591 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Flame,
+  Image as ImageIcon,
+  Layers,
+  PauseCircle,
+  Search,
+  ShieldAlert,
+  Trash2,
+  XCircle,
+} from 'lucide-react';
+import type { AdminOverviewPayload } from '../../lib/api';
+import { formatToman, toPersianDigits } from '../../utils/format';
+
+type ListingItem = AdminOverviewPayload['listings'][number];
+type ReportItem = AdminOverviewPayload['reports'][number];
+
+type FilterKey =
+  | 'all'
+  | 'pending_review'
+  | 'active'
+  | 'rejected'
+  | 'pending_payment'
+  | 'inactive';
+
+const LISTING_STATUS_META: Record<string, { label: string; cls: string }> = {
+  active: {
+    label: 'فعال و منتشرشده',
+    cls: 'text-emerald-700 dark:text-emerald-400',
+  },
+  pending_review: {
+    label: 'در انتظار تأیید مدیر',
+    cls: 'text-amber-700 dark:text-amber-400',
+  },
+  rejected: {
+    label: 'ردشده (نیازمند اصلاح)',
+    cls: 'text-rose-700 dark:text-rose-400',
+  },
+  pending_payment: {
+    label: 'در انتظار پرداخت',
+    cls: 'text-sky-700 dark:text-sky-400',
+  },
+  paused: {
+    label: 'متوقف‌شده',
+    cls: 'text-slate-600 dark:text-slate-400',
+  },
+  expired: {
+    label: 'منقضی‌شده',
+    cls: 'text-slate-500 dark:text-slate-400',
+  },
+};
+
+const PAYMENT_STATUS_LABEL: Record<string, string> = {
+  paid: 'پرداخت‌شده',
+  pending_payment: 'پرداخت‌نشده',
+  waived: 'معاف / رایگان',
+};
+
+const REPORT_TYPE_LABEL: Record<string, string> = {
+  listing: 'گزارش آگهی',
+  user: 'تخلف کاربر',
+  dispute: 'اختلاف / پشتیبانی',
+};
+
+const QUICK_REJECTION_REASONS = [
+  'تصاویر نامناسب، بی‌کیفیت یا ناقص است.',
+  'قیمت یا مبلغ ودیعه غیرواقعی و گمراه‌کننده است.',
+  'توضیحات کالا و شرایط تحویل ناقص است.',
+  'این کالا/آگهی مغایر با قوانین انتشار سایت است.',
+];
+
+interface AdminListingsQueueProps {
+  listings: ListingItem[];
+  reports: ReportItem[];
+  busyKey: string | null;
+  initialFilter?: FilterKey;
+  focusSection?: 'listings' | 'reports';
+  onApprove: (listingId: string) => Promise<void>;
+  onReject: (listingId: string, reason: string, sendEmergencySms?: boolean) => Promise<void>;
+  onModerate: (
+    listingId: string,
+    patch: { status?: 'active' | 'paused'; isUrgent?: boolean; isPelle?: boolean },
+    toastMsg: string
+  ) => Promise<void>;
+  onDelete: (listingId: string) => Promise<void>;
+  onReportStatus: (reportId: string, status: 'open' | 'reviewing' | 'resolved') => Promise<void>;
+}
+
+export const AdminListingsQueue: React.FC<AdminListingsQueueProps> = ({
+  listings,
+  reports,
+  busyKey,
+  initialFilter = 'all',
+  focusSection = 'listings',
+  onApprove,
+  onReject,
+  onModerate,
+  onDelete,
+  onReportStatus,
+}) => {
+  const reportsRef = useRef<HTMLDivElement>(null);
+  const [filter, setFilter] = useState<FilterKey>(initialFilter);
+  const [query, setQuery] = useState('');
+  const [expandedId, setExpandedId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (focusSection === 'reports' && reportsRef.current) {
+      reportsRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  }, [focusSection]);
+  const [rejectingId, setRejectingId] = useState<string | null>(null);
+  const [rejectReason, setRejectReason] = useState('');
+  const [rejectEmergencySms, setRejectEmergencySms] = useState(false);
+  const [rejectError, setRejectError] = useState('');
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+
+  const counts = useMemo(() => {
+    const c = {
+      all: listings.length,
+      pending_review: 0,
+      active: 0,
+      rejected: 0,
+      pending_payment: 0,
+      inactive: 0,
+    };
+    for (const item of listings) {
+      if (item.status === 'pending_review') c.pending_review += 1;
+      else if (item.status === 'active') c.active += 1;
+      else if (item.status === 'rejected') c.rejected += 1;
+      else if (item.status === 'pending_payment') c.pending_payment += 1;
+      else c.inactive += 1;
+    }
+    return c;
+  }, [listings]);
+
+  const filteredListings = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return listings.filter((item) => {
+      if (filter === 'pending_review' && item.status !== 'pending_review') return false;
+      if (filter === 'active' && item.status !== 'active') return false;
+      if (filter === 'rejected' && item.status !== 'rejected') return false;
+      if (filter === 'pending_payment' && item.status !== 'pending_payment') return false;
+      if (filter === 'inactive' && item.status !== 'paused' && item.status !== 'expired') {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        item.title.toLowerCase().includes(q) ||
+        item.ownerName.toLowerCase().includes(q) ||
+        item.city.toLowerCase().includes(q) ||
+        (item.ownerPhone ?? '').toLowerCase().includes(q)
+      );
+    });
+  }, [listings, filter, query]);
+
+  const openRejectForm = (item: ListingItem) => {
+    setRejectingId(item.id);
+    setRejectReason(item.rejectionReason ?? '');
+    setRejectEmergencySms(false);
+    setRejectError('');
+    setConfirmDeleteId(null);
+  };
+
+  const handleConfirmReject = async (listingId: string) => {
+    if (rejectReason.trim().length < 3) {
+      setRejectError('لطفاً دلیل رد آگهی را بنویسید یا یکی از گزینه‌های آماده را انتخاب کنید.');
+      return;
+    }
+    setRejectError('');
+    await onReject(listingId, rejectReason.trim(), rejectEmergencySms);
+    setRejectingId(null);
+    setRejectReason('');
+    setRejectEmergencySms(false);
+  };
+
+  const filterButtons: { id: FilterKey; label: string; count: number }[] = [
+    { id: 'pending_review', label: 'در انتظار تأیید', count: counts.pending_review },
+    { id: 'all', label: 'همه آگهی‌ها', count: counts.all },
+    { id: 'active', label: 'تأییدشده / فعال', count: counts.active },
+    { id: 'rejected', label: 'ردشده', count: counts.rejected },
+    { id: 'pending_payment', label: 'در انتظار پرداخت', count: counts.pending_payment },
+    { id: 'inactive', label: 'متوقف / منقضی', count: counts.inactive },
+  ];
+
+  return (
+    <div className="space-y-8 text-xs">
+      {/* LISTING APPROVAL & MODERATION QUEUE */}
+      <div className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 className="font-bold text-sm">
+              صف بررسی، تأیید یا رد آگهی‌های اجاره‌دهندگان
+            </h3>
+            <p className="text-slate-500 mt-0.5">
+              می‌توانید جزئیات و تصاویر هر آگهی را ببینید و با ثبت دلیل آن را تأیید، رد، متوقف یا حذف کنید.
+            </p>
+          </div>
+          <div className="relative min-w-[220px] flex-1 sm:flex-none">
+            <Search className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="جستجوی عنوان، مالک، شهر..."
+              className="w-full h-9 pr-9 pl-3 rounded-xl bg-white dark:bg-[#111827] border border-[#E2E8F0] dark:border-[#1E293B] outline-none focus:border-[#14B8A6]"
+            />
+          </div>
+        </div>
+
+        {/* Status Filter Bar */}
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
+          {filterButtons.map((btn) => (
+            <button
+              key={btn.id}
+              type="button"
+              onClick={() => setFilter(btn.id)}
+              className={`px-3 py-1.5 rounded-lg border font-semibold whitespace-nowrap cursor-pointer transition-colors ${
+                filter === btn.id
+                  ? 'border-[#0F766E] bg-[#0F766E] text-white'
+                  : 'border-[#E2E8F0] dark:border-[#1E293B] bg-white dark:bg-[#111827] text-slate-600 dark:text-slate-300 hover:border-[#14B8A6]'
+              }`}
+            >
+              {btn.label} ({toPersianDigits(btn.count)})
+            </button>
+          ))}
+        </div>
+
+        {filteredListings.length === 0 ? (
+          <div className="rounded-2xl border border-[#E2E8F0] dark:border-[#1E293B] bg-white dark:bg-[#111827] p-8 text-center text-slate-500">
+            {filter === 'pending_review'
+              ? 'در حال حاضر آگهی‌ای در صف انتظار تأیید وجود ندارد.'
+              : 'آگهی‌ای با این فیلتر یافت نشد.'}
+          </div>
+        ) : (
+          <div className="space-y-3">
+            {filteredListings.map((item) => {
+              const meta = LISTING_STATUS_META[item.status] ?? {
+                label: item.status,
+                cls: 'text-slate-600',
+              };
+              const isExpanded = expandedId === item.id;
+              const isRejecting = rejectingId === item.id;
+              const thumb = item.images && item.images.length > 0 ? item.images[0] : '';
+
+              return (
+                <div
+                  key={item.id}
+                  className={`rounded-2xl border bg-white dark:bg-[#111827] p-4 space-y-3 ${
+                    item.status === 'pending_review'
+                      ? 'border-amber-300 dark:border-amber-800'
+                      : 'border-[#E2E8F0] dark:border-[#1E293B]'
+                  }`}
+                >
+                  <div className="flex flex-col sm:flex-row gap-3.5">
+                    {/* Thumbnail */}
+                    <div className="w-full sm:w-24 h-28 sm:h-20 rounded-xl bg-slate-100 dark:bg-slate-800 overflow-hidden shrink-0 flex items-center justify-center">
+                      {thumb ? (
+                        <img
+                          src={thumb}
+                          alt={item.title}
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <ImageIcon className="w-6 h-6 text-slate-400" />
+                      )}
+                    </div>
+
+                    {/* Core info */}
+                    <div className="flex-1 min-w-0 space-y-1.5">
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div className="font-bold text-sm leading-snug">{item.title}</div>
+                        <span className={`font-bold shrink-0 ${meta.cls}`}>{meta.label}</span>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-slate-500 tabular-nums">
+                        <span>
+                          مالک: <strong className="text-slate-700 dark:text-slate-200">{item.ownerName}</strong>
+                          {item.ownerPhone ? ` (${item.ownerPhone})` : ''}
+                        </span>
+                        <span>·</span>
+                        <span>
+                          {item.city}
+                          {item.neighborhood ? `، ${item.neighborhood}` : ''}
+                        </span>
+                        <span>·</span>
+                        <span>ثبت: {item.createdAt}</span>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-slate-600 dark:text-slate-300 tabular-nums">
+                        {item.priceDaily !== undefined && (
+                          <span>
+                            اجاره: <strong>{formatToman(item.priceDaily)}</strong>
+                          </span>
+                        )}
+                        {item.deposit !== undefined && (
+                          <span>
+                            ودیعه: <strong>{formatToman(item.deposit)}</strong>
+                          </span>
+                        )}
+                        <span>
+                          پرداخت: <strong>{PAYMENT_STATUS_LABEL[item.paymentStatus] || item.paymentStatus}</strong>
+                        </span>
+                        {item.isPelle && (
+                          <span className="font-bold text-indigo-600 dark:text-indigo-400">
+                            پله فعال{item.pelleUntil ? ` تا ${item.pelleUntil}` : ''}
+                          </span>
+                        )}
+                        {item.isUrgent && <span className="font-bold text-rose-600">فوری</span>}
+                        {item.ladderCount && item.ladderCount > 0 ? (
+                          <span className="text-slate-500">نردبان: {item.ladderCount} بار</span>
+                        ) : null}
+                        {item.expiresAt && <span className="text-slate-400">اعتبار تا {item.expiresAt}</span>}
+                      </div>
+
+                      {item.status === 'rejected' && item.rejectionReason && (
+                        <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/35 border border-rose-200 dark:border-rose-900 text-rose-700 dark:text-rose-300">
+                          <strong>دلیل رد:</strong> {item.rejectionReason}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Expandable Description & Details */}
+                  {isExpanded && (
+                    <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-[#E2E8F0] dark:border-[#1E293B] space-y-2 text-slate-700 dark:text-slate-200">
+                      <div className="font-bold">توضیحات ثبت‌شده توسط مالک:</div>
+                      <p className="leading-6 whitespace-pre-line">
+                        {item.description || 'توضیحاتی ثبت نشده است.'}
+                      </p>
+                      <div className="pt-2 border-t border-slate-200 dark:border-slate-800 flex flex-wrap gap-x-4 gap-y-1 text-slate-500">
+                        <span>هزینه ثبت: {formatToman(item.listingFeeAmount)}</span>
+                        {item.guaranteeType && <span>نوع ضمانت: {item.guaranteeType}</span>}
+                        {item.requiredDocs && <span>مدارک لازم: {item.requiredDocs}</span>}
+                        {item.reviewedAt && <span>آخرین بررسی: {item.reviewedAt}</span>}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Inline Rejection Reason Editor */}
+                  {isRejecting && (
+                    <div className="p-3.5 rounded-xl bg-rose-50/70 dark:bg-rose-950/25 border border-rose-200 dark:border-rose-900 space-y-2.5">
+                      <div className="font-bold text-rose-700 dark:text-rose-300">
+                        دلیل رد یا درخواست اصلاح آگهی (در اعلان داخل سایت و اپلیکیشن برای مالک ارسال می‌شود):
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {QUICK_REJECTION_REASONS.map((preset) => (
+                          <button
+                            key={preset}
+                            type="button"
+                            onClick={() => {
+                              setRejectReason(preset);
+                              setRejectError('');
+                            }}
+                            className="px-2.5 py-1 rounded-lg bg-white dark:bg-[#111827] border border-rose-200 dark:border-rose-900 text-rose-700 dark:text-rose-300 hover:bg-rose-100/60 cursor-pointer"
+                          >
+                            {preset}
+                          </button>
+                        ))}
+                      </div>
+                      <textarea
+                        rows={2}
+                        value={rejectReason}
+                        onChange={(e) => {
+                          setRejectReason(e.target.value);
+                          setRejectError('');
+                        }}
+                        placeholder="توضیح دقیق برای مالک تا آگهی را اصلاح و مجدداً ارسال کند..."
+                        className="w-full p-2.5 rounded-xl bg-white dark:bg-[#111827] border border-rose-200 dark:border-rose-900 outline-none focus:border-rose-500"
+                      />
+                      <label className="flex items-center gap-2 text-[11px] text-rose-800 dark:text-rose-200 cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          checked={rejectEmergencySms}
+                          onChange={(e) => setRejectEmergencySms(e.target.checked)}
+                          className="w-3.5 h-3.5 accent-rose-600"
+                        />
+                        <span>ارسال پیامک اضطراری هم‌زمان (فقط برای تخلف یا موارد حساس — حالت عادی فقط اعلان درون‌برنامه‌ای است)</span>
+                      </label>
+                      {rejectError && <div className="text-rose-600 font-semibold">{rejectError}</div>}
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={busyKey === `rev-lst-${item.id}`}
+                          onClick={() => void handleConfirmReject(item.id)}
+                          className="px-3.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold cursor-pointer disabled:opacity-50"
+                        >
+                          ثبت رد آگهی
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRejectingId(null);
+                            setRejectError('');
+                          }}
+                          className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300 cursor-pointer"
+                        >
+                          انصراف
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Actions Row */}
+                  <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                    {item.status !== 'active' && (
+                      <button
+                        type="button"
+                        disabled={busyKey === `rev-lst-${item.id}`}
+                        onClick={() => void onApprove(item.id)}
+                        className="px-3.5 py-1.5 rounded-lg bg-[#0F766E] hover:bg-[#0D625B] text-white font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        <span>تأیید و انتشار</span>
+                      </button>
+                    )}
+
+                    {item.status !== 'rejected' && !isRejecting && (
+                      <button
+                        type="button"
+                        disabled={busyKey === `rev-lst-${item.id}`}
+                        onClick={() => openRejectForm(item)}
+                        className="px-3 py-1.5 rounded-lg border border-rose-300 dark:border-rose-900 text-rose-600 dark:text-rose-400 font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                      >
+                        <XCircle className="w-3.5 h-3.5" />
+                        <span>رد آگهی</span>
+                      </button>
+                    )}
+
+                    {item.status === 'active' && (
+                      <button
+                        type="button"
+                        disabled={busyKey === `mod-lst-${item.id}`}
+                        onClick={() =>
+                          void onModerate(item.id, { status: 'paused' }, 'آگهی متوقف شد.')
+                        }
+                        className="px-2.5 py-1.5 rounded-lg border border-amber-300 text-amber-700 dark:text-amber-400 font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                      >
+                        <PauseCircle className="w-3.5 h-3.5" />
+                        <span>توقف</span>
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      disabled={busyKey === `mod-lst-${item.id}`}
+                      onClick={() =>
+                        void onModerate(
+                          item.id,
+                          { isPelle: !item.isPelle },
+                          item.isPelle ? 'پله آگهی لغو شد.' : 'آگهی پله شد و در صدر نتایج قرار گرفت.'
+                        )
+                      }
+                      className={`px-2.5 py-1.5 rounded-lg border font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50 ${
+                        item.isPelle
+                          ? 'border-amber-400 bg-amber-50 dark:bg-amber-950/35 text-amber-800 dark:text-amber-300'
+                          : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-amber-400'
+                      }`}
+                    >
+                      <Layers className="w-3.5 h-3.5 text-amber-500" />
+                      <span>{item.isPelle ? 'لغو پله' : 'پله کردن'}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={busyKey === `mod-lst-${item.id}`}
+                      onClick={() =>
+                        void onModerate(
+                          item.id,
+                          { isUrgent: !item.isUrgent },
+                          item.isUrgent ? 'نشان فوری برداشته شد.' : 'آگهی فوری شد.'
+                        )
+                      }
+                      className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-[#14B8A6] font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                    >
+                      <Flame className="w-3.5 h-3.5 text-rose-500" />
+                      <span>{item.isUrgent ? 'لغو فوری' : 'فوری کردن'}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setExpandedId(isExpanded ? null : item.id)}
+                      className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 font-semibold inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      {isExpanded ? (
+                        <>
+                          <ChevronUp className="w-3.5 h-3.5" />
+                          <span>بستن جزئیات</span>
+                        </>
+                      ) : (
+                        <>
+                          <ChevronDown className="w-3.5 h-3.5" />
+                          <span>بررسی متن کامل</span>
+                        </>
+                      )}
+                    </button>
+
+                    {confirmDeleteId === item.id ? (
+                      <div className="inline-flex items-center gap-1.5 mr-auto">
+                        <button
+                          type="button"
+                          disabled={busyKey === `del-lst-${item.id}`}
+                          onClick={async () => {
+                            await onDelete(item.id);
+                            setConfirmDeleteId(null);
+                          }}
+                          className="px-2.5 py-1.5 rounded-lg bg-rose-600 text-white font-bold cursor-pointer disabled:opacity-50"
+                        >
+                          تأیید حذف
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(null)}
+                          className="px-2 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 cursor-pointer"
+                        >
+                          انصراف
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setConfirmDeleteId(item.id);
+                          setRejectingId(null);
+                        }}
+                        className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-500 hover:text-rose-600 inline-flex items-center gap-1 mr-auto cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>حذف</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* SAFETY REPORTS SECTION */}
+      <div
+        id="admin-reports-section"
+        ref={reportsRef}
+        className="space-y-3 pt-4 border-t border-[#E2E8F0] dark:border-[#1E293B] scroll-mt-24"
+      >
+        <h3 className="font-bold text-sm flex items-center gap-2">
+          <ShieldAlert className="w-4 h-4 text-rose-500" />
+          <span>گزارش‌های تخلف و اختلاف ({toPersianDigits(reports.length)})</span>
+        </h3>
+        {reports.length === 0 ? (
+          <p className="text-xs text-slate-500">گزارشی ثبت نشده است.</p>
+        ) : (
+          reports.map((rep) => (
+            <div
+              key={rep.id}
+              className="rounded-2xl border border-[#E2E8F0] dark:border-[#1E293B] bg-white dark:bg-[#111827] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
+            >
+              <div className="space-y-1">
+                <div className="font-bold">
+                  {REPORT_TYPE_LABEL[rep.reportType] || rep.reportType}{' '}
+                  {rep.targetRef ? `— ${rep.targetRef}` : ''}
+                </div>
+                <p className="text-slate-600 dark:text-slate-300">{rep.description}</p>
+                <div className="text-slate-400">
+                  گزارش‌دهنده: {rep.reporterName} · {rep.createdAt}
+                </div>
+              </div>
+              <select
+                value={rep.status}
+                disabled={busyKey === `rep-${rep.id}`}
+                onChange={(e) =>
+                  void onReportStatus(
+                    rep.id,
+                    e.target.value as 'open' | 'reviewing' | 'resolved'
+                  )
+                }
+                className="h-9 px-3 rounded-lg bg-slate-50 dark:bg-slate-900 border border-[#E2E8F0] dark:border-[#1E293B] outline-none shrink-0"
+              >
+                <option value="open">باز</option>
+                <option value="reviewing">در حال بررسی</option>
+                <option value="resolved">حل‌شده</option>
+              </select>
+            </div>
+          ))
+        )}
+      </div>
+    </div>
+  );
+};

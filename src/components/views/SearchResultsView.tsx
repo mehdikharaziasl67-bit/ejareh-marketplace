@@ -7,8 +7,9 @@ import {
   SlidersHorizontal,
   X,
 } from 'lucide-react';
-import { CATEGORIES, CITIES } from '../../data/mockData';
+import { CITIES } from '../../constants/marketplace';
 import type {
+  Category,
   CategoryId,
   DesignConcept,
   Listing,
@@ -20,6 +21,7 @@ import { formatToman, toPersianDigits } from '../../utils/format';
 import { ListingCard } from '../ui/ListingCard';
 
 interface SearchResultsViewProps {
+  categories: Category[];
   listings: Listing[];
   owners: Record<string, OwnerProfile>;
   favorites: string[];
@@ -35,6 +37,7 @@ interface SearchResultsViewProps {
 type SortKey = 'newest' | 'cheapest' | 'popular' | 'highest-rated';
 
 export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
+  categories,
   listings,
   owners,
   favorites,
@@ -109,7 +112,7 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
           className="w-full h-10 px-3 rounded-xl bg-slate-50 dark:bg-slate-900 border border-[#E2E8F0] dark:border-[#1E293B] outline-none"
         >
           <option value="all">همه دسته‌ها</option>
-          {CATEGORIES.map((cat) => (
+          {categories.map((cat) => (
             <option key={cat.id} value={cat.id}>
               {cat.name}
             </option>
@@ -285,7 +288,7 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
           >
             همه
           </button>
-          {CATEGORIES.map((cat) => (
+          {categories.map((cat) => (
             <button
               key={cat.id}
               type="button"
