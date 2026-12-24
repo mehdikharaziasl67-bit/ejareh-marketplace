@@ -37,13 +37,28 @@ export function getSmsTemplatesStatus() {
   };
 }
 
+const MELIPAYAMAK_ERROR_HINTS: Record<string, string> = {
+  '0': 'نام کاربری یا رمز وب‌سرویس (API Key) اشتباه است',
+  '-1': 'دسترسی وب‌سرویس غیرفعال است یا باید به جای رمز پنل از کلید API استفاده شود',
+  '-2': 'محدودیت تعداد ارسال یا شماره گیرنده',
+  '-3': 'خط خدماتی برای این حساب تعریف نشده است',
+  '-4': 'کد متن (bodyId) در پنل ملی‌پیامک یافت نشد یا هنوز تایید نشده است',
+  '-5': 'تعداد متغیرهای متن ارسالی با الگوی ثبت‌شده همخوانی ندارد',
+  '-6': 'خطای داخلی سرور ملی‌پیامک',
+  '-7': 'متن پیامک شامل کلمات فیلترشده است',
+  '-10': 'وجود لینک غیرمجاز در متن پیامک',
+  '2': 'اعتبار پنل پیامک کافی نیست',
+  '11': 'پیامک ارسال نشد (وضعیت خط یا محدودیت پنل را بررسی کنید)',
+  '35': 'شماره گیرنده در لیست سیاه مخابرات است',
+};
+
 export async function sendMelipayamakPattern(
   phone: string,
   text: string,
   bodyIdEnvName: 'MELIPAYAMAK_PATTERN_BODY_ID' | 'MELIPAYAMAK_LISTING_BODY_ID' | 'MELIPAYAMAK_RENEW_BODY_ID'
 ): Promise<{ status: 'sent' | 'failed' | 'queued_not_configured'; detail: string }> {
-  const username = process.env['MELIPAYAMAK_USERNAME'];
-  const password = process.env['MELIPAYAMAK_PASSWORD'];
+  const username = process.env['MELIPAYAMAK_USERNAME']?.trim();
+  const password = process.env['MELIPAYAMAK_PASSWORD']?.trim();
   const bodyId = Number(process.env[bodyIdEnvName]);
 
   if (!username || !password || !Number.isInteger(bodyId) || bodyId <= 0) {
@@ -64,22 +79,39 @@ export async function sendMelipayamakPattern(
     });
 
     if (!response.ok) {
-      return { status: 'failed', detail: `HTTP ${response.status}` };
+      const bodyPreview = (await response.text().catch(() => '')).slice(0, 120);
+      return {
+        status: 'failed',
+        detail: `HTTP ${response.status}${bodyPreview ? ` — ${bodyPreview}` : ''}`,
+      };
     }
 
     const data = (await response.json().catch(() => null)) as
-      | { RetStatus?: number; Value?: string; StrRetStatus?: string }
+      | { RetStatus?: number; Value?: string | number; StrRetStatus?: string }
       | null;
 
-    if (!data || data.RetStatus !== 1) {
-      return { status: 'failed', detail: String(data?.StrRetStatus ?? 'Rejected by provider').slice(0, 120) };
+    const valueStr = data?.Value !== undefined && data?.Value !== null ? String(data.Value).trim() : '';
+    const hint = MELIPAYAMAK_ERROR_HINTS[valueStr];
+
+    if (!data || data.RetStatus !== 1 || hint) {
+      const parts = [
+        `RetStatus=${data?.RetStatus ?? 'null'}`,
+        `Value=${valueStr || 'empty'}`,
+        `StrRetStatus=${data?.StrRetStatus ?? 'empty'}`,
+        hint ? `(${hint})` : '',
+      ].filter(Boolean);
+      return { status: 'failed', detail: parts.join(' | ').slice(0, 220) };
     }
 
-    return { status: 'sent', detail: String(data.Value ?? 'OK').slice(0, 120) };
+    return { status: 'sent', detail: (valueStr || 'OK').slice(0, 120) };
   } catch (error) {
+    const cause =
+      error instanceof Error && 'cause' in error && error.cause instanceof Error
+        ? ` (${error.cause.message})`
+        : '';
     return {
       status: 'failed',
-      detail: error instanceof Error ? error.message.slice(0, 120) : 'Network error',
+      detail: `${error instanceof Error ? error.message : 'Network error'}${cause}`.slice(0, 200),
     };
   }
 }
