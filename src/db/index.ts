@@ -1,3 +1,10 @@
+import dotenv from 'dotenv';
+// Load .env BEFORE the pool is created at module scope. ESM evaluates all
+// imports first, so calling dotenv.config() only in server.ts would be too
+// late — config() here guarantees SQL_* vars exist for every entry point
+// (server, seed scripts, drizzle). Existing env vars are never overridden.
+dotenv.config();
+
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { Pool } from 'pg';
 import * as schema from './schema.ts';
