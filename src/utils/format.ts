@@ -1,7 +1,35 @@
 const PERSIAN_DIGITS = ['۰', '۱', '۲', '۳', '۴', '۵', '۶', '۷', '۸', '۹'];
+const PERSIAN_DIGIT_MAP: Record<string, string> = {
+  '۰': '0', '۱': '1', '۲': '2', '۳': '3', '۴': '4',
+  '۵': '5', '۶': '6', '۷': '7', '۸': '8', '۹': '9',
+  '٠': '0', '١': '1', '٢': '2', '٣': '3', '٤': '4',
+  '٥': '5', '٦': '6', '٧': '7', '٨': '8', '٩': '9',
+};
 
 export function toPersianDigits(input: string | number): string {
   return String(input).replace(/\d/g, (digit) => PERSIAN_DIGITS[Number(digit)]);
+}
+
+/**
+ * تبدیل ورودی کاربر (اعداد فارسی، عربی یا انگلیسی با هر نوع جداکننده) به رشته عددی خالص ASCII
+ */
+export function parsePersianNumberInput(raw: string): string {
+  const asciiDigits = raw
+    .replace(/[۰-۹٠-٩]/g, (ch) => PERSIAN_DIGIT_MAP[ch] ?? '')
+    .replace(/[^\d]/g, '');
+  if (!asciiDigits) return '';
+  return asciiDigits.replace(/^0+(?=\d)/, '');
+}
+
+/**
+ * نمایش زنده مبلغ داخل input با ارقام فارسی و جداکننده سه‌رقمی (مثل ۶۵۰٬۰۰۰)
+ */
+export function formatPersianCurrencyInput(raw: string | number | undefined): string {
+  if (raw === undefined || raw === null) return '';
+  const digits = parsePersianNumberInput(String(raw));
+  if (!digits) return '';
+  const withCommas = digits.replace(/\B(?=(\d{3})+(?!\d))/g, '٬');
+  return toPersianDigits(withCommas);
 }
 
 export function formatNumberFa(value: number): string {

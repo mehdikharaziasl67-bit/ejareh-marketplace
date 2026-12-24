@@ -21,9 +21,11 @@ import type {
   ProductCondition,
 } from '../../types/marketplace';
 import {
+  formatPersianCurrencyInput,
   formatToman,
   getListingRegistrationFee,
   LISTING_REGISTRATION_FEES,
+  parsePersianNumberInput,
   toPersianDigits,
 } from '../../utils/format';
 import { compressImageToDataUrl } from '../../utils/image';
@@ -868,10 +870,13 @@ export const ListingWizardView: React.FC<ListingWizardViewProps> = ({
                 <label className="block space-y-1.5">
                   <span className="font-semibold">اجاره ماهانه (تومان) *</span>
                   <input
-                    type="number"
-                    value={draft.priceMonthly}
-                    onChange={(e) => updateDraft('priceMonthly', e.target.value)}
-                    className="w-full h-11 px-3.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-[#E2E8F0] dark:border-[#1E293B] outline-none tabular-nums"
+                    type="text"
+                    inputMode="numeric"
+                    dir="ltr"
+                    value={formatPersianCurrencyInput(draft.priceMonthly)}
+                    onChange={(e) => updateDraft('priceMonthly', parsePersianNumberInput(e.target.value))}
+                    placeholder="۱۲٬۰۰۰٬۰۰۰"
+                    className="w-full h-11 px-3.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-[#E2E8F0] dark:border-[#1E293B] outline-none focus:border-[#14B8A6] text-left font-semibold tabular-nums"
                   />
                   <span className="text-xs text-[#0F766E] dark:text-[#2DD4BF] tabular-nums">
                     {formatToman(Number(draft.priceMonthly) || 0)}
@@ -881,10 +886,13 @@ export const ListingWizardView: React.FC<ListingWizardViewProps> = ({
                 <label className="block space-y-1.5">
                   <span className="font-semibold">ودیعه / رهن قابل بازگشت (تومان)</span>
                   <input
-                    type="number"
-                    value={draft.deposit}
-                    onChange={(e) => updateDraft('deposit', e.target.value)}
-                    className="w-full h-11 px-3.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-[#E2E8F0] dark:border-[#1E293B] outline-none tabular-nums"
+                    type="text"
+                    inputMode="numeric"
+                    dir="ltr"
+                    value={formatPersianCurrencyInput(draft.deposit)}
+                    onChange={(e) => updateDraft('deposit', parsePersianNumberInput(e.target.value))}
+                    placeholder="۵٬۰۰۰٬۰۰۰"
+                    className="w-full h-11 px-3.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-[#E2E8F0] dark:border-[#1E293B] outline-none focus:border-[#14B8A6] text-left font-semibold tabular-nums"
                   />
                   <span className="text-xs text-slate-500 tabular-nums">
                     {formatToman(Number(draft.deposit) || 0)}
@@ -894,11 +902,13 @@ export const ListingWizardView: React.FC<ListingWizardViewProps> = ({
                 <label className="block space-y-1.5 sm:col-span-2">
                   <span className="font-semibold">اجاره سالانه (بیش از ۱۲ ماه · اختیاری · تومان)</span>
                   <input
-                    type="number"
-                    value={draft.priceYearly ?? ''}
-                    onChange={(e) => updateDraft('priceYearly', e.target.value)}
-                    placeholder={String(monthlyNumeric * 12)}
-                    className="w-full h-11 px-3.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-[#E2E8F0] dark:border-[#1E293B] outline-none tabular-nums"
+                    type="text"
+                    inputMode="numeric"
+                    dir="ltr"
+                    value={formatPersianCurrencyInput(draft.priceYearly ?? '')}
+                    onChange={(e) => updateDraft('priceYearly', parsePersianNumberInput(e.target.value))}
+                    placeholder={formatPersianCurrencyInput(monthlyNumeric * 12)}
+                    className="w-full h-11 px-3.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-[#E2E8F0] dark:border-[#1E293B] outline-none focus:border-[#14B8A6] text-left font-semibold tabular-nums"
                   />
                   <span className="text-xs text-slate-500 dark:text-slate-400">
                     نرخ سالانه محاسبه‌شده: <strong className="text-[#111827] dark:text-white tabular-nums">{formatToman(yearlyDisplay)}</strong> · قراردادهای تا ۱۲ ماه با نرخ ماهانه و بیشتر از ۱۲ ماه به‌صورت سالانه محاسبه می‌شوند.
@@ -910,10 +920,13 @@ export const ListingWizardView: React.FC<ListingWizardViewProps> = ({
                 <label className="block space-y-1.5">
                   <span className="font-semibold">اجاره روزانه (تومان) *</span>
                   <input
-                    type="number"
-                    value={draft.priceDaily}
-                    onChange={(e) => updateDraft('priceDaily', e.target.value)}
-                    className="w-full h-11 px-3.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-[#E2E8F0] dark:border-[#1E293B] outline-none tabular-nums"
+                    type="text"
+                    inputMode="numeric"
+                    dir="ltr"
+                    value={formatPersianCurrencyInput(draft.priceDaily)}
+                    onChange={(e) => updateDraft('priceDaily', parsePersianNumberInput(e.target.value))}
+                    placeholder="۶۵۰٬۰۰۰"
+                    className="w-full h-11 px-3.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-[#E2E8F0] dark:border-[#1E293B] outline-none focus:border-[#14B8A6] text-left font-semibold tabular-nums"
                   />
                   <span className="text-xs text-[#0F766E] dark:text-[#2DD4BF] tabular-nums">
                     {formatToman(Number(draft.priceDaily) || 0)}
@@ -923,10 +936,13 @@ export const ListingWizardView: React.FC<ListingWizardViewProps> = ({
                 <label className="block space-y-1.5">
                   <span className="font-semibold">ودیعه قابل بازگشت (تومان)</span>
                   <input
-                    type="number"
-                    value={draft.deposit}
-                    onChange={(e) => updateDraft('deposit', e.target.value)}
-                    className="w-full h-11 px-3.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-[#E2E8F0] dark:border-[#1E293B] outline-none tabular-nums"
+                    type="text"
+                    inputMode="numeric"
+                    dir="ltr"
+                    value={formatPersianCurrencyInput(draft.deposit)}
+                    onChange={(e) => updateDraft('deposit', parsePersianNumberInput(e.target.value))}
+                    placeholder="۵٬۰۰۰٬۰۰۰"
+                    className="w-full h-11 px-3.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-[#E2E8F0] dark:border-[#1E293B] outline-none focus:border-[#14B8A6] text-left font-semibold tabular-nums"
                   />
                   <span className="text-xs text-slate-500 tabular-nums">
                     {formatToman(Number(draft.deposit) || 0)}
@@ -936,21 +952,37 @@ export const ListingWizardView: React.FC<ListingWizardViewProps> = ({
                 <label className="block space-y-1.5">
                   <span className="font-semibold">اجاره هفتگی (اختیاری · تومان)</span>
                   <input
-                    type="number"
-                    value={draft.priceWeekly}
-                    onChange={(e) => updateDraft('priceWeekly', e.target.value)}
-                    className="w-full h-11 px-3.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-[#E2E8F0] dark:border-[#1E293B] outline-none tabular-nums"
+                    type="text"
+                    inputMode="numeric"
+                    dir="ltr"
+                    value={formatPersianCurrencyInput(draft.priceWeekly)}
+                    onChange={(e) => updateDraft('priceWeekly', parsePersianNumberInput(e.target.value))}
+                    placeholder="۳٬۸۰۰٬۰۰۰"
+                    className="w-full h-11 px-3.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-[#E2E8F0] dark:border-[#1E293B] outline-none focus:border-[#14B8A6] text-left font-semibold tabular-nums"
                   />
+                  {Number(draft.priceWeekly) > 0 && (
+                    <span className="text-xs text-slate-500 tabular-nums">
+                      {formatToman(Number(draft.priceWeekly))}
+                    </span>
+                  )}
                 </label>
 
                 <label className="block space-y-1.5">
                   <span className="font-semibold">اجاره ماهانه (اختیاری · تومان)</span>
                   <input
-                    type="number"
-                    value={draft.priceMonthly}
-                    onChange={(e) => updateDraft('priceMonthly', e.target.value)}
-                    className="w-full h-11 px-3.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-[#E2E8F0] dark:border-[#1E293B] outline-none tabular-nums"
+                    type="text"
+                    inputMode="numeric"
+                    dir="ltr"
+                    value={formatPersianCurrencyInput(draft.priceMonthly)}
+                    onChange={(e) => updateDraft('priceMonthly', parsePersianNumberInput(e.target.value))}
+                    placeholder="۱۲٬۰۰۰٬۰۰۰"
+                    className="w-full h-11 px-3.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-[#E2E8F0] dark:border-[#1E293B] outline-none focus:border-[#14B8A6] text-left font-semibold tabular-nums"
                   />
+                  {Number(draft.priceMonthly) > 0 && (
+                    <span className="text-xs text-slate-500 tabular-nums">
+                      {formatToman(Number(draft.priceMonthly))}
+                    </span>
+                  )}
                 </label>
               </div>
             )}
@@ -959,32 +991,38 @@ export const ListingWizardView: React.FC<ListingWizardViewProps> = ({
               <label className="block space-y-1">
                 <span className="text-xs font-semibold">حداقل روز</span>
                 <input
-                  type="number"
-                  min={1}
-                  value={draft.minDays}
-                  onChange={(e) => updateDraft('minDays', e.target.value)}
-                  className="w-full h-10 px-3 rounded-xl bg-slate-50 dark:bg-slate-900 border border-[#E2E8F0] dark:border-[#1E293B] outline-none tabular-nums"
+                  type="text"
+                  inputMode="numeric"
+                  dir="ltr"
+                  value={draft.minDays ? toPersianDigits(parsePersianNumberInput(draft.minDays)) : ''}
+                  onChange={(e) => updateDraft('minDays', parsePersianNumberInput(e.target.value))}
+                  className="w-full h-10 px-3 rounded-xl bg-slate-50 dark:bg-slate-900 border border-[#E2E8F0] dark:border-[#1E293B] outline-none focus:border-[#14B8A6] text-left tabular-nums"
                 />
               </label>
               <label className="block space-y-1">
                 <span className="text-xs font-semibold">حداکثر روز</span>
                 <input
-                  type="number"
-                  min={1}
-                  value={draft.maxDays}
-                  onChange={(e) => updateDraft('maxDays', e.target.value)}
-                  className="w-full h-10 px-3 rounded-xl bg-slate-50 dark:bg-slate-900 border border-[#E2E8F0] dark:border-[#1E293B] outline-none tabular-nums"
+                  type="text"
+                  inputMode="numeric"
+                  dir="ltr"
+                  value={draft.maxDays ? toPersianDigits(parsePersianNumberInput(draft.maxDays)) : ''}
+                  onChange={(e) => updateDraft('maxDays', parsePersianNumberInput(e.target.value))}
+                  className="w-full h-10 px-3 rounded-xl bg-slate-50 dark:bg-slate-900 border border-[#E2E8F0] dark:border-[#1E293B] outline-none focus:border-[#14B8A6] text-left tabular-nums"
                 />
               </label>
               <label className="block space-y-1">
                 <span className="text-xs font-semibold">تخفیف مدت (٪)</span>
                 <input
-                  type="number"
-                  min={0}
-                  max={50}
-                  value={draft.discountPercent}
-                  onChange={(e) => updateDraft('discountPercent', e.target.value)}
-                  className="w-full h-10 px-3 rounded-xl bg-slate-50 dark:bg-slate-900 border border-[#E2E8F0] dark:border-[#1E293B] outline-none tabular-nums"
+                  type="text"
+                  inputMode="numeric"
+                  dir="ltr"
+                  value={draft.discountPercent ? toPersianDigits(parsePersianNumberInput(draft.discountPercent)) : ''}
+                  onChange={(e) => {
+                    const parsed = parsePersianNumberInput(e.target.value);
+                    const clamped = parsed ? String(Math.min(50, Number(parsed))) : '';
+                    updateDraft('discountPercent', clamped);
+                  }}
+                  className="w-full h-10 px-3 rounded-xl bg-slate-50 dark:bg-slate-900 border border-[#E2E8F0] dark:border-[#1E293B] outline-none focus:border-[#14B8A6] text-left tabular-nums"
                 />
               </label>
             </div>
@@ -1174,13 +1212,19 @@ export const ListingWizardView: React.FC<ListingWizardViewProps> = ({
               <label className="block space-y-1.5">
                 <span className="font-semibold">ارزش کالا (اختیاری · تومان)</span>
                 <input
-                  type="number"
-                  min={0}
-                  value={draft.itemDeclaredValue || ''}
-                  onChange={(e) => updateDraft('itemDeclaredValue', e.target.value)}
-                  placeholder="مثال: 45000000"
-                  className="w-full h-11 px-3.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-[#E2E8F0] dark:border-[#1E293B] outline-none tabular-nums"
+                  type="text"
+                  inputMode="numeric"
+                  dir="ltr"
+                  value={formatPersianCurrencyInput(draft.itemDeclaredValue || '')}
+                  onChange={(e) => updateDraft('itemDeclaredValue', parsePersianNumberInput(e.target.value))}
+                  placeholder="مثال: ۴۵٬۰۰۰٬۰۰۰"
+                  className="w-full h-11 px-3.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-[#E2E8F0] dark:border-[#1E293B] outline-none focus:border-[#14B8A6] text-left font-semibold tabular-nums"
                 />
+                {Number(draft.itemDeclaredValue) > 0 && (
+                  <span className="text-xs text-slate-500 tabular-nums">
+                    {formatToman(Number(draft.itemDeclaredValue))}
+                  </span>
+                )}
               </label>
             </div>
             <label className="block space-y-1.5">
