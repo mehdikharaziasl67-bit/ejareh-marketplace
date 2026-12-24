@@ -106,8 +106,30 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     try {
       await onGoogleSignIn();
       onClose();
-    } catch {
-      setError('ورود با حساب گوگل انجام نشد. لطفاً دوباره تلاش کنید.');
+    } catch (err: unknown) {
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code?: unknown }).code || '')
+          : '';
+      if (code === 'auth/unauthorized-domain') {
+        setError(
+          'دامنه فعلی در تنظیمات Firebase (بخش Authorized Domains) ثبت نشده است. لطفاً از ورود با پیامک استفاده کنید یا دامنه را در Firebase مجاز کنید.'
+        );
+      } else if (code === 'auth/network-request-failed') {
+        setError(
+          'اتصال به سرویس گوگل/فایربیس برقرار نشد (احتمالاً محدودیت شبکه). لطفاً از ورود با شماره موبایل استفاده کنید.'
+        );
+      } else if (code === 'auth/popup-blocked') {
+        setError('مرورگر پنجره بازشو (Popup) گوگل را مسدود کرده است. لطفاً Popup را برای این سایت مجاز کنید.');
+      } else if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+        setError('پنجره ورود گوگل قبل از تکمیل ورود بسته شد.');
+      } else {
+        setError(
+          code
+            ? `ورود با حساب گوگل انجام نشد (${code}). لطفاً از ورود با پیامک استفاده کنید.`
+            : 'ورود با حساب گوگل انجام نشد. لطفاً دوباره تلاش کنید.'
+        );
+      }
     } finally {
       setGoogleLoading(false);
     }
