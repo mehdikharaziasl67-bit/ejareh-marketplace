@@ -450,7 +450,7 @@ async function startServer() {
       const cooldownMs = 60 * 1000;
       if (latest) {
         const elapsed = Date.now() - latest.createdAt.getTime();
-        if (elapsed < cooldownMs) {
+        if (elapsed >= 0 && elapsed < cooldownMs) {
           const retryAfterSeconds = Math.ceil((cooldownMs - elapsed) / 1000);
           res.status(429).json({
             error: `لطفاً ${retryAfterSeconds} ثانیه دیگر برای ارسال مجدد کد صبر کنید.`,

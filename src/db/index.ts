@@ -24,6 +24,7 @@ export const createPool = () => {
     if (hasValidDatabaseUrl) {
       global._postgresPool = new Pool({
         connectionString: rawDatabaseUrl,
+        options: '-c timezone=UTC',
         ...(sslOption ? { ssl: sslOption } : {}),
         max: 10,
         connectionTimeoutMillis: 15000,
@@ -36,6 +37,7 @@ export const createPool = () => {
         user: process.env['SQL_USER'],
         password: process.env['SQL_PASSWORD'],
         database: process.env['SQL_DB_NAME'],
+        options: '-c timezone=UTC',
         ...(parsedPort && Number.isInteger(parsedPort) && parsedPort > 0 ? { port: parsedPort } : {}),
         ...(sslOption ? { ssl: sslOption } : {}),
         max: 10,

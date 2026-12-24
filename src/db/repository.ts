@@ -1369,6 +1369,7 @@ export async function createOtpChallenge(phone: string, codeHash: string, expire
         phone,
         codeHash,
         expiresAt,
+        createdAt: new Date(),
       })
       .returning();
     return created;
@@ -1383,7 +1384,7 @@ export async function getLatestOtpForPhone(phone: string) {
       .select()
       .from(otpCodes)
       .where(eq(otpCodes.phone, phone))
-      .orderBy(desc(otpCodes.createdAt))
+      .orderBy(desc(otpCodes.id))
       .limit(1);
     return latest ?? null;
   } catch (error) {
@@ -1410,7 +1411,7 @@ export async function consumeValidOtpChallenge(
       .select()
       .from(otpCodes)
       .where(and(eq(otpCodes.phone, phone), eq(otpCodes.consumed, false)))
-      .orderBy(desc(otpCodes.createdAt))
+      .orderBy(desc(otpCodes.id))
       .limit(1);
 
     if (!latest) return 'NOT_FOUND';
