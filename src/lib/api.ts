@@ -620,6 +620,13 @@ export interface AdminOverviewPayload {
     requestsCount?: number;
     reviewsCount?: number;
     favoritesCount?: number;
+    openReportsCount?: number;
+    moderation?: {
+      riskLevel: 'low' | 'medium' | 'high';
+      score: number;
+      flags: string[];
+      blockedByKeywords: boolean;
+    };
   }[];
   users: {
     id: string;
@@ -935,6 +942,19 @@ export async function apiAdminDeleteListing(listingId: string) {
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || 'حذف آگهی ناموفق بود.');
   return data as { ok: boolean };
+}
+
+export async function apiAdminBulkReviewListings(
+  listingIds: string[],
+  action: 'approve' | 'pause'
+) {
+  const res = await smartAuthFetch('/api/admin/listings/bulk-review', {
+    method: 'POST',
+    body: JSON.stringify({ listingIds: listingIds.map(Number), action }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'عملیات گروهی روی آگهی‌ها ناموفق بود.');
+  return data as { ok: boolean; count: number };
 }
 
 export async function apiAdminUpdateUserControls(

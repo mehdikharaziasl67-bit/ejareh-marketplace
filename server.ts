@@ -69,6 +69,7 @@ import { isUserAdmin, requireAdmin } from './src/lib/admin.ts';
 import { sql } from 'drizzle-orm';
 import { db } from './src/db/index.ts';
 import {
+  adminBulkReviewListings,
   adminDeleteListing,
   adminDeleteOrder,
   adminRemoveBlacklistEntry,
@@ -1499,6 +1500,9 @@ async function startServer() {
       firstListingFree: z.boolean().optional(),
       requirePaymentBeforePublish: z.boolean().optional(),
       requireAdminApproval: z.boolean().optional(),
+      autoApproveVerifiedUsers: z.boolean().optional(),
+      autoPauseReportThreshold: z.number().int().min(0).max(50).optional(),
+      bannedKeywords: z.string().max(4000).optional(),
       gatewayMode: z.enum(['manual', 'zarinpal', 'zibal']).optional(),
       manualCardNumber: z.string().max(40).optional(),
       manualAccountOwner: z.string().max(100).optional(),
@@ -1816,6 +1820,26 @@ async function startServer() {
       res.json({ ok: true, status: updated.status });
     } catch (error) {
       res.status(500).json({ error: error instanceof Error ? error.message : 'خطا در بررسی آگهی' });
+    }
+  });
+
+  // Admin Bulk Listing Moderation (Approve or Pause multiple listings at once)
+  app.post('/api/admin/listings/bulk-review', requireAuth, requireAdmin, async (req: AuthRequest, res) => {
+    const schema = z.object({
+      listingIds: z.array(z.coerce.number().int().positive()).min(1).max(100),
+      action: z.enum(['approve', 'pause']),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'لیست آگهی‌ها یا عملیات گروهی نامعتبر است.' });
+      return;
+    }
+    try {
+      const admin = await getOrCreateUser(req.user!.uid, req.user!.email ?? '', req.user!.name, req.user!.phone);
+      const count = await adminBulkReviewListings(parsed.data.listingIds, admin.id, parsed.data.action);
+      res.json({ ok: true, count });
+    } catch (error) {
+      res.status(500).json({ error: error instanceof Error ? error.message : 'خطا در عملیات گروهی آگهی‌ها' });
     }
   });
 

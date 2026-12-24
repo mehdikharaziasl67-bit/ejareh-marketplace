@@ -107,6 +107,7 @@ interface AdminListingsQueueProps {
     patch: AdminListingUpdatePatch,
     toastMsg: string
   ) => Promise<void>;
+  onBulkReview?: (listingIds: string[], action: 'approve' | 'pause') => Promise<void>;
   onDelete: (listingId: string) => Promise<void>;
   onReportStatus: (reportId: string, status: 'open' | 'reviewing' | 'resolved') => Promise<void>;
 }
@@ -122,6 +123,7 @@ export const AdminListingsQueue: React.FC<AdminListingsQueueProps> = ({
   onApprove,
   onReject,
   onModerate,
+  onBulkReview,
   onDelete,
   onReportStatus,
 }) => {
@@ -194,6 +196,15 @@ export const AdminListingsQueue: React.FC<AdminListingsQueueProps> = ({
   const [rejectEmergencySms, setRejectEmergencySms] = useState(false);
   const [rejectError, setRejectError] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [cityFilter, setCityFilter] = useState<string>('all');
+  const [riskFilter, setRiskFilter] = useState<'all' | 'risky'>('all');
+  const [sortBy, setSortBy] = useState<'newest' | 'risk' | 'reports'>('newest');
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+
+  const availableCities = useMemo(
+    () => Array.from(new Set(listings.map((l) => l.city).filter(Boolean))).sort((a, b) => a.localeCompare(b, 'fa')),
+    [listings]
+  );
 
   const counts = useMemo(() => {
     const c = {
@@ -203,6 +214,7 @@ export const AdminListingsQueue: React.FC<AdminListingsQueueProps> = ({
       rejected: 0,
       pending_payment: 0,
       inactive: 0,
+      risky: 0,
     };
     for (const item of listings) {
       if (item.status === 'pending_review') c.pending_review += 1;
@@ -210,18 +222,23 @@ export const AdminListingsQueue: React.FC<AdminListingsQueueProps> = ({
       else if (item.status === 'rejected') c.rejected += 1;
       else if (item.status === 'pending_payment') c.pending_payment += 1;
       else c.inactive += 1;
+      if (item.moderation && item.moderation.riskLevel !== 'low') c.risky += 1;
     }
     return c;
   }, [listings]);
 
   const filteredListings = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return listings.filter((item) => {
+    const list = listings.filter((item) => {
       if (filter === 'pending_review' && item.status !== 'pending_review') return false;
       if (filter === 'active' && item.status !== 'active') return false;
       if (filter === 'rejected' && item.status !== 'rejected') return false;
       if (filter === 'pending_payment' && item.status !== 'pending_payment') return false;
       if (filter === 'inactive' && item.status !== 'paused' && item.status !== 'expired') {
+        return false;
+      }
+      if (cityFilter !== 'all' && item.city !== cityFilter) return false;
+      if (riskFilter === 'risky' && (!item.moderation || item.moderation.riskLevel === 'low')) {
         return false;
       }
       if (!q) return true;
@@ -232,7 +249,35 @@ export const AdminListingsQueue: React.FC<AdminListingsQueueProps> = ({
         (item.ownerPhone ?? '').toLowerCase().includes(q)
       );
     });
-  }, [listings, filter, query]);
+    if (sortBy === 'risk') {
+      return [...list].sort((a, b) => (b.moderation?.score ?? 0) - (a.moderation?.score ?? 0));
+    }
+    if (sortBy === 'reports') {
+      return [...list].sort((a, b) => (b.openReportsCount ?? 0) - (a.openReportsCount ?? 0));
+    }
+    return list;
+  }, [listings, filter, cityFilter, riskFilter, sortBy, query]);
+
+  const toggleSelect = (id: string) => {
+    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  };
+
+  const allFilteredSelected =
+    filteredListings.length > 0 && filteredListings.every((l) => selectedIds.includes(l.id));
+
+  const toggleSelectAllFiltered = () => {
+    if (allFilteredSelected) {
+      setSelectedIds([]);
+    } else {
+      setSelectedIds(filteredListings.map((l) => l.id));
+    }
+  };
+
+  const handleBulkAction = async (action: 'approve' | 'pause') => {
+    if (!onBulkReview || selectedIds.length === 0) return;
+    await onBulkReview(selectedIds, action);
+    setSelectedIds([]);
+  };
 
   const openRejectForm = (item: ListingItem) => {
     setRejectingId(item.id);
@@ -306,6 +351,86 @@ export const AdminListingsQueue: React.FC<AdminListingsQueueProps> = ({
           ))}
         </div>
 
+        {/* City, Auto-Moderation Risk, Sort & Bulk Action Toolbar */}
+        <div className="flex flex-wrap items-center justify-between gap-2.5 p-3 rounded-xl bg-slate-50 dark:bg-slate-900 border border-[#E2E8F0] dark:border-[#1E293B]">
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              value={cityFilter}
+              onChange={(e) => setCityFilter(e.target.value)}
+              className="h-8 px-2.5 rounded-lg bg-white dark:bg-[#111827] border border-[#E2E8F0] dark:border-[#1E293B] outline-none focus:border-[#14B8A6]"
+              aria-label="فیلتر بر اساس شهر"
+            >
+              <option value="all">همه شهرها ({toPersianDigits(availableCities.length)})</option>
+              {availableCities.map((city) => (
+                <option key={city} value={city}>
+                  {city}
+                </option>
+              ))}
+            </select>
+
+            <button
+              type="button"
+              onClick={() => setRiskFilter((prev) => (prev === 'risky' ? 'all' : 'risky'))}
+              className={`h-8 px-3 rounded-lg border font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors ${
+                riskFilter === 'risky'
+                  ? 'border-rose-500 bg-rose-600 text-white'
+                  : 'border-[#E2E8F0] dark:border-[#1E293B] bg-white dark:bg-[#111827] text-slate-700 dark:text-slate-200 hover:border-rose-400'
+              }`}
+            >
+              <ShieldAlert className="w-3.5 h-3.5" />
+              <span>مشکوک / پرریسک ({toPersianDigits(counts.risky)})</span>
+            </button>
+
+            <select
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as 'newest' | 'risk' | 'reports')}
+              className="h-8 px-2.5 rounded-lg bg-white dark:bg-[#111827] border border-[#E2E8F0] dark:border-[#1E293B] outline-none focus:border-[#14B8A6]"
+              aria-label="مرتب‌سازی صف"
+            >
+              <option value="newest">مرتب‌سازی: جدیدترین</option>
+              <option value="risk">مرتب‌سازی: پرریسک‌ترین (فیلتر هوشمند)</option>
+              <option value="reports">مرتب‌سازی: بیشترین گزارش تخلف</option>
+            </select>
+          </div>
+
+          {onBulkReview && filteredListings.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="inline-flex items-center gap-1.5 font-semibold text-slate-600 dark:text-slate-300 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={allFilteredSelected}
+                  onChange={toggleSelectAllFiltered}
+                  className="w-4 h-4 accent-[#14B8A6]"
+                />
+                <span>انتخاب همه ({toPersianDigits(filteredListings.length)})</span>
+              </label>
+
+              {selectedIds.length > 0 && (
+                <>
+                  <button
+                    type="button"
+                    disabled={busyKey === 'bulk-lst-approve'}
+                    onClick={() => void handleBulkAction('approve')}
+                    className="h-8 px-3 rounded-lg bg-[#0F766E] hover:bg-[#0D625B] text-white font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                  >
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    <span>تأیید گروهی ({toPersianDigits(selectedIds.length)})</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busyKey === 'bulk-lst-pause'}
+                    onClick={() => void handleBulkAction('pause')}
+                    className="h-8 px-3 rounded-lg border border-amber-400 text-amber-700 dark:text-amber-400 bg-white dark:bg-[#111827] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                  >
+                    <PauseCircle className="w-3.5 h-3.5" />
+                    <span>توقف گروهی</span>
+                  </button>
+                </>
+              )}
+            </div>
+          )}
+        </div>
+
         {filteredListings.length === 0 ? (
           <div className="rounded-2xl border border-[#E2E8F0] dark:border-[#1E293B] bg-white dark:bg-[#111827] p-8 text-center text-slate-500">
             {filter === 'pending_review'
@@ -333,6 +458,17 @@ export const AdminListingsQueue: React.FC<AdminListingsQueueProps> = ({
                   }`}
                 >
                   <div className="flex flex-col sm:flex-row gap-3.5">
+                    {onBulkReview && (
+                      <div className="flex items-start pt-1 shrink-0">
+                        <input
+                          type="checkbox"
+                          checked={selectedIds.includes(item.id)}
+                          onChange={() => toggleSelect(item.id)}
+                          aria-label={`انتخاب آگهی ${item.title}`}
+                          className="w-4 h-4 accent-[#14B8A6] cursor-pointer"
+                        />
+                      </div>
+                    )}
                     {/* Thumbnail */}
                     <div className="w-full sm:w-24 h-28 sm:h-20 rounded-xl bg-slate-100 dark:bg-slate-800 overflow-hidden shrink-0 flex items-center justify-center">
                       {thumb ? (
@@ -349,9 +485,39 @@ export const AdminListingsQueue: React.FC<AdminListingsQueueProps> = ({
                     {/* Core info */}
                     <div className="flex-1 min-w-0 space-y-1.5">
                       <div className="flex flex-wrap items-start justify-between gap-2">
-                        <div className="font-bold text-sm leading-snug">{item.title}</div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-bold text-sm leading-snug">{item.title}</span>
+                          {item.moderation && item.moderation.riskLevel === 'high' && (
+                            <span className="px-2 py-0.5 rounded-md bg-rose-100 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 text-[10px] font-bold">
+                              پرریسک (امتیاز {toPersianDigits(item.moderation.score)})
+                            </span>
+                          )}
+                          {item.moderation && item.moderation.riskLevel === 'medium' && (
+                            <span className="px-2 py-0.5 rounded-md bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 text-[10px] font-bold">
+                              نیازمند دقت ({toPersianDigits(item.moderation.score)})
+                            </span>
+                          )}
+                          {(item.openReportsCount ?? 0) > 0 && (
+                            <span className="px-2 py-0.5 rounded-md bg-rose-600 text-white text-[10px] font-bold">
+                              {toPersianDigits(item.openReportsCount ?? 0)} گزارش تخلف باز
+                            </span>
+                          )}
+                        </div>
                         <span className={`font-bold shrink-0 ${meta.cls}`}>{meta.label}</span>
                       </div>
+
+                      {item.moderation && item.moderation.flags.length > 0 && (
+                        <div className="flex flex-wrap gap-1.5">
+                          {item.moderation.flags.map((flag, idx) => (
+                            <span
+                              key={`${item.id}-flag-${idx}`}
+                              className="px-2 py-0.5 rounded-md bg-rose-50 dark:bg-rose-950/35 border border-rose-200 dark:border-rose-900 text-rose-700 dark:text-rose-300 text-[10px] font-semibold"
+                            >
+                              ⚠ {flag}
+                            </span>
+                          ))}
+                        </div>
+                      )}
 
                       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-slate-500 tabular-nums">
                         <span>

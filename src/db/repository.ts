@@ -19,6 +19,7 @@ import {
 } from './schema.ts';
 import { dispatchSmsNotification } from './promoAndSmsRepo.ts';
 import { doRentalDateRangesOverlap } from '../utils/jalali.ts';
+import { evaluateListingModeration } from '../lib/autoModeration.ts';
 import { getMonetizationSettingsRow, isIdentityBlacklisted } from './trustAndRevenueRepo.ts';
 
 function handleDbError(context: string, error: unknown): never {
@@ -408,10 +409,28 @@ export async function createListingRecord(
       .from(listings)
       .where(eq(listings.ownerId, ownerId));
 
+    const safeImages = input.images.filter(isSafeImageUrl).slice(0, 8);
+    const moderation = evaluateListingModeration(
+      {
+        title: input.title,
+        description: input.description,
+        priceDaily: input.priceDaily,
+        deposit: input.deposit,
+        imagesCount: safeImages.length,
+        rules: input.rules,
+      },
+      settings.bannedKeywords
+    );
+
     const eligibleFirstFree = settings.firstListingFree && existingOwnerListings.length === 0;
     const hasCredit = ownerRow.adCreditBalance > 0;
     const needsPayment = settings.requirePaymentBeforePublish && !eligibleFirstFree && !hasCredit;
-    const needsAdminReview = Boolean(settings.requireAdminApproval);
+    const canAutoPublishTrusted =
+      Boolean(settings.autoApproveVerifiedUsers) &&
+      Boolean(ownerRow.verified) &&
+      moderation.eligibleForAutoApprove;
+    const needsAdminReview =
+      moderation.blockedByKeywords || (Boolean(settings.requireAdminApproval) && !canAutoPublishTrusted);
 
     const initialStatus = needsPayment
       ? 'pending_payment'
@@ -448,7 +467,7 @@ export async function createListingRecord(
         maxDays: input.maxDays,
         deliveryAvailable: input.deliveryAvailable,
         pickupAvailable: input.pickupAvailable,
-        images: input.images.filter(isSafeImageUrl).slice(0, 8),
+        images: safeImages,
         hasVideo: input.hasVideo,
         artType: input.artType,
         rules: input.rules,
@@ -1332,6 +1351,58 @@ export async function createSafetyReportRecord(
           : 'گزارش شما در صف بررسی پشتیبانی قرار گرفت.',
         type: 'safety',
       });
+    }
+
+    // Auto-pause listing if open/reviewing safety reports hit configured threshold
+    if (input.reportType === 'listing' && input.targetRef?.trim()) {
+      const settings = await getMonetizationSettingsRow();
+      const threshold = Math.max(0, Number(settings.autoPauseReportThreshold ?? 3));
+      if (threshold > 0) {
+        const ref = input.targetRef.trim();
+        const idMatch = ref.match(/(?:listing\/|#)?(\d+)/);
+        const candidateId = idMatch ? Number(idMatch[1]) : NaN;
+        const [targetListing] = Number.isInteger(candidateId) && candidateId > 0
+          ? await db.select().from(listings).where(eq(listings.id, candidateId)).limit(1)
+          : await db.select().from(listings).where(eq(listings.title, ref)).limit(1);
+
+        if (targetListing && targetListing.status === 'active') {
+          const allListingReports = await db
+            .select({ id: safetyReports.id, targetRef: safetyReports.targetRef, status: safetyReports.status })
+            .from(safetyReports)
+            .where(eq(safetyReports.reportType, 'listing'));
+
+          const matchingCount = allListingReports.filter((r) => {
+            if (r.status === 'resolved' || !r.targetRef) return false;
+            const m = r.targetRef.match(/(?:listing\/|#)?(\d+)/);
+            if (m && Number(m[1]) === targetListing.id) return true;
+            return r.targetRef.trim() === targetListing.title.trim();
+          }).length;
+
+          if (matchingCount >= threshold) {
+            await db
+              .update(listings)
+              .set({ status: 'paused', updatedAt: new Date() })
+              .where(eq(listings.id, targetListing.id));
+
+            await db.insert(notifications).values({
+              userId: targetListing.ownerId,
+              title: `توقف موقت آگهی «${targetListing.title}» جهت بررسی`,
+              description: `به دلیل دریافت ${matchingCount.toLocaleString('fa-IR')} گزارش کاربری، آگهی شما به‌صورت موقت متوقف شد تا توسط مدیر سایت بررسی شود.`,
+              type: 'safety',
+            });
+
+            const admins = await db.select({ id: users.id }).from(users).where(eq(users.isAdmin, true));
+            for (const admin of admins) {
+              await db.insert(notifications).values({
+                userId: admin.id,
+                title: `توقف خودکار آگهی پرگزارش: ${targetListing.title}`,
+                description: `آگهی #${targetListing.id} با رسیدن به ${matchingCount.toLocaleString('fa-IR')} گزارش تخلف به‌صورت خودکار متوقف شد و نیازمند بررسی شماست.`,
+                type: 'safety',
+              });
+            }
+          }
+        }
+      }
     }
 
     return created;

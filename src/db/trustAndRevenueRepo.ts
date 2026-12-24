@@ -6,6 +6,7 @@ import {
   validateAndComputeDiscount,
 } from './promoAndSmsRepo.ts';
 import { addDays, formatJalaliFull, parseJalaliLabel } from '../utils/jalali.ts';
+import { evaluateListingModeration } from '../lib/autoModeration.ts';
 import {
   blacklistEntries,
   discountCodes,
@@ -81,6 +82,9 @@ export async function updateMonetizationSettingsRow(patch: {
   firstListingFree?: boolean;
   requirePaymentBeforePublish?: boolean;
   requireAdminApproval?: boolean;
+  autoApproveVerifiedUsers?: boolean;
+  autoPauseReportThreshold?: number;
+  bannedKeywords?: string;
   gatewayMode?: 'manual' | 'zarinpal' | 'zibal';
   manualCardNumber?: string;
   manualAccountOwner?: string;
@@ -130,6 +134,15 @@ export async function updateMonetizationSettingsRow(patch: {
         : {}),
       ...(patch.requireAdminApproval !== undefined
         ? { requireAdminApproval: patch.requireAdminApproval }
+        : {}),
+      ...(patch.autoApproveVerifiedUsers !== undefined
+        ? { autoApproveVerifiedUsers: patch.autoApproveVerifiedUsers }
+        : {}),
+      ...(patch.autoPauseReportThreshold !== undefined
+        ? { autoPauseReportThreshold: Math.max(0, Math.min(50, Math.round(patch.autoPauseReportThreshold))) }
+        : {}),
+      ...(patch.bannedKeywords !== undefined
+        ? { bannedKeywords: patch.bannedKeywords.slice(0, 4000) }
         : {}),
       ...(patch.gatewayMode !== undefined ? { gatewayMode: patch.gatewayMode } : {}),
       ...(patch.manualCardNumber !== undefined ? { manualCardNumber: patch.manualCardNumber } : {}),
@@ -706,7 +719,39 @@ export async function applyPaidOrderEffects(order: typeof paymentOrders.$inferSe
   const expiry = new Date(now.getTime() + validityDays * 86_400_000);
 
   if (order.orderType === 'listing_fee' && order.listingId) {
-    const needsAdminReview = Boolean(settings.requireAdminApproval);
+    const [existingListing] = await db
+      .select()
+      .from(listings)
+      .where(eq(listings.id, order.listingId))
+      .limit(1);
+    const [ownerRow] = await db
+      .select({ verified: users.verified })
+      .from(users)
+      .where(eq(users.id, order.userId))
+      .limit(1);
+
+    const moderation = existingListing
+      ? evaluateListingModeration(
+          {
+            title: existingListing.title,
+            description: existingListing.description,
+            priceDaily: Number(existingListing.priceDaily),
+            deposit: Number(existingListing.deposit),
+            imagesCount: Array.isArray(existingListing.images) ? existingListing.images.length : 0,
+            rules: Array.isArray(existingListing.rules) ? existingListing.rules : [],
+          },
+          settings.bannedKeywords
+        )
+      : null;
+
+    const canAutoPublishTrusted =
+      Boolean(settings.autoApproveVerifiedUsers) &&
+      Boolean(ownerRow?.verified) &&
+      Boolean(moderation?.eligibleForAutoApprove);
+    const needsAdminReview =
+      Boolean(moderation?.blockedByKeywords) ||
+      (Boolean(settings.requireAdminApproval) && !canAutoPublishTrusted);
+
     const [updatedListing] = await db
       .update(listings)
       .set({
@@ -1052,6 +1097,9 @@ export async function getAdminDashboardData() {
       firstListingFree: settings.firstListingFree,
       requirePaymentBeforePublish: settings.requirePaymentBeforePublish,
       requireAdminApproval: settings.requireAdminApproval,
+      autoApproveVerifiedUsers: settings.autoApproveVerifiedUsers,
+      autoPauseReportThreshold: settings.autoPauseReportThreshold,
+      bannedKeywords: settings.bannedKeywords,
       gatewayMode: settings.gatewayMode as 'manual' | 'zarinpal' | 'zibal',
       manualCardNumber: settings.manualCardNumber,
       manualAccountOwner: settings.manualAccountOwner,
@@ -1095,6 +1143,25 @@ export async function getAdminDashboardData() {
     listings: allListings.map((l) => {
       const owner = userMap.get(l.ownerId);
       const st = listingStats.get(l.id) ?? { requests: 0, reviews: 0, favorites: 0 };
+      const imagesArr = Array.isArray(l.images) ? l.images : [];
+      const rulesArr = Array.isArray(l.rules) ? l.rules : [];
+      const moderation = evaluateListingModeration(
+        {
+          title: l.title,
+          description: l.description,
+          priceDaily: Number(l.priceDaily),
+          deposit: Number(l.deposit),
+          imagesCount: imagesArr.length,
+          rules: rulesArr,
+        },
+        settings.bannedKeywords
+      );
+      const openReportsCount = allReports.filter((r) => {
+        if (r.reportType !== 'listing' || r.status === 'resolved' || !r.targetRef) return false;
+        const m = r.targetRef.match(/(?:listing\/|#)?(\d+)/);
+        if (m && Number(m[1]) === l.id) return true;
+        return r.targetRef.trim() === l.title.trim();
+      }).length;
       return {
         id: String(l.id),
         ownerId: String(l.ownerId),
@@ -1113,11 +1180,11 @@ export async function getAdminDashboardData() {
         deliveryAvailable: l.deliveryAvailable,
         pickupAvailable: l.pickupAvailable,
         cancellationPolicy: l.cancellationPolicy,
-        rules: Array.isArray(l.rules) ? l.rules : [],
+        rules: rulesArr,
         specs: specsByListing.get(l.id) ?? [],
         itemDeclaredValue: Number(l.itemDeclaredValue ?? 0),
         lateFeeMultiplier: l.lateFeeMultiplier,
-        images: Array.isArray(l.images) ? l.images : [],
+        images: imagesArr,
         ownerName: owner?.fullName ?? 'کاربر',
         ownerPhone: owner?.phone ?? undefined,
         ownerEmail: owner?.email || undefined,
@@ -1142,6 +1209,13 @@ export async function getAdminDashboardData() {
         requestsCount: st.requests,
         reviewsCount: st.reviews,
         favoritesCount: st.favorites,
+        openReportsCount,
+        moderation: {
+          riskLevel: moderation.riskLevel,
+          score: moderation.score,
+          flags: moderation.flags,
+          blockedByKeywords: moderation.blockedByKeywords,
+        },
       };
     }),
     users: allUsers.map((u) => {
@@ -1544,6 +1618,31 @@ export async function adminReviewListing(
 export async function adminDeleteListing(listingId: number) {
   const [deleted] = await db.delete(listings).where(eq(listings.id, listingId)).returning();
   return deleted ?? null;
+}
+
+export async function adminBulkReviewListings(
+  listingIds: number[],
+  adminUserId: number,
+  action: 'approve' | 'pause'
+): Promise<number> {
+  const uniqueIds = Array.from(new Set(listingIds.filter((id) => Number.isInteger(id) && id > 0))).slice(0, 100);
+  if (uniqueIds.length === 0) return 0;
+
+  let processed = 0;
+  if (action === 'approve') {
+    for (const id of uniqueIds) {
+      const updated = await adminReviewListing(id, adminUserId, 'approve');
+      if (updated) processed += 1;
+    }
+    return processed;
+  }
+
+  const paused = await db
+    .update(listings)
+    .set({ status: 'paused', updatedAt: new Date() })
+    .where(inArray(listings.id, uniqueIds))
+    .returning({ id: listings.id });
+  return paused.length;
 }
 
 export async function adminUpdateUserControls(

@@ -267,6 +267,9 @@ export interface MonetizationSettings {
   firstListingFree: boolean;
   requirePaymentBeforePublish: boolean;
   requireAdminApproval?: boolean;
+  autoApproveVerifiedUsers?: boolean;
+  autoPauseReportThreshold?: number;
+  bannedKeywords?: string;
   gatewayMode: 'manual' | 'zarinpal' | 'zibal';
   manualCardNumber: string;
   manualAccountOwner: string;

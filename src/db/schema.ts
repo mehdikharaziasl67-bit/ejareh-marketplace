@@ -336,6 +336,9 @@ export const monetizationSettings = pgTable('monetization_settings', {
   firstListingFree: boolean('first_listing_free').notNull().default(false),
   requirePaymentBeforePublish: boolean('require_payment_before_publish').notNull().default(true),
   requireAdminApproval: boolean('require_admin_approval').notNull().default(true),
+  autoApproveVerifiedUsers: boolean('auto_approve_verified_users').notNull().default(false),
+  autoPauseReportThreshold: integer('auto_pause_report_threshold').notNull().default(3),
+  bannedKeywords: text('banned_keywords').notNull().default(''),
   gatewayMode: text('gateway_mode').notNull().default('manual'), // 'manual' | 'zarinpal' | 'zibal'
   manualCardNumber: text('manual_card_number').notNull().default(''),
   manualAccountOwner: text('manual_account_owner').notNull().default(''),

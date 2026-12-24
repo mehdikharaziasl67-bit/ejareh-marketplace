@@ -22,6 +22,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import {
+  apiAdminBulkReviewListings,
   apiAdminDeleteBlacklist,
   apiAdminDeleteListing,
   apiAdminDeleteOrder,
@@ -441,6 +442,25 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
     }
   };
 
+  const handleBulkReviewListings = async (listingIds: string[], action: 'approve' | 'pause') => {
+    setBusyKey(`bulk-lst-${action}`);
+    setError('');
+    try {
+      const res = await apiAdminBulkReviewListings(listingIds, action);
+      await loadOverview();
+      onMarketplaceChanged?.();
+      onShowToast(
+        action === 'approve'
+          ? `${toPersianDigits(res.count)} آگهی به‌صورت گروهی تأیید و منتشر شد.`
+          : `${toPersianDigits(res.count)} آگهی به‌صورت گروهی متوقف شد.`
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'عملیات گروهی ناموفق بود.');
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
   const handleCmsSettingsSaved = (nextSettings: SiteCmsSettings) => {
     setCms((prev) => {
       if (!prev) return prev;
@@ -849,6 +869,74 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                     </span>
                   </span>
                 </label>
+
+                <label className="flex items-start gap-2.5 p-3.5 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/25 border border-emerald-200/80 dark:border-emerald-900 cursor-pointer md:col-span-3">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(settingsForm.autoApproveVerifiedUsers)}
+                    onChange={(e) =>
+                      setSettingsForm((prev) =>
+                        prev ? { ...prev, autoApproveVerifiedUsers: e.target.checked } : prev
+                      )
+                    }
+                    className="w-4 h-4 mt-0.5 accent-[#14B8A6]"
+                  />
+                  <span>
+                    <strong className="block">انتشار خودکار آگهی کاربران احراز هویت‌شده (نظارت هوشمند مقیاس کشوری)</strong>
+                    <span className="text-slate-600 dark:text-slate-400">
+                      وقتی فعال باشد، آگهی کاربران تأیید هویت‌شده (Verified) که هیچ کلمه ممنوعه یا پرچم ریسک نداشته باشند، پس از پرداخت به‌صورت خودکار منتشر می‌شود تا صف بررسی دستی فقط به کاربران جدید و آگهی‌های مشکوک اختصاص یابد.
+                    </span>
+                  </span>
+                </label>
+
+                <div className="md:col-span-3 p-4 rounded-xl bg-slate-50 dark:bg-slate-900 border border-[#E2E8F0] dark:border-[#1E293B] space-y-3">
+                  <div className="font-bold text-slate-800 dark:text-slate-100">
+                    تنظیمات فیلتر هوشمند کلمات ممنوعه و توقف خودکار آگهی‌های پرگزارش
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    <label className="block space-y-1.5">
+                      <span className="font-semibold text-slate-700 dark:text-slate-300">
+                        آستانه توقف خودکار با گزارش تخلف (۰ = غیرفعال)
+                      </span>
+                      <input
+                        type="number"
+                        min={0}
+                        max={50}
+                        value={settingsForm.autoPauseReportThreshold ?? 3}
+                        onChange={(e) =>
+                          setSettingsForm((prev) =>
+                            prev
+                              ? { ...prev, autoPauseReportThreshold: Math.max(0, Math.min(50, Number(e.target.value) || 0)) }
+                              : prev
+                          )
+                        }
+                        className="w-full h-10 px-3 rounded-xl bg-white dark:bg-[#111827] border border-[#E2E8F0] dark:border-[#1E293B] outline-none tabular-nums focus:border-[#14B8A6]"
+                      />
+                      <span className="block text-[11px] text-slate-500">
+                        وقتی گزارش‌های باز یک آگهی به این عدد برسد، سیستم آگهی را موقتاً مخفی می‌کند و به مدیر اعلان می‌دهد.
+                      </span>
+                    </label>
+                    <label className="block space-y-1.5 md:col-span-2">
+                      <span className="font-semibold text-slate-700 dark:text-slate-300">
+                        کلمات ممنوعه و حساس اختصاصی (با ویرگول یا خط جدید جدا کنید)
+                      </span>
+                      <textarea
+                        rows={2}
+                        value={settingsForm.bannedKeywords ?? ''}
+                        onChange={(e) =>
+                          setSettingsForm((prev) =>
+                            prev ? { ...prev, bannedKeywords: e.target.value } : prev
+                          )
+                        }
+                        placeholder="مثال: داروی غیرمجاز، وام فوری، فروش اقساطی..."
+                        className="w-full p-2.5 rounded-xl bg-white dark:bg-[#111827] border border-[#E2E8F0] dark:border-[#1E293B] outline-none focus:border-[#14B8A6]"
+                      />
+                      <span className="block text-[11px] text-slate-500">
+                        علاوه بر فهرست پیش‌فرض سیستم (سلاح، مواد مخدر، قمار، لینک و شماره کارت در متن)، آگهی‌های حاوی این کلمات هرگز خودکار منتشر نمی‌شوند.
+                      </span>
+                    </label>
+                  </div>
+                </div>
 
                 <label className="flex items-start gap-2.5 p-3.5 rounded-xl bg-teal-50/60 dark:bg-teal-950/25 border border-teal-200/70 dark:border-teal-900 cursor-pointer md:col-span-3">
                   <input
@@ -1746,6 +1834,7 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                 handleReviewListing(id, 'reject', reason, sendEmergencySms)
               }
               onModerate={handleModerateListing}
+              onBulkReview={handleBulkReviewListings}
               onDelete={handleDeleteListing}
               onReportStatus={handleReportStatus}
             />
