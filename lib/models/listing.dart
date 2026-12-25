@@ -109,11 +109,11 @@ class Listing {
       ownerRatingCount: asInt(m['ownerRatingCount'] ?? owner['ratingCount']) ?? 0,
       title: asStr(m['title']),
       description: asStr(m['description']),
-      categorySlug: asStr(m['category'] ?? m['categorySlug'] ?? m['category_slug'], 'appliances'),
+      categorySlug: asStr(m['categoryId'] ?? m['category_id'] ?? m['category'] ?? m['categorySlug'], 'home-appliances'),
       brand: asStrOrNull(m['brand']),
       model: asStrOrNull(m['model']),
       condition: asStrOrNull(m['condition']),
-      specs: asStringMap(m['specs'] ?? m['attributes']),
+      specs: _parseSpecs(m['specs'] ?? m['attributes'] ?? m['listingSpecs']),
       priceDaily: asInt(m['priceDaily'] ?? m['price_daily'] ?? m['dailyPrice']),
       priceWeekly: asInt(m['priceWeekly'] ?? m['price_weekly'] ?? m['weeklyPrice']),
       priceMonthly: asInt(m['priceMonthly'] ?? m['price_monthly'] ?? m['monthlyPrice']),
@@ -134,8 +134,8 @@ class Listing {
       cancellationPolicy: asStrOrNull(m['cancellationPolicy'] ?? m['cancellation_policy']),
       guaranteeType: asStrOrNull(m['guaranteeType'] ?? m['guarantee_type']),
       lateFeeMultiplier: asDouble(m['lateFeeMultiplier'] ?? m['late_fee_multiplier']) ?? 1.0,
-      declaredValue: asInt(m['declaredValue'] ?? m['declared_value']),
-      requiredDocuments: asStringList(m['requiredDocuments'] ?? m['required_documents']),
+      declaredValue: asInt(m['declaredValue'] ?? m['declared_value'] ?? m['itemDeclaredValue']),
+      requiredDocuments: asStringList(m['requiredDocuments'] ?? m['required_documents'] ?? m['requiredDocs']),
       status: asStr(m['status'], 'active'),
       isUrgent: asBool(m['isUrgent'] ?? m['urgent']),
       isPelle: asBool(m['isPelle'] ?? m['pelle'] ?? m['promoted']),
@@ -145,7 +145,7 @@ class Listing {
       reviewCount: asInt(m['reviewCount'] ?? m['ratingCount']) ?? 0,
       isLongTerm: asBool(m['isLongTerm'] ?? m['long_term']),
       createdAt: asDateTime(m['createdAt'] ?? m['created_at']),
-      unavailableDates: asStringList(m['unavailableDates'] ?? m['booked_dates']),
+      unavailableDates: asStringList(m['unavailableDates'] ?? m['booked_dates'] ?? m['unavailableDays']),
     );
   }
 
@@ -200,4 +200,18 @@ String listingStatusLabel(String status) {
     default:
       return status;
   }
+}
+
+/// specs در سایت آرایه‌ی {label, value} از جدول listing_specs است؛ نقشه‌ی قدیمی هم پشتیبانی می‌شود.
+Map<String, String> _parseSpecs(dynamic v) {
+  if (v is List) {
+    final out = <String, String>{};
+    for (final e in v) {
+      final m = asMap(e);
+      final label = asStr(m['label']);
+      if (label.isNotEmpty) out[label] = asStr(m['value']);
+    }
+    return out;
+  }
+  return asStringMap(v);
 }

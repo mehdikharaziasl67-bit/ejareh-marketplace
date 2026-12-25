@@ -43,6 +43,7 @@ class AppUser {
     final m = asMap(json['user'] ?? json); // بعضی اندپوینت‌ها {user:{...}} می‌دهند
     final kycRaw = m['kyc'];
     String kycStatus = asStr(m['kycStatus'] ?? m['kyc_status'], '');
+    if (kycStatus == 'unverified') kycStatus = 'none'; // سایت: unverified ↔ اپ: none
     if (kycStatus.isEmpty) {
       if (kycRaw is Map) {
         kycStatus = asStr(kycRaw['status'], 'none');

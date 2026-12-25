@@ -93,7 +93,7 @@ class AppNotification {
     return AppNotification(
       id: asId(m),
       title: asStr(m['title']),
-      body: asStr(m['body'] ?? m['message'] ?? m['text']),
+      body: asStr(m['body'] ?? m['description'] ?? m['message'] ?? m['text']),
       read: asBool(m['read'] ?? m['isRead']),
       createdAt: asStrOrNull(m['createdAt'] ?? m['created_at']),
       type: asStrOrNull(m['type']),
@@ -155,7 +155,7 @@ class SafetyReport {
       id: asId(m),
       listingId: asStrOrNull(m['listingId'] ?? m['listing_id'] ?? listing['id']),
       listingTitle: asStrOrNull(listing['title'] ?? m['listingTitle']),
-      reason: asStrOrNull(m['reason'] ?? m['type']),
+      reason: asStrOrNull(m['reason'] ?? m['reportType'] ?? m['type']),
       note: asStrOrNull(m['note'] ?? m['description'] ?? m['comment']),
       status: asStr(m['status'], 'open'),
       createdAt: asStrOrNull(m['createdAt'] ?? m['created_at']),

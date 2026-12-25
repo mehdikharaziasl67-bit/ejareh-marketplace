@@ -338,40 +338,38 @@ class WizardProvider extends ChangeNotifier {
 
   // ---------- انتشار ----------
   Map<String, dynamic> buildPayload() {
-    final cleanSpecs = Map<String, String>.fromEntries(
-      specs.entries.where((e) => e.value.trim().isNotEmpty),
-    );
+    // کلیدها دقیقاً مطابق src/db/schema.ts سایت هستند (camelCase).
+    // specs برای سایت آرایه‌ی {label, value} است (جدول listing_specs).
+    final specList = [
+      for (final e in specs.entries)
+        if (e.value.trim().isNotEmpty) {'label': e.key, 'value': e.value.trim()},
+    ];
     return {
       'title': title.trim(),
       'description': description.trim(),
-      'category': categorySlug,
+      'categoryId': categorySlug,
       'brand': brand.trim().isEmpty ? null : brand.trim(),
       'model': model.trim().isEmpty ? null : model.trim(),
       'condition': condition,
-      'specs': cleanSpecs,
-      'priceDaily': isLongTerm ? null : priceDaily,
-      'priceWeekly': isLongTerm ? null : priceWeekly,
+      'specs': specList,
+      'priceDaily': priceDaily,
+      'priceWeekly': priceWeekly,
       'priceMonthly': priceMonthly,
-      'priceYearly': isLongTerm ? priceYearly : null,
       'deposit': deposit ?? 0,
-      'discountPct': discountPct,
       'minDays': minDays,
       'maxDays': maxDays,
-      'isLongTerm': isLongTerm,
       'city': city ?? '',
-      'province': province,
       'neighborhood': neighborhood.trim().isEmpty ? null : neighborhood.trim(),
       'latitude': latitude,
       'longitude': longitude,
-      'pickup': pickupAvailable,
-      'delivery': deliveryAvailable,
-      'deliveryCost': deliveryAvailable ? deliveryCost : null,
+      'pickupAvailable': pickupAvailable,
+      'deliveryAvailable': deliveryAvailable,
       'cancellationPolicy': cancellationPolicy,
       'guaranteeType': guaranteeType,
       'lateFeeMultiplier': lateFeeMultiplier,
-      'declaredValue': declaredValue,
-      'requiredDocuments': requiredDocuments,
-      'video': videoEnabled,
+      'itemDeclaredValue': declaredValue ?? 0,
+      'requiredDocs': requiredDocuments.join('، '),
+      'hasVideo': videoEnabled,
     };
   }
 

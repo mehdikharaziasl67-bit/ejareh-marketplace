@@ -135,7 +135,7 @@ const Map<AppCategory, CategoryInfo> kCategories = {
     ],
   ),
   AppCategory.appliances: CategoryInfo(
-    slug: 'appliances',
+    slug: 'home-appliances',
     title: 'لوازم خانگی و سایر',
     icon: Icons.kitchen_outlined,
     specFields: [

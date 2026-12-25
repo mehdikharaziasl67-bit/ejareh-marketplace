@@ -113,7 +113,7 @@ POST /api/orders/:id/tracking            POST /api/payments/initiate   (درگا
 اپلیکیشن موبایل هرگز مستقیماً به PostgreSQL وصل نمی‌شود (قرار دادن رمز دیتابیس در APK، کل داده‌های کاربران را در معرض خطر قرار می‌دهد)؛ همه‌ی ارتباط از طریق HTTPS با API وب‌سایت انجام می‌شود و هم‌خوانی داده‌ها با «یکسان بودن جداول + یکسان بودن پاسخ JSON» تضمین می‌گردد.
 
 - [`docs/db/CONTRACT_FA.md`](docs/db/CONTRACT_FA.md) — نقشه‌ی کامل «اندپوینت ← جدول ← فیلد» برای تطبیق دیتابیس سایت با اپ
-- [`docs/db/schema_app.sql`](docs/db/schema_app.sql) — ساختار کامل ۲۶ جدول موردنیاز اپ (PostgreSQL، idempotent)
+- [`docs/db/WEBSITE_SCHEMA_FA.md`](docs/db/WEBSITE_SCHEMA_FA.md) — نقشه‌ی ۲۳ جدول سایت (از `src/db/schema.ts`) به اپ و تصمیم‌های باز
 - [`scripts/dump-db-schema.ps1`](scripts/dump-db-schema.ps1) — گرفتن خروجی ساختار دیتابیس فعلی (بدون داده و بدون رمز) برای مقایسه
 
 ## ساختار کد

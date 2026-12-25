@@ -48,19 +48,19 @@ class MonetizationSettings {
     }
     return MonetizationSettings(
       fees: fees,
-      ladderPrice: asInt(m['ladderPrice'] ?? m['ladder']) ?? 50000,
-      pellePrice: asInt(m['pellePrice'] ?? m['pelle']) ?? 40000,
-      urgentPrice: asInt(m['urgentPrice'] ?? m['urgent']) ?? 30000,
-      renewPrice: asInt(m['renewPrice'] ?? m['renew']) ?? 20000,
-      packageProPrice: asInt(m['packageProPrice'] ?? m['package_pro']) ?? 150000,
-      packageAgencyPrice: asInt(m['packageAgencyPrice'] ?? m['package_agency']) ?? 400000,
-      validityDays: asInt(m['validityDays'] ?? m['validity_days']) ?? 30,
-      autoApproveVerified: asBool(m['autoApproveVerified'] ?? m['auto_approve_verified']),
-      reportThreshold: asInt(m['reportThreshold'] ?? m['report_threshold']) ?? 5,
-      bannedKeywords: asStringList(m['bannedKeywords'] ?? m['banned_keywords']),
+      ladderPrice: asInt(m['ladderPrice'] ?? m['ladder'] ?? m['ladderFee']) ?? 50000,
+      pellePrice: asInt(m['pellePrice'] ?? m['pelle'] ?? m['pelleFee']) ?? 40000,
+      urgentPrice: asInt(m['urgentPrice'] ?? m['urgent'] ?? m['urgentFee']) ?? 30000,
+      renewPrice: asInt(m['renewPrice'] ?? m['renew'] ?? m['renewFee']) ?? 20000,
+      packageProPrice: asInt(m['packageProPrice'] ?? m['package_pro'] ?? m['proPackagePrice']) ?? 150000,
+      packageAgencyPrice: asInt(m['packageAgencyPrice'] ?? m['package_agency'] ?? m['agencyPackagePrice']) ?? 400000,
+      validityDays: asInt(m['validityDays'] ?? m['validity_days'] ?? m['listingValidityDays']) ?? 30,
+      autoApproveVerified: asBool(m['autoApproveVerified'] ?? m['auto_approve_verified'] ?? m['autoApproveVerifiedUsers']),
+      reportThreshold: asInt(m['reportThreshold'] ?? m['report_threshold'] ?? m['autoPauseReportThreshold']) ?? 5,
+      bannedKeywords: _splitKeywords(m['bannedKeywords'] ?? m['banned_keywords']),
       gatewayMode: asStr(m['gatewayMode'] ?? m['gateway_mode'] ?? m['gateway'], 'manual'),
-      cardNumber: asStrOrNull(m['cardNumber'] ?? m['officialCardNumber'] ?? m['card_number']),
-      cardOwner: asStrOrNull(m['cardOwner'] ?? m['officialCardOwner'] ?? m['card_owner']),
+      cardNumber: asStrOrNull(m['cardNumber'] ?? m['officialCardNumber'] ?? m['card_number'] ?? m['manualCardNumber']),
+      cardOwner: asStrOrNull(m['cardOwner'] ?? m['officialCardOwner'] ?? m['card_owner'] ?? m['manualAccountOwner']),
     );
   }
 
@@ -160,4 +160,13 @@ class CmsContent {
       guides: asList(m['guides']).map((e) => CmsGuide.fromJson(asMap(e))).toList(),
     );
   }
+}
+
+/// banned_keywords در سایت یک متن است (جدا با خط جدید یا ویرگول).
+List<String> _splitKeywords(dynamic v) {
+  if (v is List) return asStringList(v);
+  if (v is String) {
+    return v.split(RegExp(r'[\n,،]')).map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
+  }
+  return [];
 }

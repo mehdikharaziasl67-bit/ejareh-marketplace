@@ -39,7 +39,11 @@ class ApiClient {
       'Accept': 'application/json',
       'Content-Type': 'application/json',
     };
-    if (auth && _token != null) h['Authorization'] = 'Bearer $_token';
+    h['x-requested-with'] = 'Ejareh-Web'; // سایت برای نوشتن این هدر را می‌خواهد
+    if (auth && _token != null) {
+      h['Authorization'] = 'Bearer $_token';
+      h['Cookie'] = 'ejareh_session=$_token'; // نشست سایت با کوکی ejareh_session است
+    }
     return h;
   }
 
@@ -167,7 +171,11 @@ class ApiClient {
   Future<String?> uploadImage(List<int> bytes, String filename) async {
     final uri = _uri('/api/uploads');
     final request = http.MultipartRequest('POST', uri);
-    if (_token != null) request.headers['Authorization'] = 'Bearer $_token';
+    if (_token != null) {
+      request.headers['Authorization'] = 'Bearer $_token';
+      request.headers['Cookie'] = 'ejareh_session=$_token';
+    }
+    request.headers['x-requested-with'] = 'Ejareh-Web';
     request.files.add(http.MultipartFile.fromBytes('file', bytes, filename: filename));
     http.StreamedResponse streamed;
     try {

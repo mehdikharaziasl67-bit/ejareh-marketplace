@@ -47,11 +47,11 @@ class RentalRequest {
       renterName: asStrOrNull(m['renterName'] ?? m['renter_name']),
       ownerId: asStrOrNull(m['ownerId'] ?? m['owner_id']),
       ownerName: asStrOrNull(m['ownerName'] ?? m['owner_name']),
-      startDate: asStrOrNull(m['startDate'] ?? m['start_date'] ?? m['rentalStart']),
-      endDate: asStrOrNull(m['endDate'] ?? m['end_date'] ?? m['rentalEnd']),
-      totalPrice: asInt(m['totalPrice'] ?? m['total_price'] ?? m['total']),
+      startDate: asStrOrNull(m['startDate'] ?? m['startDateLabel'] ?? m['start_date_label'] ?? m['start_date'] ?? m['rentalStart']),
+      endDate: asStrOrNull(m['endDate'] ?? m['endDateLabel'] ?? m['end_date_label'] ?? m['end_date'] ?? m['rentalEnd']),
+      totalPrice: asInt(m['totalPrice'] ?? m['totalEstimated'] ?? m['total_estimated'] ?? m['total_price'] ?? m['total']),
       deposit: asInt(m['deposit']),
-      status: asStr(m['status'], 'pending'),
+      status: normalizeRequestStatus(asStr(m['status'], 'pending')),
       createdAt: asStrOrNull(m['createdAt'] ?? m['created_at']),
       lateFeeAmount: asInt(m['lateFeeAmount'] ?? m['late_fee']),
     );
@@ -117,7 +117,7 @@ class Order {
       id: asId(m),
       orderType: asStr(m['orderType'] ?? m['order_type'] ?? m['type'], 'listing_fee'),
       amount: asInt(m['amount'] ?? m['price'] ?? m['fee']),
-      status: asStr(m['status'], 'pending_payment'),
+      status: normalizeOrderStatus(asStr(m['status'], 'pending_payment')),
       listingId: asStrOrNull(m['listingId'] ?? m['listing_id'] ?? listing['id']),
       listingTitle: asStrOrNull(listing['title']),
       trackingRef: asStrOrNull(m['trackingRef'] ?? m['tracking_ref'] ?? m['trackingCode']),
@@ -143,7 +143,43 @@ String orderStatusLabel(String status) {
       return 'رد شده';
     case 'waived':
       return 'بخشیده شده';
+    case 'pending_review':
+      return 'در انتظار بررسی';
     default:
       return status;
+  }
+}
+
+/// سایت وضعیت درخواست را فارسی ذخیره می‌کند؛ اپ داخلی با مقادیر انگلیسی کار می‌کند.
+/// وضعیت‌های «در حال اجاره»، «پایان‌یافته» و «لغو شده» باید با کد سرور تطبیق داده شوند.
+String normalizeRequestStatus(String s) {
+  switch (s.trim()) {
+    case 'در انتظار تایید':
+      return 'pending';
+    case 'تایید شده':
+      return 'approved';
+    case 'در حال اجاره':
+      return 'active';
+    case 'پایان‌یافته':
+    case 'پایان یافته':
+      return 'completed';
+    case 'لغو شده':
+      return 'cancelled';
+    case 'رد شده':
+      return 'rejected';
+    default:
+      return s;
+  }
+}
+
+/// جدول payment_orders سایت وضعیت «pending» و «awaiting_review» دارد.
+String normalizeOrderStatus(String s) {
+  switch (s) {
+    case 'pending':
+      return 'pending_payment';
+    case 'awaiting_review':
+      return 'pending_review';
+    default:
+      return s;
   }
 }

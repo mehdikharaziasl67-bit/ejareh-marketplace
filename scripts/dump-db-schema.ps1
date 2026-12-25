@@ -48,7 +48,7 @@ if ($pgDump) {
 if (Test-Path $OutFile) {
   $size = (Get-Item $OutFile).Length
   Write-Host "انجام شد: $OutFile ($size بایت)" -ForegroundColor Green
-  Write-Host "این فایل فقط ساختار جدول‌ها را دارد (بدون داده و بدون رمز) و برای مقایسه با docs/db/schema_app.sql مناسب است." -ForegroundColor Green
+  Write-Host "این فایل فقط ساختار جدول‌ها را دارد (بدون داده و بدون رمز) و برای مقایسه با docs/db/WEBSITE_SCHEMA_FA.md مناسب است." -ForegroundColor Green
 } else {
   Write-Host "خروجی ساخته نشد. مقدار DATABASE_URL و دسترسی دیتابیس را بررسی کنید." -ForegroundColor Red
   exit 1

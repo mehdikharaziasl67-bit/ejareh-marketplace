@@ -448,7 +448,7 @@ class DemoDataStore {
       ownerRatingCount: currentUser?.ratingCount ?? 1,
       title: (payload['title'] ?? 'آگهی جدید').toString(),
       description: (payload['description'] ?? '').toString(),
-      categorySlug: (payload['category'] ?? 'appliances').toString(),
+      categorySlug: (payload['categoryId'] ?? payload['category'] ?? 'home-appliances').toString(),
       brand: payload['brand']?.toString(),
       model: payload['model']?.toString(),
       condition: payload['condition']?.toString(),
