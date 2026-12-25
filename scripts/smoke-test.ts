@@ -228,6 +228,37 @@ async function main() {
       overview.status === 200 && Boolean(overview.body?.readiness),
       `sms=${overview.body?.readiness?.smsConfigured}, appUrl=${overview.body?.readiness?.appUrlConfigured}`
     );
+    const adminStats = overview.body?.stats;
+    check(
+      'داشبورد ادمین: آمار SQL با طول لیست‌ها سازگار است',
+      overview.status === 200 &&
+        adminStats?.totalUsersCount === overview.body?.users?.length &&
+        adminStats?.totalRentalRequestsCount === overview.body?.rentalRequests?.length &&
+        adminStats?.blacklistCount === overview.body?.blacklist?.length &&
+        typeof adminStats?.totalPaidRevenue === 'number',
+      `users=${adminStats?.totalUsersCount}/${overview.body?.users?.length}, requests=${adminStats?.totalRentalRequestsCount}/${overview.body?.rentalRequests?.length}, blacklist=${adminStats?.blacklistCount}/${overview.body?.blacklist?.length}, revenue=${adminStats?.totalPaidRevenue}`
+    );
+    check(
+      'داشبورد ادمین: شمارنده‌های هر آگهی/کاربر/سفارش عددی‌اند (تجمیع GROUP BY)',
+      overview.status === 200 &&
+        (overview.body?.listings ?? []).every(
+          (l: any) =>
+            typeof l.requestsCount === 'number' &&
+            typeof l.reviewsCount === 'number' &&
+            typeof l.favoritesCount === 'number' &&
+            typeof l.openReportsCount === 'number'
+        ) &&
+        (overview.body?.users ?? []).every(
+          (u: any) =>
+            typeof u.listingsCount === 'number' &&
+            typeof u.activeListingsCount === 'number' &&
+            typeof u.totalSpent === 'number' &&
+            typeof u.requestsAsRenter === 'number' &&
+            typeof u.requestsAsOwner === 'number'
+        ) &&
+        (overview.body?.orders ?? []).every((o: any) => typeof o.userRejectedOrdersCount === 'number'),
+      `listings=${overview.body?.listings?.length}, users=${overview.body?.users?.length}, orders=${overview.body?.orders?.length}`
+    );
     await revokeSession(admin.cookie);
   } else {
     check('ساخت نشست مدیر', false, 'کاربر seed:owner-admin یافت نشد');

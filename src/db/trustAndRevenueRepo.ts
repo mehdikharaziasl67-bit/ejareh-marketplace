@@ -1,5 +1,5 @@
 import { randomBytes } from 'crypto';
-import { and, desc, eq, inArray, lt, ne, or, sql } from 'drizzle-orm';
+import { and, count, desc, eq, inArray, lt, ne, or, sql } from 'drizzle-orm';
 import { db } from './index.ts';
 import {
   dispatchSmsNotification,
@@ -1185,6 +1185,11 @@ export async function getUserOrdersAndListings(userId: number) {
 }
 
 export async function getAdminDashboardData() {
+  // List payloads still return full collections for the admin console, but
+  // every statistic is now aggregated in SQL (GROUP BY / COUNT / FILTER)
+  // instead of loading reviews, favorites, coupons and SMS logs in full
+  // and counting them in memory. The per-order rejected-count lookup was
+  // O(orders^2); it is a single GROUP BY now.
   const [
     settings,
     allUsers,
@@ -1192,12 +1197,24 @@ export async function getAdminDashboardData() {
     allSpecs,
     allOrders,
     allRequests,
-    allReviews,
-    allFavorites,
     allReports,
     allBlacklist,
-    allCoupons,
-    recentSms,
+    listingsByStatus,
+    ordersByStatus,
+    usersByKycStatus,
+    openReportsCountRow,
+    blacklistCountRow,
+    activeCouponsCountRow,
+    smsLogsCountRow,
+    rentalRequestsCountRow,
+    listingRequestCounts,
+    listingReviewCounts,
+    listingFavoriteCounts,
+    userListingCounts,
+    userOrderStatsRows,
+    userRejectedManualCounts,
+    requestsAsRenterCounts,
+    requestsAsOwnerCounts,
   ] = await Promise.all([
     getMonetizationSettingsRow(),
     db.select().from(users).orderBy(desc(users.createdAt)),
@@ -1205,19 +1222,87 @@ export async function getAdminDashboardData() {
     db.select().from(listingSpecs),
     db.select().from(paymentOrders).orderBy(desc(paymentOrders.createdAt)),
     db.select().from(rentalRequests).orderBy(desc(rentalRequests.createdAt)),
-    db.select({ id: reviews.id, listingId: reviews.listingId, authorId: reviews.authorId }).from(reviews),
-    db.select({ userId: favorites.userId, listingId: favorites.listingId }).from(favorites),
     db.select().from(safetyReports).orderBy(desc(safetyReports.createdAt)),
     db.select().from(blacklistEntries).orderBy(desc(blacklistEntries.createdAt)),
-    db.select({ id: discountCodes.id, isActive: discountCodes.isActive }).from(discountCodes),
-    db.select({ id: smsLogs.id, status: smsLogs.status }).from(smsLogs),
+    // Dashboard headline stats, aggregated by status in SQL.
+    db
+      .select({ status: listings.status, value: count() })
+      .from(listings)
+      .where(ne(listings.status, 'deleted'))
+      .groupBy(listings.status),
+    db
+      .select({
+        status: paymentOrders.status,
+        value: count(),
+        amount: sql<number>`coalesce(sum(${paymentOrders.amount}), 0)::float8`,
+      })
+      .from(paymentOrders)
+      .groupBy(paymentOrders.status),
+    db
+      .select({ kycStatus: users.kycStatus, value: count() })
+      .from(users)
+      .groupBy(users.kycStatus),
+    db.select({ value: count() }).from(safetyReports).where(ne(safetyReports.status, 'resolved')),
+    db.select({ value: count() }).from(blacklistEntries),
+    db.select({ value: count() }).from(discountCodes).where(eq(discountCodes.isActive, true)),
+    db.select({ value: count() }).from(smsLogs),
+    db.select({ value: count() }).from(rentalRequests),
+    // Per-listing counters (requests / reviews / favorites).
+    db
+      .select({ listingId: rentalRequests.listingId, value: count() })
+      .from(rentalRequests)
+      .groupBy(rentalRequests.listingId),
+    db
+      .select({ listingId: reviews.listingId, value: count() })
+      .from(reviews)
+      .groupBy(reviews.listingId),
+    db
+      .select({ listingId: favorites.listingId, value: count() })
+      .from(favorites)
+      .groupBy(favorites.listingId),
+    // Per-user counters.
+    db
+      .select({
+        ownerId: listings.ownerId,
+        listingsCount: count(),
+        activeListingsCount: sql<number>`count(*) filter (where ${listings.status} = 'active')::int`,
+      })
+      .from(listings)
+      .where(ne(listings.status, 'deleted'))
+      .groupBy(listings.ownerId),
+    db
+      .select({
+        userId: paymentOrders.userId,
+        ordersCount: count(),
+        totalSpent: sql<number>`coalesce(sum(${paymentOrders.amount}) filter (where ${paymentOrders.status} = 'paid'), 0)::float8`,
+      })
+      .from(paymentOrders)
+      .groupBy(paymentOrders.userId),
+    db
+      .select({ userId: paymentOrders.userId, value: count() })
+      .from(paymentOrders)
+      .where(
+        and(
+          eq(paymentOrders.status, 'rejected'),
+          eq(paymentOrders.paymentMethod, 'manual_card')
+        )
+      )
+      .groupBy(paymentOrders.userId),
+    db
+      .select({ renterId: rentalRequests.renterId, value: count() })
+      .from(rentalRequests)
+      .groupBy(rentalRequests.renterId),
+    db
+      .select({ ownerId: rentalRequests.ownerId, value: count() })
+      .from(rentalRequests)
+      .groupBy(rentalRequests.ownerId),
   ]);
 
   const now = new Date();
   const userMap = new Map(allUsers.map((u) => [u.id, u]));
   const listingMap = new Map(allListings.map((l) => [l.id, l]));
 
-  // Pre-aggregate per-listing and per-user stats
+  // Specs are payload data (rendered per listing), grouped in memory.
   const specsByListing = new Map<number, { label: string; value: string }[]>();
   for (const s of allSpecs) {
     const arr = specsByListing.get(s.listingId) ?? [];
@@ -1225,21 +1310,23 @@ export async function getAdminDashboardData() {
     specsByListing.set(s.listingId, arr);
   }
 
+  // Per-listing stats from the SQL GROUP BY rows above.
   const listingStats = new Map<number, { requests: number; reviews: number; favorites: number }>();
-  const bumpListing = (id: number, key: 'requests' | 'reviews' | 'favorites') => {
+  const bumpListing = (id: number, key: 'requests' | 'reviews' | 'favorites', value: number) => {
     const cur = listingStats.get(id) ?? { requests: 0, reviews: 0, favorites: 0 };
-    cur[key] += 1;
+    cur[key] = value;
     listingStats.set(id, cur);
   };
-  for (const r of allRequests) bumpListing(r.listingId, 'requests');
-  for (const rev of allReviews) bumpListing(rev.listingId, 'reviews');
-  for (const fav of allFavorites) bumpListing(fav.listingId, 'favorites');
+  for (const r of listingRequestCounts) bumpListing(r.listingId, 'requests', Number(r.value));
+  for (const r of listingReviewCounts) bumpListing(r.listingId, 'reviews', Number(r.value));
+  for (const r of listingFavoriteCounts) bumpListing(r.listingId, 'favorites', Number(r.value));
 
+  // Per-user stats from the SQL GROUP BY rows above.
   const userStats = new Map<
     number,
     { listings: number; activeListings: number; orders: number; totalSpent: number; requestsAsRenter: number; requestsAsOwner: number }
   >();
-  const getUserStat = (id: number) => {
+  const ensureUserStat = (id: number) => {
     let cur = userStats.get(id);
     if (!cur) {
       cur = { listings: 0, activeListings: 0, orders: 0, totalSpent: 0, requestsAsRenter: 0, requestsAsOwner: 0 };
@@ -1247,31 +1334,76 @@ export async function getAdminDashboardData() {
     }
     return cur;
   };
-  for (const l of allListings) {
-    const st = getUserStat(l.ownerId);
-    st.listings += 1;
-    if (l.status === 'active') st.activeListings += 1;
+  for (const r of userListingCounts) {
+    const st = ensureUserStat(r.ownerId);
+    st.listings = Number(r.listingsCount);
+    st.activeListings = Number(r.activeListingsCount);
   }
-  for (const o of allOrders) {
-    const st = getUserStat(o.userId);
-    st.orders += 1;
-    if (o.status === 'paid') st.totalSpent += Number(o.amount);
+  for (const r of userOrderStatsRows) {
+    const st = ensureUserStat(r.userId);
+    st.orders = Number(r.ordersCount);
+    st.totalSpent = Number(r.totalSpent ?? 0);
   }
-  for (const r of allRequests) {
-    getUserStat(r.renterId).requestsAsRenter += 1;
-    getUserStat(r.ownerId).requestsAsOwner += 1;
+  for (const r of requestsAsRenterCounts) ensureUserStat(r.renterId).requestsAsRenter = Number(r.value);
+  for (const r of requestsAsOwnerCounts) ensureUserStat(r.ownerId).requestsAsOwner = Number(r.value);
+
+  const rejectedManualByUser = new Map(
+    userRejectedManualCounts.map((r) => [r.userId, Number(r.value)])
+  );
+
+  // Open listing-report counts per listing. targetRef is free text
+  // ('listing/12', '#12', '12', or the raw listing title), so matching
+  // stays in JS, but it is a single O(reports + listings) pass instead
+  // of filtering every report for every listing. A report matching both
+  // by parsed id and by title still counts once for that listing.
+  const openReportsByListing = new Map<number, number>();
+  {
+    const byParsedId = new Map<number, number>();
+    const byTitle = new Map<string, number>();
+    const matchedBoth = new Map<number, number>();
+    for (const r of allReports) {
+      if (r.reportType !== 'listing' || r.status === 'resolved' || !r.targetRef) continue;
+      const title = r.targetRef.trim();
+      byTitle.set(title, (byTitle.get(title) ?? 0) + 1);
+      const m = r.targetRef.match(/(?:listing\/|#)?(\d+)/);
+      if (m) {
+        const id = Number(m[1]);
+        byParsedId.set(id, (byParsedId.get(id) ?? 0) + 1);
+        if (listingMap.get(id)?.title.trim() === title) {
+          matchedBoth.set(id, (matchedBoth.get(id) ?? 0) + 1);
+        }
+      }
+    }
+    for (const l of allListings) {
+      openReportsByListing.set(
+        l.id,
+        (byParsedId.get(l.id) ?? 0) +
+          (byTitle.get(l.title.trim()) ?? 0) -
+          (matchedBoth.get(l.id) ?? 0)
+      );
+    }
   }
 
-  const totalPaidRevenue = allOrders
-    .filter((o) => o.status === 'paid')
-    .reduce((sum, o) => sum + Number(o.amount), 0);
-  const pendingOrdersCount = allOrders.filter(
-    (o) => o.status === 'pending' || o.status === 'awaiting_review'
-  ).length;
-  const pendingListingsCount = allListings.filter((l) => l.status === 'pending_payment').length;
-  const pendingReviewListingsCount = allListings.filter((l) => l.status === 'pending_review').length;
-  const rejectedListingsCount = allListings.filter((l) => l.status === 'rejected').length;
-  const pendingKycCount = allUsers.filter((u) => u.kycStatus === 'pending').length;
+  // Headline stats from the SQL aggregates above.
+  const listingsStatusCount = new Map(listingsByStatus.map((r) => [r.status, Number(r.value)]));
+  const ordersStatusCount = new Map(ordersByStatus.map((r) => [r.status, Number(r.value)]));
+  const ordersStatusAmount = new Map(ordersByStatus.map((r) => [r.status, Number(r.amount ?? 0)]));
+  const kycStatusCount = new Map(usersByKycStatus.map((r) => [r.kycStatus, Number(r.value)]));
+  const totalPaidRevenue = ordersStatusAmount.get('paid') ?? 0;
+  const pendingOrdersCount =
+    (ordersStatusCount.get('pending') ?? 0) + (ordersStatusCount.get('awaiting_review') ?? 0);
+  const pendingListingsCount = listingsStatusCount.get('pending_payment') ?? 0;
+  const pendingReviewListingsCount = listingsStatusCount.get('pending_review') ?? 0;
+  const rejectedListingsCount = listingsStatusCount.get('rejected') ?? 0;
+  const totalUsersCount = [...kycStatusCount.values()].reduce((sum, v) => sum + v, 0);
+  const pendingKycCount = kycStatusCount.get('pending') ?? 0;
+  const openReportsCount = Number(openReportsCountRow[0]?.value ?? 0);
+  const blacklistCount = Number(blacklistCountRow[0]?.value ?? 0);
+  const activeCouponsCount = Number(activeCouponsCountRow[0]?.value ?? 0);
+  // Legacy semantics preserved: smsSentCount previously counted every
+  // sms_logs row (not only status='sent'), because all rows were loaded.
+  const smsSentCount = Number(smsLogsCountRow[0]?.value ?? 0);
+  const totalRentalRequestsCount = Number(rentalRequestsCountRow[0]?.value ?? 0);
 
   return {
     settings: {
@@ -1302,22 +1434,20 @@ export async function getAdminDashboardData() {
     stats: {
       totalPaidRevenue,
       pendingOrdersCount,
-      activeListingsCount: allListings.filter((l) => l.status === 'active').length,
+      activeListingsCount: listingsStatusCount.get('active') ?? 0,
       pendingListingsCount,
       pendingReviewListingsCount,
       rejectedListingsCount,
-      totalUsersCount: allUsers.length,
+      totalUsersCount,
       pendingKycCount,
-      openReportsCount: allReports.filter((r) => r.status !== 'resolved').length,
-      blacklistCount: allBlacklist.length,
-      activeCouponsCount: allCoupons.filter((c) => c.isActive).length,
-      smsSentCount: recentSms.length,
-      totalRentalRequestsCount: allRequests.length,
+      openReportsCount,
+      blacklistCount,
+      activeCouponsCount,
+      smsSentCount,
+      totalRentalRequestsCount,
     },
     orders: allOrders.map((o) => {
-      const userRejectedOrdersCount = allOrders.filter(
-        (other) => other.userId === o.userId && other.status === 'rejected' && other.paymentMethod === 'manual_card'
-      ).length;
+      const userRejectedOrdersCount = rejectedManualByUser.get(o.userId) ?? 0;
       return {
         id: String(o.id),
         orderCode: o.orderCode,
@@ -1361,12 +1491,7 @@ export async function getAdminDashboardData() {
         },
         settings.bannedKeywords
       );
-      const openReportsCount = allReports.filter((r) => {
-        if (r.reportType !== 'listing' || r.status === 'resolved' || !r.targetRef) return false;
-        const m = r.targetRef.match(/(?:listing\/|#)?(\d+)/);
-        if (m && Number(m[1]) === l.id) return true;
-        return r.targetRef.trim() === l.title.trim();
-      }).length;
+      const openReportsCount = openReportsByListing.get(l.id) ?? 0;
       return {
         id: String(l.id),
         ownerId: String(l.ownerId),
