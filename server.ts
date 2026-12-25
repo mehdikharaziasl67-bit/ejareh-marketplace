@@ -1,4 +1,3 @@
-import crypto from 'crypto';
 import express from 'express';
 import dotenv from 'dotenv';
 import path from 'path';
@@ -8,54 +7,26 @@ import { createServer as createViteServer } from 'vite';
 import { optionalAuth, requireAuth, type AuthRequest } from './src/middleware/auth.ts';
 import {
   addMessageRecord,
-  consumeValidOtpChallenge,
   createListingRecord,
-  createOtpChallenge,
   createRentalRequestRecord,
   createReviewRecord,
   createSafetyReportRecord,
-  createUserSession,
   deleteListingForOwner,
-  deleteOtpChallenge,
-  getFavoriteListingIds,
-  getLatestOtpForPhone,
   getListingDetailData,
   getMarketplaceData,
   getOrCreateConversationRecord,
   getOrCreateUser,
   getUserConversations,
   getUserNotifications,
-  getUserRequestsAndNotifications,
   getUserSafetyReports,
   markAllNotificationsRead,
   markNotificationReadAuthorized,
-  revokeAllUserSessionsForUser,
-  revokeUserSessionByHash,
   toggleFavoriteRecord,
   updateListingForOwner,
   updateRequestStatusAuthorized,
-  updateUserProfile,
 } from './src/db/repository.ts';
-import {
-  assertJwtSecretConfigured,
-  hashOtpCode,
-  verifyOtpHash,
-} from './src/lib/jwt.ts';
-import {
-  clearSessionCookie,
-  generateSessionToken,
-  getSessionTokenFromRequest,
-  hashSessionToken,
-  isValidCsrfRequest,
-  SESSION_TTL_MS,
-  setSessionCookie,
-} from './src/lib/session.ts';
-import {
-  getSmsTemplatesStatus,
-  isMelipayamakConfigured,
-  normalizeIranPhone,
-  sendMelipayamakOtp,
-} from './src/lib/melipayamak.ts';
+import { assertJwtSecretConfigured } from './src/lib/jwt.ts';
+import { getSmsTemplatesStatus, isMelipayamakConfigured } from './src/lib/melipayamak.ts';
 import {
   createAdminDiscountCode,
   deleteAdminDiscountCode,
@@ -68,7 +39,10 @@ import {
   toggleAdminDiscountCode,
   validateAndComputeDiscount,
 } from './src/db/promoAndSmsRepo.ts';
-import { isUserAdmin, requireAdmin } from './src/lib/admin.ts';
+import { requireAdmin } from './src/lib/admin.ts';
+import { getSafeClientErrorMessage } from './src/lib/httpErrors.ts';
+import { createDbRateLimiter, startRateLimitCleanup } from './src/server/rateLimit.ts';
+import { registerAuthRoutes } from './src/server/routes/auth.ts';
 import { sql } from 'drizzle-orm';
 import { db } from './src/db/index.ts';
 import {
@@ -206,16 +180,6 @@ const updateListingSchema = z.object({
   status: z.enum(['active', 'paused']).optional(),
 });
 
-const otpRequestSchema = z.object({
-  phone: z.string().min(8).max(20),
-});
-
-const otpVerifySchema = z.object({
-  phone: z.string().min(8).max(20),
-  code: z.string().min(4).max(10),
-  clientPlatform: z.enum(['web', 'mobile']).optional(),
-});
-
 // --- CORS allowlist -------------------------------------------------------
 // Never reflect arbitrary Origin values with credentials: only origins that
 // are explicitly configured (CORS_ALLOWED_ORIGINS / APP_URL), same-origin
@@ -258,18 +222,6 @@ function isCorsOriginAllowed(origin: string, host: string | undefined): boolean 
 // by the repository layer with fully Persian/Arabic user-facing messages are
 // safe to show; anything else is logged server-side and replaced with the
 // generic Persian fallback message for that endpoint.
-const SAFE_CLIENT_ERROR_PATTERN = /^[\u0600-\u06FF0-9\s\u200C«».,;:!?؟()\/\-—–·]+$/u;
-function getSafeClientErrorMessage(error: unknown, fallback: string): string {
-  if (error instanceof Error) {
-    const message = error.message.trim();
-    if (message.length > 0 && message.length <= 300 && SAFE_CLIENT_ERROR_PATTERN.test(message)) {
-      return message;
-    }
-  }
-  console.error('[api] returning generic 500 to client; internal error:', error);
-  return fallback;
-}
-
 async function startServer() {
   // Fail fast in production without a stable JWT_SECRET (see src/lib/jwt.ts).
   assertJwtSecretConfigured();
@@ -307,60 +259,27 @@ async function startServer() {
   // (~2.8MB) and listing creation up to 8 images x 450k (~3.6MB), plus JSON overhead.
   app.use(express.json({ limit: '5mb' }));
 
-  // Lightweight zero-dependency IP rate limiter for sensitive endpoints
-  const createRateLimiter = (maxRequests: number, windowMs: number, message: string) => {
-    const hits = new Map<string, { count: number; resetAt: number }>();
-    const cleanup = setInterval(() => {
-      const now = Date.now();
-      for (const [key, entry] of hits.entries()) {
-        if (entry.resetAt <= now) hits.delete(key);
-      }
-    }, Math.min(windowMs, 5 * 60_000));
-    cleanup.unref?.();
-
-    return (req: express.Request, res: express.Response, next: express.NextFunction) => {
-      const ip = req.ip || req.socket.remoteAddress || 'unknown';
-      const now = Date.now();
-      const current = hits.get(ip);
-      if (!current || current.resetAt <= now) {
-        hits.set(ip, { count: 1, resetAt: now + windowMs });
-        next();
-        return;
-      }
-      if (current.count >= maxRequests) {
-        res.status(429).json({ error: message });
-        return;
-      }
-      current.count += 1;
-      next();
-    };
-  };
-
-  const otpRequestLimiter = createRateLimiter(
-    8,
-    15 * 60_000,
-    'تعداد درخواست کد تأیید بیش از حد مجاز است؛ لطفاً چند دقیقه دیگر تلاش کنید.'
-  );
-  const otpVerifyLimiter = createRateLimiter(
-    15,
-    15 * 60_000,
-    'تعداد تلاش برای بررسی کد تأیید زیاد است؛ لطفاً کمی صبر کنید.'
-  );
-  const reportLimiter = createRateLimiter(
+  // DB-backed rate limiters, shared across processes (src/server/rateLimit.ts).
+  // The OTP limiters live in src/server/routes/auth.ts.
+  const reportLimiter = createDbRateLimiter(
+    'report',
     10,
     15 * 60_000,
     'تعداد پیام یا گزارش ارسالی در بازه کوتاه بیش از حد مجاز است.'
   );
-  const paymentInitLimiter = createRateLimiter(
+  const paymentInitLimiter = createDbRateLimiter(
+    'payment-init',
     15,
     10 * 60_000,
     'تعداد درخواست اتصال به درگاه زیاد است؛ لطفاً کمی صبر کنید.'
   );
-  const trackingSubmitLimiter = createRateLimiter(
+  const trackingSubmitLimiter = createDbRateLimiter(
+    'tracking-submit',
     8,
     15 * 60_000,
     'تعداد تلاش ثبت کد پیگیری کارت‌به‌کارت در ۱۵ دقیقه بیش از حد مجاز است؛ لطفاً کمی صبر کنید.'
   );
+  startRateLimitCleanup();
 
   // Public Marketplace Endpoints (Health probe includes live PostgreSQL check; ?strict=1 returns 503 when DB is unreachable)
   app.get('/api/health', async (req, res) => {
@@ -580,284 +499,7 @@ async function startServer() {
   });
 
   // Melipayamak Mobile OTP Authentication Endpoints
-  app.post('/api/auth/otp/request', otpRequestLimiter, async (req, res) => {
-    const parsed = otpRequestSchema.safeParse(req.body);
-    if (!parsed.success) {
-      res.status(400).json({ error: 'شماره موبایل واردشده نامعتبر است.' });
-      return;
-    }
-
-    const phone = normalizeIranPhone(parsed.data.phone);
-    if (!phone) {
-      res.status(400).json({ error: 'لطفاً یک شماره موبایل معتبر ایرانی (مثل 09123456789) وارد کنید.' });
-      return;
-    }
-
-    if (!isMelipayamakConfigured()) {
-      res.status(503).json({
-        error:
-          'سرویس پیامکی ملی‌پیامک هنوز پیکربندی نشده است. لطفاً اطلاعات ملی‌پیامک را در بخش تنظیمات محرمانه (Secrets) سرور وارد کنید.',
-      });
-      return;
-    }
-
-    try {
-      const latest = await getLatestOtpForPhone(phone);
-      const cooldownMs = 60 * 1000;
-      if (latest) {
-        const elapsed = Date.now() - latest.createdAt.getTime();
-        if (elapsed >= 0 && elapsed < cooldownMs) {
-          const retryAfterSeconds = Math.ceil((cooldownMs - elapsed) / 1000);
-          res.status(429).json({
-            error: `لطفاً ${retryAfterSeconds} ثانیه دیگر برای ارسال مجدد کد صبر کنید.`,
-            retryAfterSeconds,
-          });
-          return;
-        }
-      }
-
-      const code = String(crypto.randomInt(100000, 1000000));
-      const codeHash = hashOtpCode(phone, code);
-      const expiresAt = new Date(Date.now() + 2 * 60 * 1000);
-
-      const challenge = await createOtpChallenge(phone, codeHash, expiresAt);
-
-      try {
-        await sendMelipayamakOtp(phone, code);
-      } catch (smsError) {
-        await deleteOtpChallenge(challenge.id);
-        console.error('OTP SMS delivery failed:', smsError instanceof Error ? smsError.message : smsError);
-        res.status(502).json({
-          error: 'ارسال پیامک از طریق ملی‌پیامک انجام نشد. لطفاً اطلاعات پنل یا موجودی پیامک را بررسی کنید.',
-        });
-        return;
-      }
-
-      res.json({
-        ok: true,
-        phone,
-        expiresInSeconds: 120,
-        resendAfterSeconds: 60,
-      });
-    } catch (error) {
-      res.status(500).json({
-        error: getSafeClientErrorMessage(error, 'خطا در ثبت درخواست کد تایید'),
-      });
-    }
-  });
-
-  app.post('/api/auth/otp/verify', otpVerifyLimiter, async (req, res) => {
-    const parsed = otpVerifySchema.safeParse(req.body);
-    if (!parsed.success) {
-      res.status(400).json({ error: 'اطلاعات ورود ناقص است.' });
-      return;
-    }
-
-    const phone = normalizeIranPhone(parsed.data.phone);
-    const code = normalizeDigits(parsed.data.code);
-    if (!phone || !/^\d{6}$/.test(code)) {
-      res.status(400).json({ error: 'شماره موبایل یا کد تایید ۶ رقمی نامعتبر است.' });
-      return;
-    }
-
-    try {
-      const result = await consumeValidOtpChallenge(phone, (storedHash) =>
-        verifyOtpHash(phone, code, storedHash)
-      );
-
-      if (result === 'NOT_FOUND') {
-        res.status(400).json({ error: 'کد تایید فعالی برای این شماره یافت نشد. دوباره درخواست دهید.' });
-        return;
-      }
-      if (result === 'EXPIRED') {
-        res.status(400).json({ error: 'کد تایید منقضی شده است. لطفاً کد جدید دریافت کنید.' });
-        return;
-      }
-      if (result === 'MAX_ATTEMPTS') {
-        res.status(429).json({
-          error: 'تعداد تلاش‌های اشتباه بیش از حد مجاز بوده است. لطفاً کد جدید دریافت کنید.',
-        });
-        return;
-      }
-      if (result === 'INVALID') {
-        res.status(401).json({ error: 'کد تایید واردشده صحیح نیست.' });
-        return;
-      }
-
-      const uid = `phone:${phone}`;
-      const user = await getOrCreateUser(uid, '', `کاربر ${phone.slice(-4)}`, phone);
-
-      // Create a 14-day revocable opaque session; store only SHA-256 hash in PostgreSQL
-      const rawSessionToken = generateSessionToken();
-      const expiresAt = new Date(Date.now() + SESSION_TTL_MS);
-      await createUserSession(
-        user.id,
-        hashSessionToken(rawSessionToken),
-        expiresAt,
-        req.headers['user-agent']
-      );
-      setSessionCookie(res, rawSessionToken);
-
-      const isMobileClient =
-        parsed.data.clientPlatform === 'mobile' ||
-        String(req.headers['x-client-platform'] ?? '').toLowerCase() === 'mobile';
-
-      res.json({
-        ...(isMobileClient
-          ? {
-              sessionToken: rawSessionToken,
-              expiresAt: expiresAt.toISOString(),
-            }
-          : {}),
-        user: {
-          id: String(user.id),
-          uid: user.uid,
-          email: user.email,
-          phone: user.phone ?? phone,
-          fullName: user.fullName,
-          avatarInitials: user.avatarInitials,
-          city: user.city,
-          role: user.role,
-          verified: user.verified,
-        },
-      });
-    } catch (error) {
-      res.status(500).json({
-        error: getSafeClientErrorMessage(error, 'خطا در تایید کد ورود'),
-      });
-    }
-  });
-
-  app.post('/api/auth/logout', async (req, res) => {
-    const authHeader = req.headers.authorization;
-    const bearerToken =
-      authHeader && authHeader.startsWith('Bearer ')
-        ? authHeader.slice('Bearer '.length).trim()
-        : '';
-    const cookieToken = getSessionTokenFromRequest(req);
-    if (!bearerToken && cookieToken && !isValidCsrfRequest(req)) {
-      res.status(403).json({ error: 'درخواست خروج نامعتبر است.' });
-      return;
-    }
-    try {
-      if (bearerToken && !bearerToken.includes('.')) {
-        await revokeUserSessionByHash(hashSessionToken(bearerToken));
-      }
-      if (cookieToken) {
-        await revokeUserSessionByHash(hashSessionToken(cookieToken));
-      }
-      clearSessionCookie(res);
-      res.json({ ok: true });
-    } catch (error) {
-      res.status(500).json({
-        error: getSafeClientErrorMessage(error, 'خطا در خروج از حساب کاربری'),
-      });
-    }
-  });
-
-  app.post('/api/auth/logout-all', requireAuth, async (req: AuthRequest, res) => {
-    try {
-      const user = await getOrCreateUser(
-        req.user!.uid,
-        req.user!.email ?? '',
-        req.user!.name,
-        req.user!.phone
-      );
-      await revokeAllUserSessionsForUser(user.id);
-      clearSessionCookie(res);
-      res.json({ ok: true });
-    } catch (error) {
-      res.status(500).json({
-        error: getSafeClientErrorMessage(error, 'خطا در خروج از همه دستگاه‌ها'),
-      });
-    }
-  });
-
-  // Authenticated Endpoints (Protected by OTP HS256 JWT or Firebase ID Token)
-  app.get('/api/me', requireAuth, async (req: AuthRequest, res) => {
-    try {
-      const user = await getOrCreateUser(
-        req.user!.uid,
-        req.user!.email ?? '',
-        req.user!.name,
-        req.user!.phone
-      );
-      const [favorites, dashboard, conversations, adminFlag] = await Promise.all([
-        getFavoriteListingIds(user.id),
-        getUserRequestsAndNotifications(user.id),
-        getUserConversations(user.id),
-        isUserAdmin(req.user!),
-      ]);
-      res.json({
-        user: {
-          id: String(user.id),
-          uid: user.uid,
-          email: user.email,
-          phone: user.phone ?? undefined,
-          fullName: user.fullName,
-          avatarInitials: user.avatarInitials,
-          city: user.city,
-          role: user.role,
-          verified: user.verified,
-          isAdmin: adminFlag,
-          kycStatus: user.kycStatus,
-          isBlacklisted: user.isBlacklisted,
-          renterRating: user.renterRating,
-          renterReviewCount: user.renterReviewCount,
-          monetizationPlan: user.monetizationPlan,
-          adCreditBalance: user.adCreditBalance,
-          smsOptIn: user.smsOptIn,
-        },
-        favorites,
-        requests: dashboard.requests,
-        notifications: dashboard.notifications,
-        conversations,
-      });
-    } catch (error) {
-      res.status(500).json({
-        error: getSafeClientErrorMessage(error, 'خطا در همگام‌سازی حساب کاربری'),
-      });
-    }
-  });
-
-  app.patch('/api/me', requireAuth, async (req: AuthRequest, res) => {
-    const schema = z.object({
-      fullName: z.string().trim().min(2).max(100).optional(),
-      email: z.string().trim().email().max(120).or(z.literal('')).optional(),
-      city: z.string().trim().min(2).max(60).optional(),
-      role: z.enum(['renter', 'owner']).optional(),
-      smsOptIn: z.boolean().optional(),
-    });
-    const parsed = schema.safeParse(req.body);
-    if (!parsed.success) {
-      res.status(400).json({ error: 'اطلاعات پروفایل نامعتبر است.' });
-      return;
-    }
-    try {
-      const updated = await updateUserProfile(req.user!.uid, parsed.data);
-      if (!updated) {
-        res.status(404).json({ error: 'حساب کاربری یافت نشد.' });
-        return;
-      }
-      res.json({
-        user: {
-          id: String(updated.id),
-          uid: updated.uid,
-          email: updated.email,
-          phone: updated.phone ?? undefined,
-          fullName: updated.fullName,
-          avatarInitials: updated.avatarInitials,
-          city: updated.city,
-          role: updated.role,
-          verified: updated.verified,
-          smsOptIn: updated.smsOptIn,
-        },
-      });
-    } catch (error) {
-      res.status(500).json({ error: getSafeClientErrorMessage(error, 'خطا در بروزرسانی پروفایل') });
-    }
-  });
-
+  registerAuthRoutes(app);
   app.post('/api/listings', requireAuth, async (req: AuthRequest, res) => {
     const parsed = createListingSchema.safeParse(req.body);
     if (!parsed.success) {

@@ -435,6 +435,21 @@ export const smsLogs = pgTable('sms_logs', {
   index('sms_logs_user_created_idx').on(table.userId, table.createdAt),
 ]);
 
+// Shared (multi-process) rate-limit counters. One row per limiter+IP key;
+// the fixed window is [reset_at - window, reset_at). Expired rows are swept
+// periodically by the server (see src/server/rateLimit.ts). Replaces the
+// previous per-process in-memory limiter, which reset on every restart and
+// was not shared between instances.
+export const rateLimitHits = pgTable(
+  'rate_limit_hits',
+  {
+    key: text('key').primaryKey(),
+    count: integer('count').notNull().default(0),
+    resetAt: timestamp('reset_at', { withTimezone: true }).notNull(),
+  },
+  (table) => [index('rate_limit_hits_reset_at_idx').on(table.resetAt)]
+);
+
 // Promotional discount codes / campaigns managed from admin panel
 export const discountCodes = pgTable('discount_codes', {
   id: serial('id').primaryKey(),
