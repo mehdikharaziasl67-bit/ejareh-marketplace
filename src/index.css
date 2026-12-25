@@ -1,4 +1,9 @@
 @import "tailwindcss";
+/* The Next.js build (cwd = next-app/) only auto-scans next-app/**, so the
+   shared views under src/ must be declared explicitly or their utilities
+   (responsive variants etc.) are missing from the Next CSS. Harmless under
+   Vite, which auto-detects the same files. */
+@source "./";
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
