@@ -25,7 +25,8 @@ import {
   siteSettings,
   users,
 } from '../src/db/schema.ts';
-import { getPublicCmsPayload } from '../src/db/cmsRepo.ts';
+import { seedDefaultCmsContent } from '../src/db/cmsRepo.ts';
+import { ensureStarterDiscountCodes } from '../src/db/promoAndSmsRepo.ts';
 
 const CATEGORY_ROWS = [
   { id: 'real-estate', name: 'املاک', shortName: 'ملک', iconName: 'Home', sortOrder: 1 },
@@ -388,7 +389,8 @@ async function seed() {
   // 5) تنظیمات تک‌ردیفی (مالی/محتوایی) + قوانین و راهنماها
   await db.insert(siteSettings).values({ id: 1 }).onConflictDoNothing();
   await db.insert(monetizationSettings).values({ id: 1 }).onConflictDoNothing();
-  await getPublicCmsPayload(); // قوانین و راهنمای اجاره را در صورت خالی بودن خودش seed می‌کند
+  await seedDefaultCmsContent(); // قوانین و راهنمای اجاره (seed صریح)
+  await ensureStarterDiscountCodes(); // کدهای تخفیف آغازین (seed صریح)
   console.log('  ✓ تنظیمات سایت، تعرفه‌ها، قوانین و مقالات آماده شد');
 
   // 6) یک درخواست اجاره، گفتگو و اعلان نمونه (فقط وقتی جدول‌ها خالی‌اند)

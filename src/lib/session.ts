@@ -42,29 +42,31 @@ export function getSessionTokenFromRequest(req: Request): string | null {
   return token;
 }
 
+function sessionCookieAttributes(): string[] {
+  const isProduction = process.env['NODE_ENV'] === 'production';
+  return [
+    'Path=/',
+    'HttpOnly',
+    // Secure + SameSite=None + Partitioned require HTTPS and are the
+    // production/cross-site posture. Outside production (plain-HTTP local
+    // dev) browsers would silently drop such a cookie, breaking OTP login
+    // on http://localhost — so fall back to SameSite=Lax there. CSRF is
+    // still enforced server-side via isValidCsrfRequest.
+    ...(isProduction ? ['Secure', 'SameSite=None', 'Partitioned'] : ['SameSite=Lax']),
+  ];
+}
+
 export function setSessionCookie(res: Response, rawToken: string): void {
   const cookie = [
     `${SESSION_COOKIE_NAME}=${encodeURIComponent(rawToken)}`,
-    'Path=/',
     `Max-Age=${SESSION_TTL_SECONDS}`,
-    'HttpOnly',
-    'Secure',
-    'SameSite=None',
-    'Partitioned',
+    ...sessionCookieAttributes(),
   ].join('; ');
   res.setHeader('Set-Cookie', cookie);
 }
 
 export function clearSessionCookie(res: Response): void {
-  const cookie = [
-    `${SESSION_COOKIE_NAME}=`,
-    'Path=/',
-    'Max-Age=0',
-    'HttpOnly',
-    'Secure',
-    'SameSite=None',
-    'Partitioned',
-  ].join('; ');
+  const cookie = [`${SESSION_COOKIE_NAME}=`, 'Max-Age=0', ...sessionCookieAttributes()].join('; ');
   res.setHeader('Set-Cookie', cookie);
 }
 

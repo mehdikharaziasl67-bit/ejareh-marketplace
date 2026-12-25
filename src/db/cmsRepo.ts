@@ -137,8 +137,16 @@ async function ensureGuidesSeeded() {
     .onConflictDoNothing();
 }
 
-export async function getPublicCmsPayload() {
+/**
+ * Seeds default rules/guides explicitly (called from seed scripts).
+ * Read paths intentionally do NOT seed: hidden writes on GET requests caused
+ * first-hit-after-deploy races and surprising duplicate insert attempts.
+ */
+export async function seedDefaultCmsContent(): Promise<void> {
   await Promise.all([ensureRulesSeeded(), ensureGuidesSeeded()]);
+}
+
+export async function getPublicCmsPayload() {
   const [settings, rulesRows, guidesRows] = await Promise.all([
     getSiteSettingsRow(),
     db
@@ -188,7 +196,6 @@ export async function getPublicCmsPayload() {
 }
 
 export async function getAdminCmsPayload() {
-  await Promise.all([ensureRulesSeeded(), ensureGuidesSeeded()]);
   const [settings, rulesRows, guidesRows] = await Promise.all([
     getSiteSettingsRow(),
     db.select().from(siteRules).orderBy(asc(siteRules.section), asc(siteRules.sortOrder), asc(siteRules.id)),

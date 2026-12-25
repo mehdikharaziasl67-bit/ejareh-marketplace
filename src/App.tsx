@@ -1025,7 +1025,7 @@ export default function App() {
   );
 
   const selectedListing = useMemo(
-    () => listings.find((l) => l.id === selectedListingId) ?? listings[0],
+    () => listings.find((l) => l.id === selectedListingId) ?? null,
     [listings, selectedListingId]
   );
 
@@ -1245,7 +1245,22 @@ export default function App() {
             concept={concept}
             compactMobile={compactMobile}
           />
-        ) : null;
+        ) : (
+          <div className="mx-auto max-w-2xl px-4 py-24 text-center">
+            <p className="text-xl font-bold text-neutral-800">این آگهی یافت نشد</p>
+            <p className="mt-2 text-sm leading-7 text-neutral-500">
+              ممکن است آگهی حذف شده باشد یا پیوند آن ناقص باشد.
+            </p>
+            <button
+              type="button"
+              onClick={() => navigate('search')}
+              className="mt-6 inline-flex items-center gap-2 rounded-xl bg-neutral-900 px-5 py-2.5 text-sm font-medium text-white transition hover:bg-neutral-700"
+            >
+              <ArrowRight className="h-4 w-4" />
+              بازگشت به نتایج جستجو
+            </button>
+          </div>
+        );
       case 'wizard':
         return (
           <ListingWizardView

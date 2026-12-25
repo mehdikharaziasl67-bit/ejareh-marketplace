@@ -381,6 +381,10 @@ export async function listAdminSmsLogs(limit = 60) {
 
 let starterSeedDone = false;
 
+/**
+ * Seeds the starter discount codes. Called ONLY explicitly from seed
+ * scripts — read paths no longer trigger hidden writes.
+ */
 export async function ensureStarterDiscountCodes() {
   if (starterSeedDone) return;
   const existing = await db.select({ id: discountCodes.id }).from(discountCodes).limit(1);
@@ -446,7 +450,6 @@ export async function ensureStarterDiscountCodes() {
 }
 
 export async function getPublicPromoCodes() {
-  await ensureStarterDiscountCodes();
   const now = new Date();
   const rows = await db
     .select()
@@ -492,7 +495,6 @@ export async function validateAndComputeDiscount(
     }
   | { valid: false; error: string }
 > {
-  await ensureStarterDiscountCodes();
   const code = rawCode.trim().toUpperCase();
   if (!code || code.length < 3 || code.length > 32) {
     return { valid: false, error: 'کد تخفیف واردشده معتبر نیست.' };
@@ -588,7 +590,6 @@ export async function recordDiscountRedemption(input: {
 }
 
 export async function listAdminDiscountCodes() {
-  await ensureStarterDiscountCodes();
   const rows = await db.select().from(discountCodes).orderBy(desc(discountCodes.createdAt));
   return rows.map((r) => ({
     id: String(r.id),

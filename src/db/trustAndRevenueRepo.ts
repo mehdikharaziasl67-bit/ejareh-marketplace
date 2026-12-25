@@ -1,3 +1,4 @@
+import { randomBytes } from 'crypto';
 import { and, desc, eq, inArray, lt, ne, or, sql } from 'drizzle-orm';
 import { db } from './index.ts';
 import {
@@ -45,9 +46,10 @@ function isSafeImageUrl(raw: string): boolean {
   }
 }
 
-function makeOrderCode(): string {
-  const rnd = Math.floor(1000 + Math.random() * 9000);
-  return `INV-${Date.now().toString().slice(-5)}-${rnd}`;
+export function makeOrderCode(): string {
+  // Cryptographically random (48-bit) — the DB unique constraint on
+  // order_code makes collisions practically impossible without retry loops.
+  return `INV-${randomBytes(6).toString('hex').toUpperCase()}`;
 }
 
 export async function getMonetizationSettingsRow() {

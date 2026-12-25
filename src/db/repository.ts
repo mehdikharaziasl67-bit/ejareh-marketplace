@@ -1,3 +1,4 @@
+import { randomBytes } from 'crypto';
 import { and, asc, desc, eq, gt, inArray, isNull, lt, ne, or, sql } from 'drizzle-orm';
 import { db } from './index.ts';
 import {
@@ -20,7 +21,7 @@ import {
 import { dispatchSmsNotification } from './promoAndSmsRepo.ts';
 import { doRentalDateRangesOverlap } from '../utils/jalali.ts';
 import { evaluateListingModeration } from '../lib/autoModeration.ts';
-import { getMonetizationSettingsRow, isIdentityBlacklisted } from './trustAndRevenueRepo.ts';
+import { getMonetizationSettingsRow, isIdentityBlacklisted, makeOrderCode } from './trustAndRevenueRepo.ts';
 
 function handleDbError(context: string, error: unknown): never {
   console.error(`Database error [${context}]:`, error);
@@ -481,7 +482,7 @@ export async function createListingRecord(
         ? null
         : new Date(now.getTime() + validityDays * 86_400_000);
 
-    const slug = `lst-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const slug = `lst-${Date.now()}-${randomBytes(4).toString('hex')}`;
     const [created] = await db
       .insert(listings)
       .values({
@@ -543,7 +544,7 @@ export async function createListingRecord(
     }
 
     // Create revenue ledger invoice record
-    const orderCode = `INV-${Date.now().toString().slice(-5)}-${Math.floor(1000 + Math.random() * 9000)}`;
+    const orderCode = makeOrderCode();
     const [createdOrder] = await db
       .insert(paymentOrders)
       .values({
@@ -964,7 +965,7 @@ export async function createRentalRequestRecord(
     const deposit = Number(item.deposit);
     const totalEstimated = rentalFee + deposit;
 
-    const contractCode = `EJ-${Date.now().toString().slice(-5)}-${Math.floor(100 + Math.random() * 900)}`;
+    const contractCode = `EJ-${Date.now().toString().slice(-6)}-${randomBytes(2).toString('hex').toUpperCase()}`;
     const lateFeePerDay = Math.round(
       (isLongTerm ? Math.round(effectiveMonthly / 30) : Number(item.priceDaily)) *
         (Number(item.lateFeeMultiplier) || 1.5)

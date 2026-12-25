@@ -11,7 +11,8 @@ dotenv.config();
 
 import { db } from '../src/db/index.ts';
 import { categories, monetizationSettings } from '../src/db/schema.ts';
-import { getPublicCmsPayload } from '../src/db/cmsRepo.ts';
+import { seedDefaultCmsContent } from '../src/db/cmsRepo.ts';
+import { ensureStarterDiscountCodes } from '../src/db/promoAndSmsRepo.ts';
 
 const CATEGORY_ROWS = [
   { id: 'real-estate', name: 'املاک', shortName: 'ملک', iconName: 'Home', sortOrder: 1 },
@@ -43,7 +44,8 @@ async function run() {
     .onConflictDoNothing({ target: monetizationSettings.id });
   console.log('  ✅ تنظیمات پایه درآمدزایی بررسی/ایجاد شد.');
 
-  await getPublicCmsPayload();
+  await seedDefaultCmsContent();
+  await ensureStarterDiscountCodes();
   console.log('  ✅ تنظیمات پایه CMS، قوانین و راهنماها بررسی/ایجاد شد.');
 
   console.log('🎉 دیتابیس برای فعالیت واقعی (وب‌سایت و اپلیکیشن مشترک) آماده است.');

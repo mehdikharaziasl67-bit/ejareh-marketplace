@@ -20,6 +20,51 @@ import type {
 const CSRF_HEADER_NAME = 'X-Requested-With';
 const CSRF_HEADER_VALUE = 'Ejareh-Web';
 
+const API_TIMEOUT_MS = 30_000;
+
+/**AbortSignal with a timeout, forwarding any caller-provided abort. */
+function createTimeoutSignal(callerSignal: AbortSignal | null | undefined, timeoutMs = API_TIMEOUT_MS) {
+  const controller = new AbortController();
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
+  const onCallerAbort = () => controller.abort(callerSignal?.reason);
+  if (callerSignal) {
+    if (callerSignal.aborted) controller.abort(callerSignal.reason);
+    else callerSignal.addEventListener('abort', onCallerAbort, { once: true });
+  }
+  return {
+    signal: controller.signal,
+    get timedOut() {
+      return timedOut;
+    },
+    cleanup() {
+      clearTimeout(timer);
+      callerSignal?.removeEventListener('abort', onCallerAbort);
+    },
+  };
+}
+
+async function fetchWithTimeout(
+  input: RequestInfo | URL,
+  init: RequestInit = {},
+  timeoutMs = API_TIMEOUT_MS
+): Promise<Response> {
+  const timeout = createTimeoutSignal(init.signal, timeoutMs);
+  try {
+    return await fetch(input, { ...init, signal: timeout.signal });
+  } catch (err) {
+    if (timeout.timedOut) {
+      throw new Error('اتصال به سرور کند است؛ لطفاً دوباره تلاش کنید.');
+    }
+    throw err;
+  } finally {
+    timeout.cleanup();
+  }
+}
+
 async function smartAuthFetch(url: string, options: RequestInit = {}): Promise<Response> {
   const headers = new Headers(options.headers);
   headers.set(CSRF_HEADER_NAME, CSRF_HEADER_VALUE);
@@ -29,11 +74,21 @@ async function smartAuthFetch(url: string, options: RequestInit = {}): Promise<R
 
   // If signed in with Firebase Auth (Google), use its verified Bearer ID token
   if (auth.currentUser) {
-    return authFetch(url, { ...options, headers });
+    const timeout = createTimeoutSignal(options.signal);
+    try {
+      return await authFetch(url, { ...options, headers, signal: timeout.signal });
+    } catch (err) {
+      if (timeout.timedOut) {
+        throw new Error('اتصال به سرور کند است؛ لطفاً دوباره تلاش کنید.');
+      }
+      throw err;
+    } finally {
+      timeout.cleanup();
+    }
   }
 
-  // Otherwise rely on the 14-day HttpOnly, Secure, SameSite=None, Partitioned session cookie
-  return fetch(url, { ...options, credentials: 'include', headers });
+  // Otherwise rely on the 14-day HttpOnly session cookie
+  return fetchWithTimeout(url, { ...options, credentials: 'include', headers });
 }
 
 export interface MarketplacePayload {
@@ -86,7 +141,7 @@ export interface OtpVerifyResponse {
 }
 
 export async function apiRequestOtp(phone: string): Promise<OtpRequestResponse> {
-  const res = await fetch('/api/auth/otp/request', {
+  const res = await fetchWithTimeout('/api/auth/otp/request', {
     method: 'POST',
     credentials: 'include',
     headers: {
@@ -103,7 +158,7 @@ export async function apiRequestOtp(phone: string): Promise<OtpRequestResponse> 
 }
 
 export async function apiVerifyOtp(phone: string, code: string): Promise<OtpVerifyResponse> {
-  const res = await fetch('/api/auth/otp/verify', {
+  const res = await fetchWithTimeout('/api/auth/otp/verify', {
     method: 'POST',
     credentials: 'include',
     headers: {
@@ -120,7 +175,7 @@ export async function apiVerifyOtp(phone: string, code: string): Promise<OtpVeri
 }
 
 export async function apiLogout(): Promise<void> {
-  await fetch('/api/auth/logout', {
+  await fetchWithTimeout('/api/auth/logout', {
     method: 'POST',
     credentials: 'include',
     headers: { [CSRF_HEADER_NAME]: CSRF_HEADER_VALUE },
@@ -135,7 +190,7 @@ export async function apiLogoutAll(): Promise<void> {
 }
 
 export async function fetchMarketplace(): Promise<MarketplacePayload> {
-  const res = await fetch('/api/marketplace');
+  const res = await fetchWithTimeout('/api/marketplace');
   if (!res.ok) {
     throw new Error('دریافت لیست کالاها از سرور ناموفق بود.');
   }
@@ -144,7 +199,7 @@ export async function fetchMarketplace(): Promise<MarketplacePayload> {
 
 export async function fetchExistingCookieSession(): Promise<UserBootstrapPayload | null> {
   try {
-    const res = await fetch('/api/me', {
+    const res = await fetchWithTimeout('/api/me', {
       credentials: 'include',
       headers: { [CSRF_HEADER_NAME]: CSRF_HEADER_VALUE },
     });
@@ -358,7 +413,7 @@ export async function apiMarkNotificationRead(notificationId: string) {
 
 // Public monetization tariffs
 export async function apiFetchMonetizationSettings(): Promise<MonetizationSettings> {
-  const res = await fetch('/api/monetization/settings');
+  const res = await fetchWithTimeout('/api/monetization/settings');
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || 'دریافت تعرفه‌ها ناموفق بود.');
   return data.settings;
@@ -473,7 +528,7 @@ export async function apiFetchMyBilling(): Promise<UserBillingPayload> {
 }
 
 export async function apiFetchActivePromos(): Promise<DiscountCodeItem[]> {
-  const res = await fetch('/api/promos/active');
+  const res = await fetchWithTimeout('/api/promos/active');
   const data = await res.json().catch(() => ({}));
   if (!res.ok) return [];
   return Array.isArray(data.promos) ? (data.promos as DiscountCodeItem[]) : [];
@@ -784,7 +839,7 @@ export async function apiAdminUpdateReportStatus(
 
 // Public & Admin CMS APIs
 export async function apiFetchCms(): Promise<SiteCmsPayload> {
-  const res = await fetch('/api/cms');
+  const res = await fetchWithTimeout('/api/cms');
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || 'دریافت محتوای سایت ناموفق بود.');
   return data as SiteCmsPayload;
