@@ -55,7 +55,7 @@ async function send(method: string, path: string, payload: unknown, cookie?: str
     headers: {
       'content-type': 'application/json',
       ...CSRF,
-      ...(cookie ? { cookie, origin: `http://127.0.0.1:3000` } : {}),
+      ...(cookie ? { cookie, origin: BASE } : {}),
     },
     body: JSON.stringify(payload),
   });

@@ -210,15 +210,36 @@ const otpRequestSchema = z.object({
 const otpVerifySchema = z.object({
   phone: z.string().min(8).max(20),
   code: z.string().min(4).max(10),
+  clientPlatform: z.enum(['web', 'mobile']).optional(),
 });
 
 async function startServer() {
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
-  app.use((_req, res, next) => {
+  app.use((req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    // CORS support for native/hybrid mobile apps sharing this backend & database
+    if (req.path.startsWith('/api/')) {
+      const origin = req.headers.origin;
+      if (origin) {
+        res.setHeader('Access-Control-Allow-Origin', origin);
+        res.setHeader('Vary', 'Origin');
+        res.setHeader('Access-Control-Allow-Credentials', 'true');
+      } else {
+        res.setHeader('Access-Control-Allow-Origin', '*');
+      }
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, PUT, DELETE, OPTIONS');
+      res.setHeader(
+        'Access-Control-Allow-Headers',
+        'Content-Type, Authorization, X-Client-Platform, Accept'
+      );
+      if (req.method === 'OPTIONS') {
+        res.status(204).end();
+        return;
+      }
+    }
     next();
   });
   app.use(express.json({ limit: '2mb' }));
@@ -551,7 +572,17 @@ async function startServer() {
       );
       setSessionCookie(res, rawSessionToken);
 
+      const isMobileClient =
+        parsed.data.clientPlatform === 'mobile' ||
+        String(req.headers['x-client-platform'] ?? '').toLowerCase() === 'mobile';
+
       res.json({
+        ...(isMobileClient
+          ? {
+              sessionToken: rawSessionToken,
+              expiresAt: expiresAt.toISOString(),
+            }
+          : {}),
         user: {
           id: String(user.id),
           uid: user.uid,
@@ -572,14 +603,22 @@ async function startServer() {
   });
 
   app.post('/api/auth/logout', async (req, res) => {
-    const rawToken = getSessionTokenFromRequest(req);
-    if (rawToken && !isValidCsrfRequest(req)) {
+    const authHeader = req.headers.authorization;
+    const bearerToken =
+      authHeader && authHeader.startsWith('Bearer ')
+        ? authHeader.slice('Bearer '.length).trim()
+        : '';
+    const cookieToken = getSessionTokenFromRequest(req);
+    if (!bearerToken && cookieToken && !isValidCsrfRequest(req)) {
       res.status(403).json({ error: 'درخواست خروج نامعتبر است.' });
       return;
     }
     try {
-      if (rawToken) {
-        await revokeUserSessionByHash(hashSessionToken(rawToken));
+      if (bearerToken && !bearerToken.includes('.')) {
+        await revokeUserSessionByHash(hashSessionToken(bearerToken));
+      }
+      if (cookieToken) {
+        await revokeUserSessionByHash(hashSessionToken(cookieToken));
       }
       clearSessionCookie(res);
       res.json({ ok: true });

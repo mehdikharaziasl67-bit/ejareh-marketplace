@@ -20,36 +20,72 @@ export interface AuthRequest extends Request {
   user?: AuthenticatedUser;
 }
 
+function getBearerToken(req: Request): string | null {
+  const authHeader = req.headers.authorization;
+  if (!authHeader || !authHeader.startsWith('Bearer ')) return null;
+  const token = authHeader.slice('Bearer '.length).trim();
+  return token || null;
+}
+
+async function resolveBearerUser(bearerToken: string): Promise<AuthenticatedUser | null> {
+  // 1) Try 14-day opaque OTP session token (used by native Mobile App clients sharing this DB)
+  // Opaque hex session tokens have no dots, whereas Firebase JWTs have 3 dot-separated segments.
+  if (!bearerToken.includes('.') && bearerToken.length >= 32) {
+    const sessionRecord = await findValidUserSession(hashSessionToken(bearerToken));
+    if (sessionRecord) {
+      return {
+        uid: sessionRecord.user.uid,
+        userId: sessionRecord.user.id,
+        email: sessionRecord.user.email || undefined,
+        name: sessionRecord.user.fullName,
+        phone: sessionRecord.user.phone ?? undefined,
+        provider: 'otp',
+      };
+    }
+    return null;
+  }
+
+  // 2) Try Firebase ID token (Google Sign-In on Web or Mobile)
+  try {
+    const decoded = await adminAuth.verifyIdToken(bearerToken);
+    return {
+      uid: decoded.uid,
+      email: decoded.email,
+      name: decoded.name,
+      phone: decoded.phone_number,
+      provider: 'firebase',
+    };
+  } catch (error) {
+    console.error('Error verifying Firebase token:', error);
+    return null;
+  }
+}
+
 export const requireAuth = async (
   req: AuthRequest,
   res: Response,
   next: NextFunction
 ): Promise<void> => {
-  // 1) Try Firebase ID token Bearer header (Google Sign-In)
-  const authHeader = req.headers.authorization;
-  if (authHeader && authHeader.startsWith('Bearer ')) {
-    const bearerToken = authHeader.slice('Bearer '.length).trim();
-    if (bearerToken) {
-      try {
-        const decoded = await adminAuth.verifyIdToken(bearerToken);
-        req.user = {
-          uid: decoded.uid,
-          email: decoded.email,
-          name: decoded.name,
-          phone: decoded.phone_number,
-          provider: 'firebase',
-        };
+  // 1) Try Authorization: Bearer <mobile-otp-session-token | firebase-id-token>
+  const bearerToken = getBearerToken(req);
+  if (bearerToken) {
+    try {
+      const user = await resolveBearerUser(bearerToken);
+      if (user) {
+        req.user = user;
         next();
         return;
-      } catch (error) {
-        console.error('Error verifying Firebase token:', error);
-        res.status(401).json({ error: 'نشست کاربری معتبر نیست یا منقضی شده است.' });
-        return;
       }
+      res.status(401).json({ error: 'نشست کاربری معتبر نیست یا منقضی شده است.' });
+      return;
+    } catch (error) {
+      console.error('Error verifying Bearer token:', error);
+      res.status(500).json({ error: 'خطا در بررسی نشست کاربری.' });
+      return;
     }
   }
 
-  // 2) Try HttpOnly 14-day opaque session cookie (Mobile OTP login)
+  // 2) Try HttpOnly 14-day opaque session cookie (Web Mobile OTP login)
   const sessionToken = getSessionTokenFromRequest(req);
   if (!sessionToken) {
     res.status(401).json({ error: 'برای انجام این عملیات باید وارد حساب کاربری شوید.' });
@@ -89,24 +125,17 @@ export const optionalAuth = async (
   _res: Response,
   next: NextFunction
 ): Promise<void> => {
-  const authHeader = req.headers.authorization;
-  if (authHeader && authHeader.startsWith('Bearer ')) {
-    const bearerToken = authHeader.slice('Bearer '.length).trim();
-    if (bearerToken) {
-      try {
-        const decoded = await adminAuth.verifyIdToken(bearerToken);
-        req.user = {
-          uid: decoded.uid,
-          email: decoded.email,
-          name: decoded.name,
-          phone: decoded.phone_number,
-          provider: 'firebase',
-        };
+  const bearerToken = getBearerToken(req);
+  if (bearerToken) {
+    try {
+      const user = await resolveBearerUser(bearerToken);
+      if (user) {
+        req.user = user;
         next();
         return;
-      } catch {
-        // Ignore invalid optional token and continue as guest
       }
+    } catch {
+      // Ignore invalid optional token and continue as guest
     }
   }
 
@@ -131,4 +160,3 @@ export const optionalAuth = async (
 
   next();
 };
-

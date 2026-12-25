@@ -12,6 +12,7 @@
     "lint": "tsc --noEmit",
     "db:push": "drizzle-kit push --config=src/db/drizzle.config.ts",
     "db:seed": "tsx scripts/seed.ts",
+    "db:seed:prod": "tsx scripts/seed-prod.ts",
     "test:smoke": "tsx scripts/smoke-test.ts"
   },
   "dependencies": {
