@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import {
   ArrowRight,
   Ban,
@@ -46,12 +46,44 @@ import type {
   SiteCmsSettings,
 } from '../../types/marketplace';
 import { formatToman, toPersianDigits } from '../../utils/format';
-import { AdminContentManager } from '../admin/AdminContentManager';
-import { AdminGuidesManager } from '../admin/AdminGuidesManager';
-import { AdminListingsQueue, type AdminListingUpdatePatch } from '../admin/AdminListingsQueue';
-import { AdminPromoSmsManager } from '../admin/AdminPromoSmsManager';
-import { AdminRevenuePanel } from '../admin/AdminRevenuePanel';
-import { AdminRulesManager } from '../admin/AdminRulesManager';
+import type { AdminListingUpdatePatch } from '../admin/AdminListingsQueue';
+
+// Per-tab code splitting: each admin tab panel loads on demand and
+// suspends behind AdminTabFallback instead of bloating the console chunk.
+const AdminContentManager = lazy(() =>
+  import('../admin/AdminContentManager').then((m) => ({ default: m.AdminContentManager }))
+);
+const AdminGuidesManager = lazy(() =>
+  import('../admin/AdminGuidesManager').then((m) => ({ default: m.AdminGuidesManager }))
+);
+const AdminListingsQueue = lazy(() =>
+  import('../admin/AdminListingsQueue').then((m) => ({ default: m.AdminListingsQueue }))
+);
+const AdminPromoSmsManager = lazy(() =>
+  import('../admin/AdminPromoSmsManager').then((m) => ({ default: m.AdminPromoSmsManager }))
+);
+const AdminRevenuePanel = lazy(() =>
+  import('../admin/AdminRevenuePanel').then((m) => ({ default: m.AdminRevenuePanel }))
+);
+const AdminRulesManager = lazy(() =>
+  import('../admin/AdminRulesManager').then((m) => ({ default: m.AdminRulesManager }))
+);
+
+/** Shown while a lazily-loaded admin tab chunk is fetching. */
+function AdminTabFallback() {
+  return (
+    <div
+      className="rounded-2xl border border-slate-200 dark:border-slate-700/60 bg-white dark:bg-slate-800/60 p-8 animate-pulse"
+      role="status"
+    >
+      <div className="h-5 w-48 rounded bg-slate-200 dark:bg-slate-700" />
+      <div className="mt-4 h-24 rounded bg-slate-200/70 dark:bg-slate-700/50" />
+      <p className="mt-4 text-center text-xs text-slate-500 dark:text-slate-400">
+        در حال بارگذاری…
+      </p>
+    </div>
+  );
+}
 
 interface AdminConsoleViewProps {
   onBack: () => void;
@@ -765,6 +797,7 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
 
           {/* TAB 0: REVENUE & FISCAL YEAR ANALYTICS */}
           {tab === 'revenue' && (
+            <Suspense fallback={<AdminTabFallback />}>
             <AdminRevenuePanel
               orders={data.orders}
               onOpenOrdersTab={(nextFilter) => {
@@ -772,6 +805,7 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                 setTab('orders');
               }}
             />
+            </Suspense>
           )}
 
           {/* TAB 1: MONETIZATION SETTINGS */}
@@ -1066,29 +1100,35 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
 
           {/* TAB: SITE CONTENT MANAGER */}
           {tab === 'content' && cms && (
+            <Suspense fallback={<AdminTabFallback />}>
             <AdminContentManager
               settings={cms.settings}
               onSaved={handleCmsSettingsSaved}
               onShowToast={onShowToast}
             />
+            </Suspense>
           )}
 
           {/* TAB: RULES MANAGER */}
           {tab === 'rules' && cms && (
+            <Suspense fallback={<AdminTabFallback />}>
             <AdminRulesManager
               rules={cms.rules}
               onRefresh={loadCms}
               onShowToast={onShowToast}
             />
+            </Suspense>
           )}
 
           {/* TAB: GUIDES / ARTICLES MANAGER */}
           {tab === 'guides' && cms && (
+            <Suspense fallback={<AdminTabFallback />}>
             <AdminGuidesManager
               guides={cms.guides}
               onRefresh={loadCms}
               onShowToast={onShowToast}
             />
+            </Suspense>
           )}
 
           {/* TAB 2: ORDERS & PAYMENTS */}
@@ -1904,6 +1944,7 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
 
           {/* TAB 4: LISTINGS APPROVAL QUEUE & SAFETY REPORTS */}
           {tab === 'listings' && (
+            <Suspense fallback={<AdminTabFallback />}>
             <AdminListingsQueue
               key={listingsQueueKey}
               listings={data.listings}
@@ -1922,14 +1963,17 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
               onDelete={handleDeleteListing}
               onReportStatus={handleReportStatus}
             />
+            </Suspense>
           )}
 
           {/* TAB: SMS NOTIFICATIONS & DISCOUNT CODES */}
           {tab === 'promos' && (
+            <Suspense fallback={<AdminTabFallback />}>
             <AdminPromoSmsManager
               onShowToast={onShowToast}
               onStatsChanged={() => void loadOverview()}
             />
+            </Suspense>
           )}
 
           {/* TAB 5: BLACKLIST */}

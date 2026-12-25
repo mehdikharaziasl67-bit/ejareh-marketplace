@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
 import { ArrowRight, Bell, Check, ChevronLeft, X } from 'lucide-react';
 import { auth, logOut, signInWithGoogle } from './lib/firebase.ts';
@@ -50,17 +50,44 @@ import { Footer } from './components/layout/Footer';
 import { Header } from './components/layout/Header';
 import { MobileBottomNav } from './components/layout/MobileBottomNav';
 import { MobilePrototypeFrame } from './components/mobile/MobilePrototypeFrame';
-import { AdminConsoleView } from './components/views/AdminConsoleView';
-import { ConceptComparisonView } from './components/views/ConceptComparisonView';
-import { DashboardView, type DashTab } from './components/views/DashboardView';
-import { GuidesView } from './components/views/GuidesView';
 import { HomeView } from './components/views/HomeView';
-import { LegalAndInfoView } from './components/views/LegalAndInfoView';
-import { ListingWizardView } from './components/views/ListingWizardView';
-import { MessagesView } from './components/views/MessagesView';
-import { ProductDetailView } from './components/views/ProductDetailView';
-import { SearchResultsView } from './components/views/SearchResultsView';
-import { TrustSafetyView } from './components/views/TrustSafetyView';
+import type { DashTab } from './components/views/DashboardView';
+
+// Route-level code splitting: every non-home view is loaded on demand so
+// the initial bundle only carries the landing shell (HomeView stays eager
+// for first paint). Lazy views suspend behind ViewLoadingFallback.
+const AdminConsoleView = lazy(() =>
+  import('./components/views/AdminConsoleView').then((m) => ({ default: m.AdminConsoleView }))
+);
+const ConceptComparisonView = lazy(() =>
+  import('./components/views/ConceptComparisonView').then((m) => ({
+    default: m.ConceptComparisonView,
+  }))
+);
+const DashboardView = lazy(() =>
+  import('./components/views/DashboardView').then((m) => ({ default: m.DashboardView }))
+);
+const GuidesView = lazy(() =>
+  import('./components/views/GuidesView').then((m) => ({ default: m.GuidesView }))
+);
+const LegalAndInfoView = lazy(() =>
+  import('./components/views/LegalAndInfoView').then((m) => ({ default: m.LegalAndInfoView }))
+);
+const ListingWizardView = lazy(() =>
+  import('./components/views/ListingWizardView').then((m) => ({ default: m.ListingWizardView }))
+);
+const MessagesView = lazy(() =>
+  import('./components/views/MessagesView').then((m) => ({ default: m.MessagesView }))
+);
+const ProductDetailView = lazy(() =>
+  import('./components/views/ProductDetailView').then((m) => ({ default: m.ProductDetailView }))
+);
+const SearchResultsView = lazy(() =>
+  import('./components/views/SearchResultsView').then((m) => ({ default: m.SearchResultsView }))
+);
+const TrustSafetyView = lazy(() =>
+  import('./components/views/TrustSafetyView').then((m) => ({ default: m.TrustSafetyView }))
+);
 
 function safeDecode(segment: string): string {
   try {
@@ -190,6 +217,30 @@ function mergeListingsById(prev: Listing[], incoming: Listing[]): Listing[] {
   const byId = new Map(prev.map((l) => [l.id, l]));
   for (const item of incoming) byId.set(item.id, item);
   return Array.from(byId.values());
+}
+
+/** Shown while a lazily-loaded view chunk is fetching. */
+function ViewLoadingFallback() {
+  return (
+    <div
+      className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16"
+      role="status"
+      aria-live="polite"
+    >
+      <div className="h-64 rounded-2xl bg-slate-200/70 dark:bg-slate-800/70 animate-pulse" />
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 mt-6">
+        {Array.from({ length: 3 }).map((_, i) => (
+          <div
+            key={i}
+            className="h-72 rounded-2xl bg-slate-200/70 dark:bg-slate-800/70 animate-pulse"
+          />
+        ))}
+      </div>
+      <p className="mt-6 text-center text-sm text-slate-500 dark:text-slate-400">
+        در حال بارگذاری…
+      </p>
+    </div>
+  );
 }
 
 export default function App() {
@@ -1552,10 +1603,12 @@ export default function App() {
             onSignOut={handleSignOut}
             onExitPreview={() => setMobilePreview(false)}
           >
-            {renderActiveView(true)}
+            <Suspense fallback={<ViewLoadingFallback />}>
+              {renderActiveView(true)}
+            </Suspense>
           </MobilePrototypeFrame>
         ) : (
-          renderActiveView(false)
+          <Suspense fallback={<ViewLoadingFallback />}>{renderActiveView(false)}</Suspense>
         )}
       </main>
 
