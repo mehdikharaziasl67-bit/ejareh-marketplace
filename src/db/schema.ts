@@ -2,6 +2,7 @@ import { relations } from 'drizzle-orm';
 import {
   bigint,
   boolean,
+  index,
   integer,
   jsonb,
   pgTable,
@@ -118,7 +119,11 @@ export const listings = pgTable('listings', {
   reviewedByUserId: integer('reviewed_by_user_id').references(() => users.id, { onDelete: 'set null' }),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
-});
+}, (table) => [
+  index('listings_status_expires_idx').on(table.status, table.expiresAt),
+  index('listings_owner_idx').on(table.ownerId),
+  index('listings_status_category_idx').on(table.status, table.categoryId),
+]);
 
 export const listingSpecs = pgTable('listing_specs', {
   id: serial('id').primaryKey(),
@@ -128,7 +133,7 @@ export const listingSpecs = pgTable('listing_specs', {
   label: text('label').notNull(),
   value: text('value').notNull(),
   sortOrder: integer('sort_order').notNull().default(0),
-});
+}, (table) => [index('listing_specs_listing_idx').on(table.listingId)]);
 
 export const favorites = pgTable(
   'favorites',
@@ -142,7 +147,10 @@ export const favorites = pgTable(
       .notNull(),
     createdAt: timestamp('created_at').defaultNow().notNull(),
   },
-  (table) => [uniqueIndex('favorites_user_listing_idx').on(table.userId, table.listingId)]
+  (table) => [
+    uniqueIndex('favorites_user_listing_idx').on(table.userId, table.listingId),
+    index('favorites_listing_idx').on(table.listingId),
+  ]
 );
 
 export const rentalRequests = pgTable('rental_requests', {
@@ -184,7 +192,12 @@ export const rentalRequests = pgTable('rental_requests', {
   reminderSent: boolean('reminder_sent').notNull().default(false),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
-});
+}, (table) => [
+  index('rental_requests_listing_idx').on(table.listingId),
+  index('rental_requests_renter_idx').on(table.renterId),
+  index('rental_requests_owner_idx').on(table.ownerId),
+  index('rental_requests_status_created_idx').on(table.status, table.createdAt),
+]);
 
 export const reviews = pgTable('reviews', {
   id: serial('id').primaryKey(),
@@ -199,7 +212,10 @@ export const reviews = pgTable('reviews', {
   verifiedRental: boolean('verified_rental').notNull().default(false),
   dateLabel: text('date_label').notNull(),
   createdAt: timestamp('created_at').defaultNow().notNull(),
-});
+}, (table) => [
+  index('reviews_listing_idx').on(table.listingId),
+  index('reviews_author_idx').on(table.authorId),
+]);
 
 export const conversations = pgTable(
   'conversations',
@@ -219,6 +235,8 @@ export const conversations = pgTable(
   },
   (table) => [
     uniqueIndex('conversations_unique_idx').on(table.listingId, table.renterId, table.ownerId),
+    index('conversations_renter_idx').on(table.renterId),
+    index('conversations_owner_idx').on(table.ownerId),
   ]
 );
 
@@ -234,7 +252,9 @@ export const messages = pgTable('messages', {
   imageUrl: text('image_url'),
   isRentalShortcut: boolean('is_rental_shortcut').notNull().default(false),
   createdAt: timestamp('created_at').defaultNow().notNull(),
-});
+}, (table) => [
+  index('messages_conversation_created_idx').on(table.conversationId, table.createdAt),
+]);
 
 export const notifications = pgTable('notifications', {
   id: serial('id').primaryKey(),
@@ -246,7 +266,10 @@ export const notifications = pgTable('notifications', {
   type: text('type').notNull().default('system'), // 'request' | 'message' | 'system' | 'safety'
   read: boolean('read').notNull().default(false),
   createdAt: timestamp('created_at').defaultNow().notNull(),
-});
+}, (table) => [
+  index('notifications_user_read_idx').on(table.userId, table.read),
+  index('notifications_user_created_idx').on(table.userId, table.createdAt),
+]);
 
 export const safetyReports = pgTable('safety_reports', {
   id: serial('id').primaryKey(),
@@ -256,7 +279,9 @@ export const safetyReports = pgTable('safety_reports', {
   description: text('description').notNull(),
   status: text('status').notNull().default('open'), // 'open' | 'reviewing' | 'resolved'
   createdAt: timestamp('created_at').defaultNow().notNull(),
-});
+}, (table) => [
+  index('safety_reports_status_created_idx').on(table.status, table.createdAt),
+]);
 
 export const otpCodes = pgTable('otp_codes', {
   id: serial('id').primaryKey(),
@@ -266,7 +291,9 @@ export const otpCodes = pgTable('otp_codes', {
   attempts: integer('attempts').notNull().default(0),
   consumed: boolean('consumed').notNull().default(false),
   createdAt: timestamp('created_at').defaultNow().notNull(),
-});
+}, (table) => [
+  index('otp_codes_phone_consumed_idx').on(table.phone, table.consumed, table.expiresAt),
+]);
 
 export const userSessions = pgTable(
   'user_sessions',
@@ -282,7 +309,10 @@ export const userSessions = pgTable(
     revokedAt: timestamp('revoked_at'),
     createdAt: timestamp('created_at').defaultNow().notNull(),
   },
-  (table) => [uniqueIndex('user_sessions_token_hash_idx').on(table.tokenHash)]
+  (table) => [
+    uniqueIndex('user_sessions_token_hash_idx').on(table.tokenHash),
+    index('user_sessions_user_expires_idx').on(table.userId, table.expiresAt),
+  ]
 );
 
 // Layer 5: Two-way renter ratings (owners rate renters on punctuality & care)
@@ -305,7 +335,11 @@ export const renterReviews = pgTable(
     comment: text('comment').notNull().default(''),
     createdAt: timestamp('created_at').defaultNow().notNull(),
   },
-  (table) => [uniqueIndex('renter_reviews_request_idx').on(table.requestId)]
+  (table) => [
+    uniqueIndex('renter_reviews_request_idx').on(table.requestId),
+    index('renter_reviews_renter_idx').on(table.renterId),
+    index('renter_reviews_owner_idx').on(table.ownerId),
+  ]
 );
 
 // Layer 5: Blacklist for verified fraud/non-return offenders
@@ -316,7 +350,10 @@ export const blacklistEntries = pgTable('blacklist_entries', {
   reason: text('reason').notNull(),
   addedByUserId: integer('added_by_user_id').references(() => users.id, { onDelete: 'set null' }),
   createdAt: timestamp('created_at').defaultNow().notNull(),
-});
+}, (table) => [
+  index('blacklist_phone_idx').on(table.phone),
+  index('blacklist_national_code_idx').on(table.nationalCode),
+]);
 
 // Site-Owner Monetization Settings (single row id = 1, editable from admin console)
 export const monetizationSettings = pgTable('monetization_settings', {
@@ -369,7 +406,11 @@ export const paymentOrders = pgTable('payment_orders', {
   adminNote: text('admin_note'),
   paidAt: timestamp('paid_at'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
-});
+}, (table) => [
+  index('payment_orders_user_created_idx').on(table.userId, table.createdAt),
+  index('payment_orders_status_created_idx').on(table.status, table.createdAt),
+  index('payment_orders_listing_idx').on(table.listingId),
+]);
 
 // SMS notification audit log (tracks Melipayamak deliveries & queued reminders)
 export const smsLogs = pgTable('sms_logs', {
@@ -382,7 +423,10 @@ export const smsLogs = pgTable('sms_logs', {
   status: text('status').notNull().default('queued_not_configured'), // 'sent' | 'failed' | 'queued_not_configured'
   providerDetail: text('provider_detail'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
-});
+}, (table) => [
+  index('sms_logs_created_idx').on(table.createdAt),
+  index('sms_logs_user_created_idx').on(table.userId, table.createdAt),
+]);
 
 // Promotional discount codes / campaigns managed from admin panel
 export const discountCodes = pgTable('discount_codes', {
@@ -416,7 +460,9 @@ export const discountRedemptions = pgTable('discount_redemptions', {
   orderId: integer('order_id').references(() => paymentOrders.id, { onDelete: 'set null' }),
   discountAmount: bigint('discount_amount', { mode: 'number' }).notNull(),
   createdAt: timestamp('created_at').defaultNow().notNull(),
-});
+}, (table) => [
+  index('discount_redemptions_code_user_idx').on(table.discountCodeId, table.userId),
+]);
 
 // Admin-managed site settings, announcement banner, hero copy, and contact info (single row id = 1)
 export const siteSettings = pgTable('site_settings', {

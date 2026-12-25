@@ -219,8 +219,8 @@ export async function getMarketplaceData() {
         reviewCount: number;
         responseTime: string;
         verified: boolean;
-        kycStatus?: string;
-        isBlacklisted?: boolean;
+        // NOTE: kycStatus / isBlacklisted are intentionally NOT part of the
+        // public marketplace payload (admin-only, via /api/admin/overview).
         renterRating?: number;
         renterReviewCount?: number;
         identityVerifiedAt?: string;
@@ -255,8 +255,6 @@ export async function getMarketplaceData() {
         reviewCount: ownerReviews.length,
         responseTime: u.responseTime,
         verified: u.verified,
-        kycStatus: u.kycStatus,
-        isBlacklisted: u.isBlacklisted,
         renterRating: u.renterRating,
         renterReviewCount: u.renterReviewCount,
         identityVerifiedAt: u.verificationNote ?? undefined,

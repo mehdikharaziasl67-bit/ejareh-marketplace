@@ -3,15 +3,23 @@ import type { AuthRequest } from '../middleware/auth.ts';
 import { getUserByUid } from '../db/repository.ts';
 import { normalizeIranPhone } from './melipayamak.ts';
 
-// Verified owner email for initial admin access (can be overridden/extended via ADMIN_EMAILS / ADMIN_PHONES env vars)
-const DEFAULT_OWNER_ADMIN_EMAILS = ['mehdi.kharazi.asl67@gmail.com'];
+// Admin access is granted via the ADMIN_EMAILS / ADMIN_PHONES env vars
+// (see .env.example) or the users.is_admin database flag. There is intentionally
+// no hardcoded fallback admin email: set ADMIN_EMAILS in production secrets.
+let warnedMissingAdminAllowlist = false;
 
 export function getAdminEmailAllowlist(): Set<string> {
   const fromEnv = (process.env.ADMIN_EMAILS || '')
     .split(',')
     .map((e) => e.trim().toLowerCase())
     .filter(Boolean);
-  return new Set([...DEFAULT_OWNER_ADMIN_EMAILS, ...fromEnv]);
+  if (fromEnv.length === 0 && process.env.NODE_ENV === 'production' && !warnedMissingAdminAllowlist) {
+    warnedMissingAdminAllowlist = true;
+    console.warn(
+      '[security] ADMIN_EMAILS is not set in production. Admin access will rely solely on the users.is_admin database flag. Set ADMIN_EMAILS to the owner email(s) in secrets.'
+    );
+  }
+  return new Set(fromEnv);
 }
 
 export function getAdminPhoneAllowlist(): Set<string> {

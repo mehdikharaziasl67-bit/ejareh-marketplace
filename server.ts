@@ -36,6 +36,7 @@ import {
   updateUserProfile,
 } from './src/db/repository.ts';
 import {
+  assertJwtSecretConfigured,
   hashOtpCode,
   verifyOtpHash,
 } from './src/lib/jwt.ts';
@@ -213,27 +214,85 @@ const otpVerifySchema = z.object({
   clientPlatform: z.enum(['web', 'mobile']).optional(),
 });
 
+// --- CORS allowlist -------------------------------------------------------
+// Never reflect arbitrary Origin values with credentials: only origins that
+// are explicitly configured (CORS_ALLOWED_ORIGINS / APP_URL), same-origin
+// requests, and — outside production — local/preview hosts are allowed.
+function getConfiguredCorsOrigins(): Set<string> {
+  const origins = new Set<string>();
+  const addOrigin = (raw: string) => {
+    const value = raw.trim().replace(/\/$/, '');
+    if (!value) return;
+    try {
+      origins.add(new URL(value).origin);
+    } catch {
+      origins.add(value);
+    }
+  };
+  (process.env.CORS_ALLOWED_ORIGINS || '').split(',').forEach(addOrigin);
+  if (process.env.APP_URL) addOrigin(process.env.APP_URL);
+  return origins;
+}
+
+function isCorsOriginAllowed(origin: string, host: string | undefined): boolean {
+  if (getConfiguredCorsOrigins().has(origin)) return true;
+  try {
+    const parsed = new URL(origin);
+    if (host && parsed.host === host) return true;
+    if (process.env.NODE_ENV !== 'production') {
+      const hostname = parsed.hostname.toLowerCase();
+      if (hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '::1') return true;
+      if (hostname.endsWith('.e2b.app')) return true;
+    }
+  } catch {
+    return false;
+  }
+  return false;
+}
+
+// --- Safe client error messages ------------------------------------------
+// Route handlers must never leak raw internal error text (PostgreSQL/driver
+// messages, stack details, internal codes) to clients. Domain errors thrown
+// by the repository layer with fully Persian/Arabic user-facing messages are
+// safe to show; anything else is logged server-side and replaced with the
+// generic Persian fallback message for that endpoint.
+const SAFE_CLIENT_ERROR_PATTERN = /^[\u0600-\u06FF0-9\s\u200C«».,;:!?؟()\/\-—–·]+$/u;
+function getSafeClientErrorMessage(error: unknown, fallback: string): string {
+  if (error instanceof Error) {
+    const message = error.message.trim();
+    if (message.length > 0 && message.length <= 300 && SAFE_CLIENT_ERROR_PATTERN.test(message)) {
+      return message;
+    }
+  }
+  console.error('[api] returning generic 500 to client; internal error:', error);
+  return fallback;
+}
+
 async function startServer() {
+  // Fail fast in production without a stable JWT_SECRET (see src/lib/jwt.ts).
+  assertJwtSecretConfigured();
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
   app.use((req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
-    // CORS support for native/hybrid mobile apps sharing this backend & database
+    // CORS for the web app and native/hybrid mobile apps sharing this backend.
+    // Credentialed cross-origin browser requests are allowed only from
+    // allowlisted origins (CORS_ALLOWED_ORIGINS / APP_URL / same-origin).
+    // Requests without an Origin header (native apps, curl, same-origin
+    // navigation) do not need CORS headers and are unaffected.
     if (req.path.startsWith('/api/')) {
+      res.setHeader('Vary', 'Origin');
       const origin = req.headers.origin;
-      if (origin) {
+      if (origin && isCorsOriginAllowed(origin, req.headers.host)) {
         res.setHeader('Access-Control-Allow-Origin', origin);
-        res.setHeader('Vary', 'Origin');
         res.setHeader('Access-Control-Allow-Credentials', 'true');
-      } else {
-        res.setHeader('Access-Control-Allow-Origin', '*');
       }
       res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, PUT, DELETE, OPTIONS');
       res.setHeader(
         'Access-Control-Allow-Headers',
-        'Content-Type, Authorization, X-Client-Platform, Accept'
+        'Content-Type, Authorization, X-Client-Platform, X-Requested-With, Accept'
       );
       if (req.method === 'OPTIONS') {
         res.status(204).end();
@@ -242,7 +301,9 @@ async function startServer() {
     }
     next();
   });
-  app.use(express.json({ limit: '2mb' }));
+  // 5mb accommodates base64 photos: handover allows 6 photos x 460k chars
+  // (~2.8MB) and listing creation up to 8 images x 450k (~3.6MB), plus JSON overhead.
+  app.use(express.json({ limit: '5mb' }));
 
   // Lightweight zero-dependency IP rate limiter for sensitive endpoints
   const createRateLimiter = (maxRequests: number, windowMs: number, message: string) => {
@@ -412,6 +473,7 @@ async function startServer() {
 
       res.type('application/xml; charset=utf-8').send(xml);
     } catch (error) {
+      console.error('Sitemap generation failed:', error);
       res.status(500).type('text/plain; charset=utf-8').send('Failed to generate sitemap');
     }
   });
@@ -422,7 +484,7 @@ async function startServer() {
       res.json(data);
     } catch (error) {
       res.status(500).json({
-        error: error instanceof Error ? error.message : 'خطای سرور در دریافت اطلاعات بازار',
+        error: getSafeClientErrorMessage(error, 'خطای سرور در دریافت اطلاعات بازار'),
       });
     }
   });
@@ -448,7 +510,7 @@ async function startServer() {
       res.status(201).json({ report: created });
     } catch (error) {
       res.status(500).json({
-        error: error instanceof Error ? error.message : 'ثبت گزارش ناموفق بود.',
+        error: getSafeClientErrorMessage(error, 'ثبت گزارش ناموفق بود.'),
       });
     }
   });
@@ -515,7 +577,7 @@ async function startServer() {
       });
     } catch (error) {
       res.status(500).json({
-        error: error instanceof Error ? error.message : 'خطا در ثبت درخواست کد تایید',
+        error: getSafeClientErrorMessage(error, 'خطا در ثبت درخواست کد تایید'),
       });
     }
   });
@@ -597,7 +659,7 @@ async function startServer() {
       });
     } catch (error) {
       res.status(500).json({
-        error: error instanceof Error ? error.message : 'خطا در تایید کد ورود',
+        error: getSafeClientErrorMessage(error, 'خطا در تایید کد ورود'),
       });
     }
   });
@@ -624,7 +686,7 @@ async function startServer() {
       res.json({ ok: true });
     } catch (error) {
       res.status(500).json({
-        error: error instanceof Error ? error.message : 'خطا در خروج از حساب کاربری',
+        error: getSafeClientErrorMessage(error, 'خطا در خروج از حساب کاربری'),
       });
     }
   });
@@ -642,7 +704,7 @@ async function startServer() {
       res.json({ ok: true });
     } catch (error) {
       res.status(500).json({
-        error: error instanceof Error ? error.message : 'خطا در خروج از همه دستگاه‌ها',
+        error: getSafeClientErrorMessage(error, 'خطا در خروج از همه دستگاه‌ها'),
       });
     }
   });
@@ -689,7 +751,7 @@ async function startServer() {
       });
     } catch (error) {
       res.status(500).json({
-        error: error instanceof Error ? error.message : 'خطا در همگام‌سازی حساب کاربری',
+        error: getSafeClientErrorMessage(error, 'خطا در همگام‌سازی حساب کاربری'),
       });
     }
   });
@@ -728,7 +790,7 @@ async function startServer() {
         },
       });
     } catch (error) {
-      res.status(500).json({ error: error instanceof Error ? error.message : 'خطا در بروزرسانی پروفایل' });
+      res.status(500).json({ error: getSafeClientErrorMessage(error, 'خطا در بروزرسانی پروفایل') });
     }
   });
 
@@ -752,7 +814,7 @@ async function startServer() {
         res.status(403).json({ error: 'حساب شما به دلیل مسدودی در لیست سیاه مجاز به ثبت آگهی نیست.' });
         return;
       }
-      res.status(500).json({ error: error instanceof Error ? error.message : 'خطا در ثبت آگهی' });
+      res.status(500).json({ error: getSafeClientErrorMessage(error, 'خطا در ثبت آگهی') });
     }
   });
 
@@ -767,7 +829,7 @@ async function startServer() {
       const reports = await getUserSafetyReports(user.id);
       res.json({ reports });
     } catch (error) {
-      res.status(500).json({ error: error instanceof Error ? error.message : 'خطا در دریافت گزارش‌ها' });
+      res.status(500).json({ error: getSafeClientErrorMessage(error, 'خطا در دریافت گزارش‌ها') });
     }
   });
 
@@ -787,7 +849,7 @@ async function startServer() {
       }
       res.json({ listing: updated });
     } catch (error) {
-      res.status(500).json({ error: error instanceof Error ? error.message : 'خطا در ویرایش آگهی' });
+      res.status(500).json({ error: getSafeClientErrorMessage(error, 'خطا در ویرایش آگهی') });
     }
   });
 
@@ -811,7 +873,7 @@ async function startServer() {
       }
       res.status(201).json(result);
     } catch (error) {
-      res.status(500).json({ error: error instanceof Error ? error.message : 'خطا در ثبت نظر' });
+      res.status(500).json({ error: getSafeClientErrorMessage(error, 'خطا در ثبت نظر') });
     }
   });
 
@@ -830,7 +892,7 @@ async function startServer() {
       }
       res.json({ deleted: true });
     } catch (error) {
-      res.status(500).json({ error: error instanceof Error ? error.message : 'خطا در حذف آگهی' });
+      res.status(500).json({ error: getSafeClientErrorMessage(error, 'خطا در حذف آگهی') });
     }
   });
 
@@ -845,7 +907,7 @@ async function startServer() {
       const result = await toggleFavoriteRecord(user.id, listingId);
       res.json(result);
     } catch (error) {
-      res.status(500).json({ error: error instanceof Error ? error.message : 'خطا در تغییر نشان‌شده' });
+      res.status(500).json({ error: getSafeClientErrorMessage(error, 'خطا در تغییر نشان‌شده') });
     }
   });
 
@@ -879,7 +941,7 @@ async function startServer() {
         });
         return;
       }
-      res.status(500).json({ error: error instanceof Error ? error.message : 'خطا در ثبت درخواست اجاره' });
+      res.status(500).json({ error: getSafeClientErrorMessage(error, 'خطا در ثبت درخواست اجاره') });
     }
   });
 
@@ -907,7 +969,7 @@ async function startServer() {
         res.status(400).json({ error: 'این تغییر وضعیت برای نقش یا مرحله فعلی مجاز نیست.' });
         return;
       }
-      res.status(500).json({ error: error instanceof Error ? error.message : 'خطا در تغییر وضعیت' });
+      res.status(500).json({ error: getSafeClientErrorMessage(error, 'خطا در تغییر وضعیت') });
     }
   });
 
@@ -918,7 +980,7 @@ async function startServer() {
       const data = await getUserNotifications(user.id);
       res.json(data);
     } catch (error) {
-      res.status(500).json({ error: error instanceof Error ? error.message : 'خطا در دریافت اعلان‌ها' });
+      res.status(500).json({ error: getSafeClientErrorMessage(error, 'خطا در دریافت اعلان‌ها') });
     }
   });
 
@@ -928,7 +990,7 @@ async function startServer() {
       await markAllNotificationsRead(user.id);
       res.json({ ok: true });
     } catch (error) {
-      res.status(500).json({ error: error instanceof Error ? error.message : 'خطا در بروزرسانی اعلان‌ها' });
+      res.status(500).json({ error: getSafeClientErrorMessage(error, 'خطا در بروزرسانی اعلان‌ها') });
     }
   });
 
@@ -947,7 +1009,7 @@ async function startServer() {
       }
       res.json({ ok: true });
     } catch (error) {
-      res.status(500).json({ error: error instanceof Error ? error.message : 'خطا در ثبت وضعیت اعلان' });
+      res.status(500).json({ error: getSafeClientErrorMessage(error, 'خطا در ثبت وضعیت اعلان') });
     }
   });
 
@@ -967,7 +1029,7 @@ async function startServer() {
       const list = await getUserConversations(user.id);
       res.json({ conversationId: String(conv.id), conversations: list });
     } catch (error) {
-      res.status(500).json({ error: error instanceof Error ? error.message : 'خطا در ایجاد گفتگو' });
+      res.status(500).json({ error: getSafeClientErrorMessage(error, 'خطا در ایجاد گفتگو') });
     }
   });
 
@@ -995,7 +1057,7 @@ async function startServer() {
         res.status(400).json({ error: 'متن یا تصویر معتبر برای ارسال پیام وارد کنید.' });
         return;
       }
-      res.status(500).json({ error: error instanceof Error ? error.message : 'خطا در ارسال پیام' });
+      res.status(500).json({ error: getSafeClientErrorMessage(error, 'خطا در ارسال پیام') });
     }
   });
 
@@ -1029,7 +1091,7 @@ async function startServer() {
         },
       });
     } catch (error) {
-      res.status(500).json({ error: error instanceof Error ? error.message : 'خطا در دریافت تعرفه‌ها' });
+      res.status(500).json({ error: getSafeClientErrorMessage(error, 'خطا در دریافت تعرفه‌ها') });
     }
   });
 
@@ -1039,7 +1101,7 @@ async function startServer() {
       const promos = await getPublicPromoCodes();
       res.json({ promos });
     } catch (error) {
-      res.status(500).json({ error: error instanceof Error ? error.message : 'خطا در دریافت طرح‌های تشویقی' });
+      res.status(500).json({ error: getSafeClientErrorMessage(error, 'خطا در دریافت طرح‌های تشویقی') });
     }
   });
 
@@ -1049,7 +1111,7 @@ async function startServer() {
       const payload = await getPublicCmsPayload();
       res.json(payload);
     } catch (error) {
-      res.status(500).json({ error: error instanceof Error ? error.message : 'خطا در دریافت محتوای سایت' });
+      res.status(500).json({ error: getSafeClientErrorMessage(error, 'خطا در دریافت محتوای سایت') });
     }
   });
 
@@ -1088,7 +1150,7 @@ async function startServer() {
         res.status(403).json({ error: 'این کد ملی در لیست سیاه سیستم مسدود شده است.' });
         return;
       }
-      res.status(500).json({ error: error instanceof Error ? error.message : 'خطا در ثبت احراز هویت' });
+      res.status(500).json({ error: getSafeClientErrorMessage(error, 'خطا در ثبت احراز هویت') });
     }
   });
 
@@ -1119,7 +1181,7 @@ async function startServer() {
         res.status(403).json({ error: 'دسترسی به این صورت‌جلسه ندارید.' });
         return;
       }
-      res.status(500).json({ error: error instanceof Error ? error.message : 'خطا در ثبت صورت‌جلسه تحویل' });
+      res.status(500).json({ error: getSafeClientErrorMessage(error, 'خطا در ثبت صورت‌جلسه تحویل') });
     }
   });
 
@@ -1143,7 +1205,7 @@ async function startServer() {
         res.status(403).json({ error: 'دسترسی به این صورت‌جلسه ندارید.' });
         return;
       }
-      res.status(500).json({ error: error instanceof Error ? error.message : 'خطا در ثبت صورت‌جلسه بازگشت' });
+      res.status(500).json({ error: getSafeClientErrorMessage(error, 'خطا در ثبت صورت‌جلسه بازگشت') });
     }
   });
 
@@ -1181,7 +1243,7 @@ async function startServer() {
         res.status(400).json({ error: 'در وضعیت فعلی درخواست امکان ثبت تمدید وجود ندارد.' });
         return;
       }
-      res.status(400).json({ error: error instanceof Error ? error.message : 'خطا در بررسی تمدید' });
+      res.status(400).json({ error: getSafeClientErrorMessage(error, 'خطا در بررسی تمدید') });
     }
   });
 
@@ -1204,7 +1266,7 @@ async function startServer() {
         res.status(403).json({ error: 'فقط مالک می‌تواند یادآوری بازگشت ارسال کند.' });
         return;
       }
-      res.status(500).json({ error: error instanceof Error ? error.message : 'خطا در ارسال یادآوری' });
+      res.status(500).json({ error: getSafeClientErrorMessage(error, 'خطا در ارسال یادآوری') });
     }
   });
 
@@ -1250,7 +1312,7 @@ async function startServer() {
       const data = await getUserOrdersAndListings(user.id);
       res.json(data);
     } catch (error) {
-      res.status(500).json({ error: error instanceof Error ? error.message : 'خطا در دریافت سوابق مالی' });
+      res.status(500).json({ error: getSafeClientErrorMessage(error, 'خطا در دریافت سوابق مالی') });
     }
   });
 
@@ -1300,7 +1362,7 @@ async function startServer() {
         finalAmount: result.finalAmount,
       });
     } catch (error) {
-      res.status(500).json({ error: error instanceof Error ? error.message : 'خطا در بررسی کد تخفیف' });
+      res.status(500).json({ error: getSafeClientErrorMessage(error, 'خطا در بررسی کد تخفیف') });
     }
   });
 
@@ -1330,7 +1392,7 @@ async function startServer() {
         res.status(400).json({ error: error.message.slice('COUPON:'.length) });
         return;
       }
-      res.status(500).json({ error: error instanceof Error ? error.message : 'خطا در ثبت سفارش' });
+      res.status(500).json({ error: getSafeClientErrorMessage(error, 'خطا در ثبت سفارش') });
     }
   });
 
@@ -1384,7 +1446,7 @@ async function startServer() {
         res.status(400).json({ error: error.message.slice('VALIDATION:'.length) });
         return;
       }
-      res.status(500).json({ error: error instanceof Error ? error.message : 'خطا در ثبت کد پیگیری' });
+      res.status(500).json({ error: getSafeClientErrorMessage(error, 'خطا در ثبت کد پیگیری') });
     }
   });
 
@@ -1459,7 +1521,7 @@ async function startServer() {
         redirectUrl: initResult.redirectUrl,
       });
     } catch (error) {
-      const code = error instanceof Error ? error.message : '';
+      const code = getSafeClientErrorMessage(error, '');
       if (code === 'GATEWAY_NOT_CONFIGURED') {
         res.status(503).json({ error: 'کد مرچنت درگاه روی سرور تنظیم نشده است.' });
         return;
@@ -1557,7 +1619,7 @@ async function startServer() {
         },
       });
     } catch (error) {
-      res.status(500).json({ error: error instanceof Error ? error.message : 'خطا در دریافت اطلاعات پنل مدیریت' });
+      res.status(500).json({ error: getSafeClientErrorMessage(error, 'خطا در دریافت اطلاعات پنل مدیریت') });
     }
   });
 
@@ -1596,7 +1658,7 @@ async function startServer() {
       const updated = await updateMonetizationSettingsRow(parsed.data);
       res.json({ ok: true, settings: updated });
     } catch (error) {
-      res.status(500).json({ error: error instanceof Error ? error.message : 'خطا در ذخیره تنظیمات' });
+      res.status(500).json({ error: getSafeClientErrorMessage(error, 'خطا در ذخیره تنظیمات') });
     }
   });
 
@@ -1613,7 +1675,7 @@ async function startServer() {
         smsTemplates: getSmsTemplatesStatus(),
       });
     } catch (error) {
-      res.status(500).json({ error: error instanceof Error ? error.message : 'خطا در دریافت اطلاعات پیامک و تخفیف' });
+      res.status(500).json({ error: getSafeClientErrorMessage(error, 'خطا در دریافت اطلاعات پیامک و تخفیف') });
     }
   });
 
@@ -1660,7 +1722,7 @@ async function startServer() {
       }
       res.json({ ok: true });
     } catch (error) {
-      res.status(500).json({ error: error instanceof Error ? error.message : 'خطا در تغییر وضعیت کد تخفیف' });
+      res.status(500).json({ error: getSafeClientErrorMessage(error, 'خطا در تغییر وضعیت کد تخفیف') });
     }
   });
 
@@ -1678,7 +1740,7 @@ async function startServer() {
       }
       res.json({ ok: true });
     } catch (error) {
-      res.status(500).json({ error: error instanceof Error ? error.message : 'خطا در حذف کد تخفیف' });
+      res.status(500).json({ error: getSafeClientErrorMessage(error, 'خطا در حذف کد تخفیف') });
     }
   });
 
@@ -1687,7 +1749,7 @@ async function startServer() {
       const result = await sendPreExpiryRenewalReminders();
       res.json({ ok: true, ...result });
     } catch (error) {
-      res.status(500).json({ error: error instanceof Error ? error.message : 'خطا در اجرای یادآوری تمدید' });
+      res.status(500).json({ error: getSafeClientErrorMessage(error, 'خطا در اجرای یادآوری تمدید') });
     }
   });
 
@@ -1713,7 +1775,7 @@ async function startServer() {
         res.status(400).json({ error: 'متن پیام اضطراری باید حداقل ۵ حرف باشد.' });
         return;
       }
-      res.status(500).json({ error: error instanceof Error ? error.message : 'خطا در ارسال پیامک اضطراری' });
+      res.status(500).json({ error: getSafeClientErrorMessage(error, 'خطا در ارسال پیامک اضطراری') });
     }
   });
 
@@ -1736,7 +1798,7 @@ async function startServer() {
       }
       res.json({ ok: true, order: updated });
     } catch (error) {
-      res.status(500).json({ error: error instanceof Error ? error.message : 'خطا در بررسی سفارش' });
+      res.status(500).json({ error: getSafeClientErrorMessage(error, 'خطا در بررسی سفارش') });
     }
   });
 
@@ -1759,7 +1821,7 @@ async function startServer() {
       }
       res.json({ ok: true });
     } catch (error) {
-      res.status(500).json({ error: error instanceof Error ? error.message : 'خطا در بروزرسانی احراز هویت' });
+      res.status(500).json({ error: getSafeClientErrorMessage(error, 'خطا در بروزرسانی احراز هویت') });
     }
   });
 
@@ -1784,7 +1846,7 @@ async function startServer() {
       });
       res.json(result);
     } catch (error) {
-      res.status(500).json({ error: error instanceof Error ? error.message : 'خطا در ثبت لیست سیاه' });
+      res.status(500).json({ error: getSafeClientErrorMessage(error, 'خطا در ثبت لیست سیاه') });
     }
   });
 
@@ -1802,7 +1864,7 @@ async function startServer() {
       }
       res.json({ ok: true });
     } catch (error) {
-      res.status(500).json({ error: error instanceof Error ? error.message : 'خطا در حذف از لیست سیاه' });
+      res.status(500).json({ error: getSafeClientErrorMessage(error, 'خطا در حذف از لیست سیاه') });
     }
   });
 
@@ -1822,7 +1884,7 @@ async function startServer() {
       }
       res.json({ ok: true });
     } catch (error) {
-      res.status(500).json({ error: error instanceof Error ? error.message : 'خطا در بروزرسانی گزارش' });
+      res.status(500).json({ error: getSafeClientErrorMessage(error, 'خطا در بروزرسانی گزارش') });
     }
   });
 
@@ -1864,7 +1926,7 @@ async function startServer() {
       }
       res.json({ ok: true });
     } catch (error) {
-      res.status(500).json({ error: error instanceof Error ? error.message : 'خطا در بروزرسانی آگهی' });
+      res.status(500).json({ error: getSafeClientErrorMessage(error, 'خطا در بروزرسانی آگهی') });
     }
   });
 
@@ -1899,7 +1961,7 @@ async function startServer() {
       }
       res.json({ ok: true, status: updated.status });
     } catch (error) {
-      res.status(500).json({ error: error instanceof Error ? error.message : 'خطا در بررسی آگهی' });
+      res.status(500).json({ error: getSafeClientErrorMessage(error, 'خطا در بررسی آگهی') });
     }
   });
 
@@ -1919,7 +1981,7 @@ async function startServer() {
       const count = await adminBulkReviewListings(parsed.data.listingIds, admin.id, parsed.data.action);
       res.json({ ok: true, count });
     } catch (error) {
-      res.status(500).json({ error: error instanceof Error ? error.message : 'خطا در عملیات گروهی آگهی‌ها' });
+      res.status(500).json({ error: getSafeClientErrorMessage(error, 'خطا در عملیات گروهی آگهی‌ها') });
     }
   });
 
@@ -1937,7 +1999,7 @@ async function startServer() {
       }
       res.json({ ok: true });
     } catch (error) {
-      res.status(500).json({ error: error instanceof Error ? error.message : 'خطا در حذف آگهی' });
+      res.status(500).json({ error: getSafeClientErrorMessage(error, 'خطا در حذف آگهی') });
     }
   });
 
@@ -1973,7 +2035,7 @@ async function startServer() {
         res.status(400).json({ error: 'نمی‌توانید دسترسی مدیریت حساب خودتان را لغو کنید.' });
         return;
       }
-      res.status(500).json({ error: error instanceof Error ? error.message : 'خطا در بروزرسانی کاربر' });
+      res.status(500).json({ error: getSafeClientErrorMessage(error, 'خطا در بروزرسانی کاربر') });
     }
   });
 
@@ -2001,7 +2063,7 @@ async function startServer() {
       }
       res.status(201).json({ ok: true });
     } catch (error) {
-      res.status(500).json({ error: error instanceof Error ? error.message : 'خطا در ارسال اعلان' });
+      res.status(500).json({ error: getSafeClientErrorMessage(error, 'خطا در ارسال اعلان') });
     }
   });
 
@@ -2020,7 +2082,7 @@ async function startServer() {
       }
       res.json({ ok: true });
     } catch (error) {
-      res.status(500).json({ error: error instanceof Error ? error.message : 'خطا در حذف سفارش' });
+      res.status(500).json({ error: getSafeClientErrorMessage(error, 'خطا در حذف سفارش') });
     }
   });
 
@@ -2030,7 +2092,7 @@ async function startServer() {
       const payload = await getAdminCmsPayload();
       res.json(payload);
     } catch (error) {
-      res.status(500).json({ error: error instanceof Error ? error.message : 'خطا در دریافت محتوای مدیریت' });
+      res.status(500).json({ error: getSafeClientErrorMessage(error, 'خطا در دریافت محتوای مدیریت') });
     }
   });
 
@@ -2054,7 +2116,7 @@ async function startServer() {
       const updated = await updateSiteSettingsRow(parsed.data);
       res.json({ ok: true, settings: updated });
     } catch (error) {
-      res.status(500).json({ error: error instanceof Error ? error.message : 'خطا در ذخیره محتوای سایت' });
+      res.status(500).json({ error: getSafeClientErrorMessage(error, 'خطا در ذخیره محتوای سایت') });
     }
   });
 
@@ -2076,7 +2138,7 @@ async function startServer() {
       const created = await createSiteRule(parsed.data);
       res.status(201).json({ ok: true, rule: { ...created, id: String(created.id) } });
     } catch (error) {
-      res.status(500).json({ error: error instanceof Error ? error.message : 'خطا در ایجاد قانون' });
+      res.status(500).json({ error: getSafeClientErrorMessage(error, 'خطا در ایجاد قانون') });
     }
   });
 
@@ -2095,7 +2157,7 @@ async function startServer() {
       }
       res.json({ ok: true, rule: { ...updated, id: String(updated.id) } });
     } catch (error) {
-      res.status(500).json({ error: error instanceof Error ? error.message : 'خطا در ویرایش قانون' });
+      res.status(500).json({ error: getSafeClientErrorMessage(error, 'خطا در ویرایش قانون') });
     }
   });
 
@@ -2113,7 +2175,7 @@ async function startServer() {
       }
       res.json({ ok: true });
     } catch (error) {
-      res.status(500).json({ error: error instanceof Error ? error.message : 'خطا در حذف قانون' });
+      res.status(500).json({ error: getSafeClientErrorMessage(error, 'خطا در حذف قانون') });
     }
   });
 
@@ -2151,7 +2213,7 @@ async function startServer() {
       const created = await createSiteGuide(parsed.data);
       res.status(201).json({ ok: true, guide: { ...created, id: String(created.id) } });
     } catch (error) {
-      const msg = error instanceof Error ? error.message : '';
+      const msg = getSafeClientErrorMessage(error, '');
       if (msg.includes('unique') || msg.includes('duplicate')) {
         res.status(409).json({ error: 'این نامک (slug) قبلاً برای مقاله دیگری ثبت شده است.' });
         return;
@@ -2177,7 +2239,7 @@ async function startServer() {
       }
       res.json({ ok: true, guide: { ...updated, id: String(updated.id) } });
     } catch (error) {
-      const msg = error instanceof Error ? error.message : '';
+      const msg = getSafeClientErrorMessage(error, '');
       if (msg.includes('unique') || msg.includes('duplicate')) {
         res.status(409).json({ error: 'این نامک (slug) تکراری است.' });
         return;
@@ -2200,7 +2262,7 @@ async function startServer() {
       }
       res.json({ ok: true });
     } catch (error) {
-      res.status(500).json({ error: error instanceof Error ? error.message : 'خطا در حذف مقاله' });
+      res.status(500).json({ error: getSafeClientErrorMessage(error, 'خطا در حذف مقاله') });
     }
   });
 

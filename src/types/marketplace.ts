@@ -52,8 +52,8 @@ export interface OwnerProfile {
   reviewCount: number;
   responseTime: string;
   verified: boolean;
-  kycStatus?: 'unverified' | 'pending' | 'verified' | 'rejected';
-  isBlacklisted?: boolean;
+  // kycStatus / isBlacklisted are intentionally absent: they are admin-only
+  // fields and must never be exposed in the public marketplace payload.
   renterRating?: number;
   renterReviewCount?: number;
   identityVerifiedAt?: string;
