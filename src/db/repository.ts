@@ -96,33 +96,36 @@ export async function getOrCreateUser(
         welcomeCredit = Math.min(20, Math.max(0, settings.welcomeCreditAmount));
       }
     }
-    const result = await db
-      .insert(users)
-      .values({
-        uid,
-        email,
-        phone: safePhone,
-        fullName: safeName,
-        avatarInitials: makeInitials(safeName),
-        adCreditBalance: welcomeCredit,
-      })
-      .onConflictDoUpdate({
-        target: users.uid,
-        set: {
-          ...(email ? { email } : {}),
-          ...(safePhone ? { phone: safePhone } : {}),
-          updatedAt: new Date(),
-        },
-      })
-      .returning();
-    if (!existing && welcomeCredit > 0 && result[0]) {
-      await db.insert(notifications).values({
-        userId: result[0].id,
-        title: `هدیه خوش‌آمدگویی: ${welcomeCredit.toLocaleString('fa-IR')} اعتبار ثبت آگهی`,
-        description: `بابت عضویت در اجاره، ${welcomeCredit.toLocaleString('fa-IR')} اعتبار رایگان ثبت آگهی به حساب شما اضافه شد.`,
-        type: 'system',
-      });
-    }
+    const result = await db.transaction(async (tx) => {
+      const inserted = await tx
+        .insert(users)
+        .values({
+          uid,
+          email,
+          phone: safePhone,
+          fullName: safeName,
+          avatarInitials: makeInitials(safeName),
+          adCreditBalance: welcomeCredit,
+        })
+        .onConflictDoUpdate({
+          target: users.uid,
+          set: {
+            ...(email ? { email } : {}),
+            ...(safePhone ? { phone: safePhone } : {}),
+            updatedAt: new Date(),
+          },
+        })
+        .returning();
+      if (!existing && welcomeCredit > 0 && inserted[0]) {
+        await tx.insert(notifications).values({
+          userId: inserted[0].id,
+          title: `هدیه خوش‌آمدگویی: ${welcomeCredit.toLocaleString('fa-IR')} اعتبار ثبت آگهی`,
+          description: `بابت عضویت در اجاره، ${welcomeCredit.toLocaleString('fa-IR')} اعتبار رایگان ثبت آگهی به حساب شما اضافه شد.`,
+          type: 'system',
+        });
+      }
+      return inserted;
+    });
     return result[0];
   } catch (error) {
     handleDbError('getOrCreateUser', error);
@@ -702,114 +705,123 @@ export async function createListingRecord(
         : new Date(now.getTime() + validityDays * 86_400_000);
 
     const slug = `lst-${Date.now()}-${randomBytes(4).toString('hex')}`;
-    const [created] = await db
-      .insert(listings)
-      .values({
-        slug,
-        ownerId,
-        categoryId: input.categoryId,
-        title: input.title,
-        description: input.description,
-        city: input.city,
-        neighborhood: input.neighborhood,
-        latitude: typeof input.latitude === 'number' && Number.isFinite(input.latitude) ? input.latitude : null,
-        longitude: typeof input.longitude === 'number' && Number.isFinite(input.longitude) ? input.longitude : null,
-        brand: input.brand ?? null,
-        model: input.model ?? null,
-        condition: input.condition,
-        priceDaily: input.priceDaily,
-        priceWeekly: input.priceWeekly ?? null,
-        priceMonthly: input.priceMonthly ?? null,
-        deposit: input.deposit,
-        minDays: input.minDays,
-        maxDays: input.maxDays,
-        deliveryAvailable: input.deliveryAvailable,
-        pickupAvailable: input.pickupAvailable,
-        images: safeImages,
-        hasVideo: input.hasVideo,
-        artType: input.artType,
-        rules: input.rules,
-        requiredDocs: input.requiredDocs,
-        cancellationPolicy: input.cancellationPolicy,
-        guaranteeType: input.guaranteeType?.trim() || 'ودیعه نقدی',
-        lateFeeMultiplier: Math.max(1, Math.min(3, Number(input.lateFeeMultiplier) || 1.5)),
-        itemDeclaredValue: Math.max(0, Number(input.itemDeclaredValue) || 0),
-        isNew: true,
-        status: initialStatus,
-        paymentStatus,
-        listingFeeAmount: eligibleFirstFree ? 0 : feeAmount,
-        expiresAt,
-      })
-      .returning();
+    // Listing + specs + credit debit + ledger order + notifications are one
+    // atomic unit: a failure midway must not leave a listing without its
+    // invoice/credit bookkeeping (or charge credit for a failed insert).
+    let created!: ListingRow;
+    let createdOrder!: typeof paymentOrders.$inferSelect;
+    await db.transaction(async (tx) => {
+      const [row] = await tx
+        .insert(listings)
+        .values({
+          slug,
+          ownerId,
+          categoryId: input.categoryId,
+          title: input.title,
+          description: input.description,
+          city: input.city,
+          neighborhood: input.neighborhood,
+          latitude: typeof input.latitude === 'number' && Number.isFinite(input.latitude) ? input.latitude : null,
+          longitude: typeof input.longitude === 'number' && Number.isFinite(input.longitude) ? input.longitude : null,
+          brand: input.brand ?? null,
+          model: input.model ?? null,
+          condition: input.condition,
+          priceDaily: input.priceDaily,
+          priceWeekly: input.priceWeekly ?? null,
+          priceMonthly: input.priceMonthly ?? null,
+          deposit: input.deposit,
+          minDays: input.minDays,
+          maxDays: input.maxDays,
+          deliveryAvailable: input.deliveryAvailable,
+          pickupAvailable: input.pickupAvailable,
+          images: safeImages,
+          hasVideo: input.hasVideo,
+          artType: input.artType,
+          rules: input.rules,
+          requiredDocs: input.requiredDocs,
+          cancellationPolicy: input.cancellationPolicy,
+          guaranteeType: input.guaranteeType?.trim() || 'ودیعه نقدی',
+          lateFeeMultiplier: Math.max(1, Math.min(3, Number(input.lateFeeMultiplier) || 1.5)),
+          itemDeclaredValue: Math.max(0, Number(input.itemDeclaredValue) || 0),
+          isNew: true,
+          status: initialStatus,
+          paymentStatus,
+          listingFeeAmount: eligibleFirstFree ? 0 : feeAmount,
+          expiresAt,
+        })
+        .returning();
+      created = row;
 
-    if (input.specs.length > 0) {
-      await db.insert(listingSpecs).values(
-        input.specs
-          .filter((s) => s.label.trim() && s.value.trim())
-          .map((s, idx) => ({
-            listingId: created.id,
-            label: s.label.trim(),
-            value: s.value.trim(),
-            sortOrder: idx + 1,
-          }))
-      );
-    }
-
-    if (hasCredit && !eligibleFirstFree) {
-      await db
-        .update(users)
-        .set({ adCreditBalance: sql`GREATEST(0, ${users.adCreditBalance} - 1)` })
-        .where(eq(users.id, ownerId));
-    }
-
-    // Create revenue ledger invoice record
-    const orderCode = makeOrderCode();
-    const [createdOrder] = await db
-      .insert(paymentOrders)
-      .values({
-        orderCode,
-        userId: ownerId,
-        listingId: created.id,
-        orderType: 'listing_fee',
-        amount: eligibleFirstFree || hasCredit ? 0 : feeAmount,
-        status: eligibleFirstFree || hasCredit ? 'waived' : needsPayment ? 'pending' : 'waived',
-        paymentMethod: eligibleFirstFree || hasCredit ? 'free_quota' : needsPayment ? 'manual_card' : 'admin_waived',
-        paidAt: needsPayment ? null : now,
-      })
-      .returning();
-
-    await db.insert(notifications).values({
-      userId: ownerId,
-      title: needsPayment
-        ? `آگهی «${created.title}» در انتظار پرداخت هزینه ثبت`
-        : needsAdminReview
-        ? `آگهی «${created.title}» در صف بررسی ۱ تا ۲۴ ساعته`
-        : `آگهی «${created.title}» منتشر شد`,
-      description: needsPayment
-        ? `برای ارسال آگهی به مرحله بررسی، هزینه ثبت (${feeAmount.toLocaleString('fa-IR')} تومان) را در بخش «مالی و ارتقا» پرداخت و کد پیگیری را ثبت کنید. پس از تأیید پرداخت، آگهی بین ۱ تا ۲۴ ساعت از نظر تطابق با قوانین و ضوابط پلتفرم بررسی و منتشر می‌شود.`
-        : needsAdminReview
-        ? 'آگهی شما با موفقیت ثبت شد و بین ۱ تا ۲۴ ساعت آینده از نظر تطابق با قوانین و ضوابط سایت اجاره بررسی و در صورت تأیید منتشر خواهد شد.'
-        : eligibleFirstFree
-        ? `آگهی اول شما رایگان منتشر شد و تا ${validityDays.toLocaleString('fa-IR')} روز فعال است.`
-        : `آگهی شما در ${created.city} (${created.neighborhood}) در نتایج جستجو نمایش داده می‌شود.`,
-      type: 'system',
-    });
-
-    if (initialStatus === 'pending_review') {
-      const admins = await db
-        .select({ id: users.id })
-        .from(users)
-        .where(eq(users.isAdmin, true));
-      for (const admin of admins) {
-        if (admin.id === ownerId) continue;
-        await db.insert(notifications).values({
-          userId: admin.id,
-          title: 'آگهی جدید در انتظار بررسی (۱ تا ۲۴ ساعت)',
-          description: `آگهی «${created.title}» توسط ${ownerRow.fullName} ثبت شد و منتظر بررسی ضوابط و قوانین در پنل مدیریت است.`,
-          type: 'safety',
-        });
+      if (input.specs.length > 0) {
+        await tx.insert(listingSpecs).values(
+          input.specs
+            .filter((s) => s.label.trim() && s.value.trim())
+            .map((s, idx) => ({
+              listingId: created.id,
+              label: s.label.trim(),
+              value: s.value.trim(),
+              sortOrder: idx + 1,
+            }))
+        );
       }
-    }
+
+      if (hasCredit && !eligibleFirstFree) {
+        await tx
+          .update(users)
+          .set({ adCreditBalance: sql`GREATEST(0, ${users.adCreditBalance} - 1)` })
+          .where(eq(users.id, ownerId));
+      }
+
+      // Create revenue ledger invoice record
+      const orderCode = makeOrderCode();
+      const [orderRow] = await tx
+        .insert(paymentOrders)
+        .values({
+          orderCode,
+          userId: ownerId,
+          listingId: created.id,
+          orderType: 'listing_fee',
+          amount: eligibleFirstFree || hasCredit ? 0 : feeAmount,
+          status: eligibleFirstFree || hasCredit ? 'waived' : needsPayment ? 'pending' : 'waived',
+          paymentMethod: eligibleFirstFree || hasCredit ? 'free_quota' : needsPayment ? 'manual_card' : 'admin_waived',
+          paidAt: needsPayment ? null : now,
+        })
+        .returning();
+      createdOrder = orderRow;
+
+      await tx.insert(notifications).values({
+        userId: ownerId,
+        title: needsPayment
+          ? `آگهی «${created.title}» در انتظار پرداخت هزینه ثبت`
+          : needsAdminReview
+          ? `آگهی «${created.title}» در صف بررسی ۱ تا ۲۴ ساعته`
+          : `آگهی «${created.title}» منتشر شد`,
+        description: needsPayment
+          ? `برای ارسال آگهی به مرحله بررسی، هزینه ثبت (${feeAmount.toLocaleString('fa-IR')} تومان) را در بخش «مالی و ارتقا» پرداخت و کد پیگیری را ثبت کنید. پس از تأیید پرداخت، آگهی بین ۱ تا ۲۴ ساعت از نظر تطابق با قوانین و ضوابط پلتفرم بررسی و منتشر می‌شود.`
+          : needsAdminReview
+          ? 'آگهی شما با موفقیت ثبت شد و بین ۱ تا ۲۴ ساعت آینده از نظر تطابق با قوانین و ضوابط سایت اجاره بررسی و در صورت تأیید منتشر خواهد شد.'
+          : eligibleFirstFree
+          ? `آگهی اول شما رایگان منتشر شد و تا ${validityDays.toLocaleString('fa-IR')} روز فعال است.`
+          : `آگهی شما در ${created.city} (${created.neighborhood}) در نتایج جستجو نمایش داده می‌شود.`,
+        type: 'system',
+      });
+
+      if (initialStatus === 'pending_review') {
+        const admins = await tx
+          .select({ id: users.id })
+          .from(users)
+          .where(eq(users.isAdmin, true));
+        for (const admin of admins) {
+          if (admin.id === ownerId) continue;
+          await tx.insert(notifications).values({
+            userId: admin.id,
+            title: 'آگهی جدید در انتظار بررسی (۱ تا ۲۴ ساعت)',
+            description: `آگهی «${created.title}» توسط ${ownerRow.fullName} ثبت شد و منتظر بررسی ضوابط و قوانین در پنل مدیریت است.`,
+            type: 'safety',
+          });
+        }
+      }
+    });
 
     void dispatchSmsNotification({
       userId: ownerId,
@@ -897,43 +909,47 @@ export async function updateListingForOwner(
       }
     }
 
-    const [updated] = await db
-      .update(listings)
-      .set({
-        ...(patch.title !== undefined ? { title: patch.title } : {}),
-        ...(patch.description !== undefined ? { description: patch.description } : {}),
-        ...(patch.priceDaily !== undefined ? { priceDaily: patch.priceDaily } : {}),
-        ...(patch.deposit !== undefined ? { deposit: patch.deposit } : {}),
-        ...(patch.city !== undefined ? { city: patch.city } : {}),
-        ...(patch.neighborhood !== undefined ? { neighborhood: patch.neighborhood } : {}),
-        status: nextStatus,
-        ...(shouldClearRejection ? { rejectionReason: null, reviewedAt: null } : {}),
-        updatedAt: new Date(),
-      })
-      .where(and(eq(listings.id, listingId), eq(listings.ownerId, ownerId)))
-      .returning();
+    const updated = await db.transaction(async (tx) => {
+      const [row] = await tx
+        .update(listings)
+        .set({
+          ...(patch.title !== undefined ? { title: patch.title } : {}),
+          ...(patch.description !== undefined ? { description: patch.description } : {}),
+          ...(patch.priceDaily !== undefined ? { priceDaily: patch.priceDaily } : {}),
+          ...(patch.deposit !== undefined ? { deposit: patch.deposit } : {}),
+          ...(patch.city !== undefined ? { city: patch.city } : {}),
+          ...(patch.neighborhood !== undefined ? { neighborhood: patch.neighborhood } : {}),
+          status: nextStatus,
+          ...(shouldClearRejection ? { rejectionReason: null, reviewedAt: null } : {}),
+          updatedAt: new Date(),
+        })
+        .where(and(eq(listings.id, listingId), eq(listings.ownerId, ownerId)))
+        .returning();
 
-    if (resubmittedForReview && updated) {
-      await db.insert(notifications).values({
-        userId: ownerId,
-        title: `آگهی «${updated.title}» مجدداً ارسال شد`,
-        description: 'ویرایش‌های شما ذخیره شد و آگهی دوباره در صف بررسی مدیر قرار گرفت.',
-        type: 'system',
-      });
-      const admins = await db
-        .select({ id: users.id })
-        .from(users)
-        .where(eq(users.isAdmin, true));
-      for (const admin of admins) {
-        if (admin.id === ownerId) continue;
-        await db.insert(notifications).values({
-          userId: admin.id,
-          title: 'ارسال مجدد آگهی برای تأیید',
-          description: `آگهی «${updated.title}» پس از اصلاح توسط مالک مجدداً منتظر بررسی است.`,
-          type: 'safety',
+      if (resubmittedForReview && row) {
+        await tx.insert(notifications).values({
+          userId: ownerId,
+          title: `آگهی «${row.title}» مجدداً ارسال شد`,
+          description: 'ویرایش‌های شما ذخیره شد و آگهی دوباره در صف بررسی مدیر قرار گرفت.',
+          type: 'system',
         });
+        const admins = await tx
+          .select({ id: users.id })
+          .from(users)
+          .where(eq(users.isAdmin, true));
+        for (const admin of admins) {
+          if (admin.id === ownerId) continue;
+          await tx.insert(notifications).values({
+            userId: admin.id,
+            title: 'ارسال مجدد آگهی برای تأیید',
+            description: `آگهی «${row.title}» پس از اصلاح توسط مالک مجدداً منتظر بررسی است.`,
+            type: 'safety',
+          });
+        }
       }
-    }
+
+      return row;
+    });
 
     return updated ?? null;
   } catch (error) {
@@ -990,44 +1006,49 @@ export async function createReviewRecord(
       day: 'numeric',
     });
 
-    const [created] = await db
-      .insert(reviews)
-      .values({
-        listingId,
-        authorId: author.id,
-        authorName: author.fullName,
-        authorInitials: author.avatarInitials,
-        rating: input.rating,
-        comment: input.comment.trim(),
-        verifiedRental: priorRental.length > 0,
-        dateLabel,
-      })
-      .returning();
+    const { created, avgRating, reviewCount } = await db.transaction(async (tx) => {
+      const [row] = await tx
+        .insert(reviews)
+        .values({
+          listingId,
+          authorId: author.id,
+          authorName: author.fullName,
+          authorInitials: author.avatarInitials,
+          rating: input.rating,
+          comment: input.comment.trim(),
+          verifiedRental: priorRental.length > 0,
+          dateLabel,
+        })
+        .returning();
 
-    // Recompute listing average rating and review count atomically from PostgreSQL
-    const allReviews = await db
-      .select({ rating: reviews.rating })
-      .from(reviews)
-      .where(eq(reviews.listingId, listingId));
-    const reviewCount = allReviews.length;
-    const avgRating =
-      reviewCount > 0
-        ? Number((allReviews.reduce((sum, r) => sum + Number(r.rating), 0) / reviewCount).toFixed(1))
-        : 5;
+      // Recompute listing average rating and review count from the
+      // transaction's own view (includes the just-inserted review).
+      const allReviews = await tx
+        .select({ rating: reviews.rating })
+        .from(reviews)
+        .where(eq(reviews.listingId, listingId));
+      const count = allReviews.length;
+      const avg =
+        count > 0
+          ? Number((allReviews.reduce((sum, r) => sum + Number(r.rating), 0) / count).toFixed(1))
+          : 5;
 
-    await db
-      .update(listings)
-      .set({ rating: avgRating, reviewCount, updatedAt: new Date() })
-      .where(eq(listings.id, listingId));
+      await tx
+        .update(listings)
+        .set({ rating: avg, reviewCount: count, updatedAt: new Date() })
+        .where(eq(listings.id, listingId));
 
-    if (item.ownerId !== author.id) {
-      await db.insert(notifications).values({
-        userId: item.ownerId,
-        title: `نظر جدید روی «${item.title}»`,
-        description: `${author.fullName} امتیاز ${input.rating.toLocaleString('fa-IR')} ثبت کرد: ${input.comment.trim().slice(0, 90)}`,
-        type: 'system',
-      });
-    }
+      if (item.ownerId !== author.id) {
+        await tx.insert(notifications).values({
+          userId: item.ownerId,
+          title: `نظر جدید روی «${item.title}»`,
+          description: `${author.fullName} امتیاز ${input.rating.toLocaleString('fa-IR')} ثبت کرد: ${input.comment.trim().slice(0, 90)}`,
+          type: 'system',
+        });
+      }
+
+      return { created: row, avgRating: avg, reviewCount: count };
+    });
 
     return {
       review: {
@@ -1191,42 +1212,46 @@ export async function createRentalRequestRecord(
     );
     const guaranteeNote = item.guaranteeType || 'ودیعه نقدی قابل بازگشت';
 
-    const [created] = await db
-      .insert(rentalRequests)
-      .values({
-        listingId: item.id,
-        renterId,
-        ownerId: item.ownerId,
-        startDateLabel: input.startDateLabel,
-        endDateLabel: input.endDateLabel,
-        days: safeDays,
-        rentalFee,
-        serviceFee,
-        deposit,
-        totalEstimated,
-        status: 'در انتظار تایید',
-        notes: input.notes ?? null,
-        contractCode,
-        guaranteeNote,
-        lateFeePerDay,
-      })
-      .returning();
+    const created = await db.transaction(async (tx) => {
+      const [row] = await tx
+        .insert(rentalRequests)
+        .values({
+          listingId: item.id,
+          renterId,
+          ownerId: item.ownerId,
+          startDateLabel: input.startDateLabel,
+          endDateLabel: input.endDateLabel,
+          days: safeDays,
+          rentalFee,
+          serviceFee,
+          deposit,
+          totalEstimated,
+          status: 'در انتظار تایید',
+          notes: input.notes ?? null,
+          contractCode,
+          guaranteeNote,
+          lateFeePerDay,
+        })
+        .returning();
 
-    // Notify both parties cleanly
-    await db.insert(notifications).values([
-      {
-        userId: item.ownerId,
-        title: `درخواست اجاره جدید برای «${item.title}»`,
-        description: `بازه ${input.startDateLabel} تا ${input.endDateLabel} (${safeDays.toLocaleString('fa-IR')} روز) · کد قرارداد ${contractCode} منتظر بررسی شماست.`,
-        type: 'request',
-      },
-      {
-        userId: renterId,
-        title: 'درخواست اجاره و رسید دیجیتال ثبت شد',
-        description: `درخواست شما برای «${item.title}» با کد قرارداد ${contractCode} در انتظار تایید مالک است.`,
-        type: 'request',
-      },
-    ]);
+      // Notify both parties cleanly
+      await tx.insert(notifications).values([
+        {
+          userId: item.ownerId,
+          title: `درخواست اجاره جدید برای «${item.title}»`,
+          description: `بازه ${input.startDateLabel} تا ${input.endDateLabel} (${safeDays.toLocaleString('fa-IR')} روز) · کد قرارداد ${contractCode} منتظر بررسی شماست.`,
+          type: 'request',
+        },
+        {
+          userId: renterId,
+          title: 'درخواست اجاره و رسید دیجیتال ثبت شد',
+          description: `درخواست شما برای «${item.title}» با کد قرارداد ${contractCode} در انتظار تایید مالک است.`,
+          type: 'request',
+        },
+      ]);
+
+      return row;
+    });
 
     return {
       ...created,
@@ -1400,34 +1425,44 @@ export async function updateRequestStatusAuthorized(
       throw new Error('INVALID_TRANSITION');
     }
 
-    const [updated] = await db
-      .update(rentalRequests)
-      .set({ status: nextStatus, updatedAt: new Date() })
-      .where(eq(rentalRequests.id, requestId))
-      .returning();
+    const updated = await db.transaction(async (tx) => {
+      // Conditional transition: the update only applies from the status we
+      // validated above, so concurrent transitions cannot both succeed
+      // (and the completed-rentals counter cannot double-increment).
+      const [row] = await tx
+        .update(rentalRequests)
+        .set({ status: nextStatus, updatedAt: new Date() })
+        .where(
+          and(eq(rentalRequests.id, requestId), eq(rentalRequests.status, existing.status))
+        )
+        .returning();
+      if (!row) throw new Error('INVALID_TRANSITION');
 
-    if (nextStatus === 'پایان‌یافته') {
-      await db
-        .update(users)
-        .set({
-          completedRentals: sql`${users.completedRentals} + 1`,
-          updatedAt: new Date(),
-        })
-        .where(inArray(users.id, [existing.ownerId, existing.renterId]));
-    }
+      if (nextStatus === 'پایان‌یافته') {
+        await tx
+          .update(users)
+          .set({
+            completedRentals: sql`${users.completedRentals} + 1`,
+            updatedAt: new Date(),
+          })
+          .where(inArray(users.id, [existing.ownerId, existing.renterId]));
+      }
 
-    const [item] = await db
-      .select({ title: listings.title })
-      .from(listings)
-      .where(eq(listings.id, existing.listingId));
-    const counterpartyId = isOwner ? existing.renterId : existing.ownerId;
-    const listingTitle = item?.title ?? 'کالا';
+      const [item] = await tx
+        .select({ title: listings.title })
+        .from(listings)
+        .where(eq(listings.id, existing.listingId));
+      const counterpartyId = isOwner ? existing.renterId : existing.ownerId;
+      const listingTitle = item?.title ?? 'کالا';
 
-    await db.insert(notifications).values({
-      userId: counterpartyId,
-      title: `وضعیت درخواست «${listingTitle}» تغییر کرد`,
-      description: `وضعیت جدید: ${nextStatus} (${existing.startDateLabel} تا ${existing.endDateLabel}).`,
-      type: 'request',
+      await tx.insert(notifications).values({
+        userId: counterpartyId,
+        title: `وضعیت درخواست «${listingTitle}» تغییر کرد`,
+        description: `وضعیت جدید: ${nextStatus} (${existing.startDateLabel} تا ${existing.endDateLabel}).`,
+        type: 'request',
+      });
+
+      return row;
     });
 
     return updated;
@@ -1636,34 +1671,38 @@ export async function addMessageRecord(
       throw new Error('EMPTY_MESSAGE');
     }
 
-    const [created] = await db
-      .insert(messages)
-      .values({
-        conversationId,
-        senderId,
-        text: safeText,
-        imageUrl: safeImage,
-        isRentalShortcut: Boolean(payload.isRentalShortcut),
-      })
-      .returning();
+    const created = await db.transaction(async (tx) => {
+      const [row] = await tx
+        .insert(messages)
+        .values({
+          conversationId,
+          senderId,
+          text: safeText,
+          imageUrl: safeImage,
+          isRentalShortcut: Boolean(payload.isRentalShortcut),
+        })
+        .returning();
 
-    await db
-      .update(conversations)
-      .set({ lastMessageAt: new Date() })
-      .where(eq(conversations.id, conversationId));
+      await tx
+        .update(conversations)
+        .set({ lastMessageAt: new Date() })
+        .where(eq(conversations.id, conversationId));
 
-    const recipientId = conv.renterId === senderId ? conv.ownerId : conv.renterId;
-    const [senderRow, listingRow] = await Promise.all([
-      db.select({ fullName: users.fullName }).from(users).where(eq(users.id, senderId)).limit(1),
-      db.select({ title: listings.title }).from(listings).where(eq(listings.id, conv.listingId)).limit(1),
-    ]);
-    await db.insert(notifications).values({
-      userId: recipientId,
-      title: `پیام جدید از ${senderRow[0]?.fullName ?? 'کاربر'}`,
-      description: safeText
-        ? `${listingRow[0]?.title ? `«${listingRow[0].title}»: ` : ''}${safeText.slice(0, 100)}`
-        : `یک تصویر درباره «${listingRow[0]?.title ?? 'آگهی'}» ارسال شد.`,
-      type: 'message',
+      const recipientId = conv.renterId === senderId ? conv.ownerId : conv.renterId;
+      const [senderRow, listingRow] = await Promise.all([
+        tx.select({ fullName: users.fullName }).from(users).where(eq(users.id, senderId)).limit(1),
+        tx.select({ title: listings.title }).from(listings).where(eq(listings.id, conv.listingId)).limit(1),
+      ]);
+      await tx.insert(notifications).values({
+        userId: recipientId,
+        title: `پیام جدید از ${senderRow[0]?.fullName ?? 'کاربر'}`,
+        description: safeText
+          ? `${listingRow[0]?.title ? `«${listingRow[0].title}»: ` : ''}${safeText.slice(0, 100)}`
+          : `یک تصویر درباره «${listingRow[0]?.title ?? 'آگهی'}» ارسال شد.`,
+        type: 'message',
+      });
+
+      return row;
     });
 
     return created;

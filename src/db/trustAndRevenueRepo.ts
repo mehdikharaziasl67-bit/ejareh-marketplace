@@ -3,7 +3,7 @@ import { and, desc, eq, inArray, lt, ne, or, sql } from 'drizzle-orm';
 import { db } from './index.ts';
 import {
   dispatchSmsNotification,
-  recordDiscountRedemption,
+  recordDiscountRedemptionWith,
   validateAndComputeDiscount,
 } from './promoAndSmsRepo.ts';
 import { addDays, formatJalaliFull, parseJalaliLabel } from '../utils/jalali.ts';
@@ -29,6 +29,9 @@ import {
   smsLogs,
   users,
 } from './schema.ts';
+
+type DbTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
+type PendingSms = Parameters<typeof dispatchSmsNotification>[0];
 
 function isSafeImageUrl(raw: string): boolean {
   const value = raw.trim();
@@ -186,24 +189,27 @@ export async function submitUserKyc(
   if (blocked) {
     throw new Error('BLACKLISTED');
   }
-  const [updated] = await db
-    .update(users)
-    .set({
-      fullName: input.fullName.trim(),
-      nationalCode: input.nationalCode,
-      bankCardLast4: input.bankCardLast4,
-      kycStatus: 'pending',
-      verificationNote: 'درخواست احراز هویت ثبت شد و در انتظار بررسی مدیر است.',
-      updatedAt: new Date(),
-    })
-    .where(eq(users.id, userId))
-    .returning();
+  const updated = await db.transaction(async (tx) => {
+    const [row] = await tx
+      .update(users)
+      .set({
+        fullName: input.fullName.trim(),
+        nationalCode: input.nationalCode,
+        bankCardLast4: input.bankCardLast4,
+        kycStatus: 'pending',
+        verificationNote: 'درخواست احراز هویت ثبت شد و در انتظار بررسی مدیر است.',
+        updatedAt: new Date(),
+      })
+      .where(eq(users.id, userId))
+      .returning();
 
-  await db.insert(notifications).values({
-    userId,
-    title: 'درخواست احراز هویت ثبت شد',
-    description: 'کد ملی و اطلاعات حساب شما برای تأیید هویت ارسال شد و پس از بررسی مدیر فعال می‌گردد.',
-    type: 'safety',
+    await tx.insert(notifications).values({
+      userId,
+      title: 'درخواست احراز هویت ثبت شد',
+      description: 'کد ملی و اطلاعات حساب شما برای تأیید هویت ارسال شد و پس از بررسی مدیر فعال می‌گردد.',
+      type: 'safety',
+    });
+    return row;
   });
   return updated;
 }
@@ -236,34 +242,36 @@ export async function saveRequestHandover(
     const renterOk = isRenter && input.confirm ? true : reqRow.handoverConfirmedByRenter;
     const bothConfirmed = ownerOk && renterOk;
 
-    const [updated] = await db
-      .update(rentalRequests)
-      .set({
-        handoverPhotos: mergedPhotos,
-        handoverNote: safeNote || reqRow.handoverNote,
-        handoverConfirmedByOwner: ownerOk,
-        handoverConfirmedByRenter: renterOk,
-        handoverConfirmedAt: bothConfirmed ? reqRow.handoverConfirmedAt ?? now : reqRow.handoverConfirmedAt,
-        status:
-          bothConfirmed && (reqRow.status === 'تایید شده' || reqRow.status === 'در انتظار تایید')
-            ? 'در حال اجاره'
-            : reqRow.status,
-        updatedAt: now,
-      })
-      .where(eq(rentalRequests.id, requestId))
-      .returning();
-
     const targetUserId = isOwner ? reqRow.renterId : reqRow.ownerId;
-    await db.insert(notifications).values({
-      userId: targetUserId,
-      title: bothConfirmed ? 'صورت‌جلسه تحویل نهایی شد' : 'بروزرسانی صورت‌جلسه تحویل کالا',
-      description: bothConfirmed
-        ? `هر دو طرف تحویل سالم (${reqRow.contractCode ?? `#${reqRow.id}`}) را تأیید کردند و اجاره فعال شد.`
-        : `طرف مقابل مستندات تحویل (${reqRow.contractCode ?? `#${reqRow.id}`}) را ثبت کرد؛ لطفاً بررسی و تأیید کنید.`,
-      type: 'safety',
-    });
+    return db.transaction(async (tx) => {
+      const [updated] = await tx
+        .update(rentalRequests)
+        .set({
+          handoverPhotos: mergedPhotos,
+          handoverNote: safeNote || reqRow.handoverNote,
+          handoverConfirmedByOwner: ownerOk,
+          handoverConfirmedByRenter: renterOk,
+          handoverConfirmedAt: bothConfirmed ? reqRow.handoverConfirmedAt ?? now : reqRow.handoverConfirmedAt,
+          status:
+            bothConfirmed && (reqRow.status === 'تایید شده' || reqRow.status === 'در انتظار تایید')
+              ? 'در حال اجاره'
+              : reqRow.status,
+          updatedAt: now,
+        })
+        .where(eq(rentalRequests.id, requestId))
+        .returning();
 
-    return updated;
+      await tx.insert(notifications).values({
+        userId: targetUserId,
+        title: bothConfirmed ? 'صورت‌جلسه تحویل نهایی شد' : 'بروزرسانی صورت‌جلسه تحویل کالا',
+        description: bothConfirmed
+          ? `هر دو طرف تحویل سالم (${reqRow.contractCode ?? `#${reqRow.id}`}) را تأیید کردند و اجاره فعال شد.`
+          : `طرف مقابل مستندات تحویل (${reqRow.contractCode ?? `#${reqRow.id}`}) را ثبت کرد؛ لطفاً بررسی و تأیید کنید.`,
+        type: 'safety',
+      });
+
+      return updated;
+    });
   }
 
   // Return phase
@@ -272,38 +280,40 @@ export async function saveRequestHandover(
   const renterOk = isRenter && input.confirm ? true : reqRow.returnConfirmedByRenter;
   const bothConfirmed = ownerOk && renterOk;
 
-  const [updated] = await db
-    .update(rentalRequests)
-    .set({
-      returnPhotos: mergedPhotos,
-      returnNote: safeNote || reqRow.returnNote,
-      returnConfirmedByOwner: ownerOk,
-      returnConfirmedByRenter: renterOk,
-      returnConfirmedAt: bothConfirmed ? reqRow.returnConfirmedAt ?? now : reqRow.returnConfirmedAt,
-      status: bothConfirmed ? 'پایان‌یافته' : reqRow.status,
-      updatedAt: now,
-    })
-    .where(eq(rentalRequests.id, requestId))
-    .returning();
-
-  if (bothConfirmed && reqRow.status !== 'پایان‌یافته') {
-    await db
-      .update(users)
-      .set({ completedRentals: sql`${users.completedRentals} + 1` })
-      .where(eq(users.id, reqRow.ownerId));
-  }
-
   const targetUserId = isOwner ? reqRow.renterId : reqRow.ownerId;
-  await db.insert(notifications).values({
-    userId: targetUserId,
-    title: bothConfirmed ? 'تحویل بازگشت کالا تأیید شد' : 'بروزرسانی صورت‌جلسه بازگشت کالا',
-    description: bothConfirmed
-      ? `بازگشت سالم کالا (${reqRow.contractCode ?? `#${reqRow.id}`}) توسط هر دو طرف تأیید و قرارداد بسته شد.`
-      : `طرف مقابل مستندات بازگشت (${reqRow.contractCode ?? `#${reqRow.id}`}) را ثبت کرد.`,
-    type: 'safety',
-  });
+  return db.transaction(async (tx) => {
+    const [updated] = await tx
+      .update(rentalRequests)
+      .set({
+        returnPhotos: mergedPhotos,
+        returnNote: safeNote || reqRow.returnNote,
+        returnConfirmedByOwner: ownerOk,
+        returnConfirmedByRenter: renterOk,
+        returnConfirmedAt: bothConfirmed ? reqRow.returnConfirmedAt ?? now : reqRow.returnConfirmedAt,
+        status: bothConfirmed ? 'پایان‌یافته' : reqRow.status,
+        updatedAt: now,
+      })
+      .where(eq(rentalRequests.id, requestId))
+      .returning();
 
-  return updated;
+    if (bothConfirmed && reqRow.status !== 'پایان‌یافته') {
+      await tx
+        .update(users)
+        .set({ completedRentals: sql`${users.completedRentals} + 1` })
+        .where(eq(users.id, reqRow.ownerId));
+    }
+
+    await tx.insert(notifications).values({
+      userId: targetUserId,
+      title: bothConfirmed ? 'تحویل بازگشت کالا تأیید شد' : 'بروزرسانی صورت‌جلسه بازگشت کالا',
+      description: bothConfirmed
+        ? `بازگشت سالم کالا (${reqRow.contractCode ?? `#${reqRow.id}`}) توسط هر دو طرف تأیید و قرارداد بسته شد.`
+        : `طرف مقابل مستندات بازگشت (${reqRow.contractCode ?? `#${reqRow.id}`}) را ثبت کرد.`,
+      type: 'safety',
+    });
+
+    return updated;
+  });
 }
 
 export async function handleRequestExtension(
@@ -333,29 +343,32 @@ export async function handleRequestExtension(
       ? formatJalaliFull(addDays(parsedEnd, safeDays))
       : `${reqRow.endDateLabel} (+${safeDays.toLocaleString('fa-IR')} روز)`;
 
-    const [updated] = await db
-      .update(rentalRequests)
-      .set({
-        extensionRequestedDays: safeDays,
-        extensionStatus: 'pending',
-        updatedAt: new Date(),
-      })
-      .where(eq(rentalRequests.id, requestId))
-      .returning();
+    return db.transaction(async (tx) => {
+      const [updated] = await tx
+        .update(rentalRequests)
+        .set({
+          extensionRequestedDays: safeDays,
+          extensionStatus: 'pending',
+          updatedAt: new Date(),
+        })
+        .where(eq(rentalRequests.id, requestId))
+        .returning();
 
-    await db.insert(notifications).values({
-      userId: reqRow.ownerId,
-      title: `درخواست تمدید اجاره (${safeDays.toLocaleString('fa-IR')} روز)`,
-      description: `اجاره‌گیرنده برای قرارداد ${reqRow.contractCode ?? `#${reqRow.id}`} درخواست تمدید تا ${nextEndLabel} ثبت کرده است.`,
-      type: 'request',
+      await tx.insert(notifications).values({
+        userId: reqRow.ownerId,
+        title: `درخواست تمدید اجاره (${safeDays.toLocaleString('fa-IR')} روز)`,
+        description: `اجاره‌گیرنده برای قرارداد ${reqRow.contractCode ?? `#${reqRow.id}`} درخواست تمدید تا ${nextEndLabel} ثبت کرده است.`,
+        type: 'request',
+      });
+      return updated;
     });
-    return updated;
   }
 
   if (reqRow.ownerId !== userId) throw new Error('FORBIDDEN');
   if (reqRow.extensionStatus !== 'pending' || !reqRow.extensionRequestedDays) {
     throw new Error('NO_PENDING_EXTENSION');
   }
+  const extensionDays = reqRow.extensionRequestedDays;
 
   if (action === 'approve') {
     const newDays = reqRow.days + reqRow.extensionRequestedDays;
@@ -366,41 +379,45 @@ export async function handleRequestExtension(
     const newEndDateLabel = parsedEnd
       ? formatJalaliFull(addDays(parsedEnd, reqRow.extensionRequestedDays))
       : reqRow.endDateLabel;
-    const [updated] = await db
+    return db.transaction(async (tx) => {
+      const [updated] = await tx
+        .update(rentalRequests)
+        .set({
+          days: newDays,
+          endDateLabel: newEndDateLabel,
+          rentalFee: newRentalFee,
+          totalEstimated: newRentalFee + Number(reqRow.deposit),
+          extensionStatus: 'approved',
+          updatedAt: new Date(),
+        })
+        .where(eq(rentalRequests.id, requestId))
+        .returning();
+
+      await tx.insert(notifications).values({
+        userId: reqRow.renterId,
+        title: 'تمدید اجاره تأیید شد',
+        description: `مالک درخواست تمدید ${extensionDays.toLocaleString('fa-IR')} روزه (${reqRow.contractCode ?? `#${reqRow.id}`}) را تأیید کرد. تاریخ پایان جدید: ${newEndDateLabel}.`,
+        type: 'request',
+      });
+      return updated;
+    });
+  }
+
+  return db.transaction(async (tx) => {
+    const [updated] = await tx
       .update(rentalRequests)
-      .set({
-        days: newDays,
-        endDateLabel: newEndDateLabel,
-        rentalFee: newRentalFee,
-        totalEstimated: newRentalFee + Number(reqRow.deposit),
-        extensionStatus: 'approved',
-        updatedAt: new Date(),
-      })
+      .set({ extensionStatus: 'rejected', updatedAt: new Date() })
       .where(eq(rentalRequests.id, requestId))
       .returning();
 
-    await db.insert(notifications).values({
+    await tx.insert(notifications).values({
       userId: reqRow.renterId,
-      title: 'تمدید اجاره تأیید شد',
-      description: `مالک درخواست تمدید ${reqRow.extensionRequestedDays.toLocaleString('fa-IR')} روزه (${reqRow.contractCode ?? `#${reqRow.id}`}) را تأیید کرد. تاریخ پایان جدید: ${newEndDateLabel}.`,
+      title: 'درخواست تمدید رد شد',
+      description: `لطفاً کالا را طبق موعد اولیه قرارداد ${reqRow.contractCode ?? `#${reqRow.id}`} تحویل دهید.`,
       type: 'request',
     });
     return updated;
-  }
-
-  const [updated] = await db
-    .update(rentalRequests)
-    .set({ extensionStatus: 'rejected', updatedAt: new Date() })
-    .where(eq(rentalRequests.id, requestId))
-    .returning();
-
-  await db.insert(notifications).values({
-    userId: reqRow.renterId,
-    title: 'درخواست تمدید رد شد',
-    description: `لطفاً کالا را طبق موعد اولیه قرارداد ${reqRow.contractCode ?? `#${reqRow.id}`} تحویل دهید.`,
-    type: 'request',
   });
-  return updated;
 }
 
 export async function sendReturnReminder(requestId: number, ownerId: number) {
@@ -411,16 +428,18 @@ export async function sendReturnReminder(requestId: number, ownerId: number) {
   if (!reqRow) return null;
   if (reqRow.ownerId !== ownerId) throw new Error('FORBIDDEN');
 
-  await db
-    .update(rentalRequests)
-    .set({ reminderSent: true, updatedAt: new Date() })
-    .where(eq(rentalRequests.id, requestId));
+  await db.transaction(async (tx) => {
+    await tx
+      .update(rentalRequests)
+      .set({ reminderSent: true, updatedAt: new Date() })
+      .where(eq(rentalRequests.id, requestId));
 
-  await db.insert(notifications).values({
-    userId: reqRow.renterId,
-    title: 'یادآوری موعد بازگشت کالا',
-    description: `یادآور از طرف مالک: لطفاً قرارداد ${reqRow.contractCode ?? `#${reqRow.id}`} را در موعد مقرر (${reqRow.endDateLabel}) تحویل دهید تا مشمول جریمه دیرکرد نشوید.`,
-    type: 'safety',
+    await tx.insert(notifications).values({
+      userId: reqRow.renterId,
+      title: 'یادآوری موعد بازگشت کالا',
+      description: `یادآور از طرف مالک: لطفاً قرارداد ${reqRow.contractCode ?? `#${reqRow.id}`} را در موعد مقرر (${reqRow.endDateLabel}) تحویل دهید تا مشمول جریمه دیرکرد نشوید.`,
+      type: 'safety',
+    });
   });
 
   return { ok: true };
@@ -441,39 +460,43 @@ export async function createRenterReviewRecord(
 
   const safeRating = Math.max(1, Math.min(5, Number(input.rating) || 5));
 
-  const [created] = await db
-    .insert(renterReviews)
-    .values({
-      requestId,
-      renterId: reqRow.renterId,
-      ownerId,
-      rating: safeRating,
-      onTimeReturn: input.onTimeReturn,
-      itemConditionOk: input.itemConditionOk,
-      comment: input.comment.trim().slice(0, 800),
-    })
-    .returning();
+  const created = await db.transaction(async (tx) => {
+    const [row] = await tx
+      .insert(renterReviews)
+      .values({
+        requestId,
+        renterId: reqRow.renterId,
+        ownerId,
+        rating: safeRating,
+        onTimeReturn: input.onTimeReturn,
+        itemConditionOk: input.itemConditionOk,
+        comment: input.comment.trim().slice(0, 800),
+      })
+      .returning();
 
-  const all = await db
-    .select({ rating: renterReviews.rating })
-    .from(renterReviews)
-    .where(eq(renterReviews.renterId, reqRow.renterId));
-  const avg = Number((all.reduce((s, r) => s + r.rating, 0) / all.length).toFixed(1));
+    const all = await tx
+      .select({ rating: renterReviews.rating })
+      .from(renterReviews)
+      .where(eq(renterReviews.renterId, reqRow.renterId));
+    const avg = Number((all.reduce((s, r) => s + r.rating, 0) / all.length).toFixed(1));
 
-  await db
-    .update(users)
-    .set({
-      renterRating: avg,
-      renterReviewCount: all.length,
-      updatedAt: new Date(),
-    })
-    .where(eq(users.id, reqRow.renterId));
+    await tx
+      .update(users)
+      .set({
+        renterRating: avg,
+        renterReviewCount: all.length,
+        updatedAt: new Date(),
+      })
+      .where(eq(users.id, reqRow.renterId));
 
-  await db.insert(notifications).values({
-    userId: reqRow.renterId,
-    title: 'امتیاز خوش‌قولی جدید ثبت شد',
-    description: `مالک برای قرارداد ${reqRow.contractCode ?? `#${reqRow.id}`} امتیاز ${safeRating.toLocaleString('fa-IR')} از ۵ ثبت کرد.`,
-    type: 'safety',
+    await tx.insert(notifications).values({
+      userId: reqRow.renterId,
+      title: 'امتیاز خوش‌قولی جدید ثبت شد',
+      description: `مالک برای قرارداد ${reqRow.contractCode ?? `#${reqRow.id}`} امتیاز ${safeRating.toLocaleString('fa-IR')} از ۵ ثبت کرد.`,
+      type: 'safety',
+    });
+
+    return row;
   });
 
   return created;
@@ -556,45 +579,60 @@ export async function createPromotionOrPackageOrder(
   const orderStatus = hasTracking ? 'awaiting_review' : autoApply ? 'paid' : 'pending';
   const method = autoApply ? (appliedCoupon && finalAmount === 0 ? 'free_quota' : 'admin_waived') : 'manual_card';
 
-  const [order] = await db
-    .insert(paymentOrders)
-    .values({
-      orderCode: makeOrderCode(),
-      userId,
-      listingId: listingRow?.id ?? null,
-      orderType: input.orderType,
-      amount: autoApply && !appliedCoupon ? 0 : finalAmount,
-      discountAmount,
-      couponCode: appliedCoupon?.code ?? null,
-      status: orderStatus,
-      paymentMethod: method,
-      trackingRef: hasTracking ? input.trackingRef!.trim().slice(0, 80) : null,
-      paidAt: autoApply ? new Date() : null,
-    })
-    .returning();
+  const pendingSms: PendingSms[] = [];
+  const order = await db.transaction(async (tx) => {
+    const [createdOrder] = await tx
+      .insert(paymentOrders)
+      .values({
+        orderCode: makeOrderCode(),
+        userId,
+        listingId: listingRow?.id ?? null,
+        orderType: input.orderType,
+        amount: autoApply && !appliedCoupon ? 0 : finalAmount,
+        discountAmount,
+        couponCode: appliedCoupon?.code ?? null,
+        status: orderStatus,
+        paymentMethod: method,
+        trackingRef: hasTracking ? input.trackingRef!.trim().slice(0, 80) : null,
+        paidAt: autoApply ? new Date() : null,
+      })
+      .returning();
 
-  if (appliedCoupon) {
-    await recordDiscountRedemption({
-      discountCodeId: appliedCoupon.discountCodeId,
-      userId,
-      orderId: order.id,
-      discountAmount,
-    });
-  }
+    if (appliedCoupon) {
+      const recorded = await recordDiscountRedemptionWith(tx, {
+        discountCodeId: appliedCoupon.discountCodeId,
+        userId,
+        orderId: createdOrder.id,
+        discountAmount,
+      });
+      if (!recorded) {
+        // Usage limit was reached between validation and redemption:
+        // abort the whole transaction so no order is created with an
+        // unearned discount.
+        throw new Error('COUPON:محدودیت استفاده از کد تخفیف تکمیل شده است.');
+      }
+    }
 
-  if (autoApply) {
-    await applyPaidOrderEffects(order);
-  } else {
-    await db.insert(notifications).values({
-      userId,
-      title: `سفارش مالی ${order.orderCode} ثبت شد`,
-      description: hasTracking
-        ? 'کد پیگیری کارت‌به‌کارت شما ثبت شد و پس از تأیید مدیر سایت اعمال می‌شود.'
-        : appliedCoupon
-        ? `کد تخفیف ${appliedCoupon.code} (${discountAmount.toLocaleString('fa-IR')} تومان) اعمال شد. مبلغ قابل پرداخت: ${finalAmount.toLocaleString('fa-IR')} تومان.`
-        : 'سفارش شما در انتظار ثبت کد پیگیری کارت‌به‌کارت یا پرداخت از درگاه بانکی است.',
-      type: 'system',
-    });
+    if (autoApply) {
+      await applyPaidOrderEffectsTx(tx, createdOrder, pendingSms);
+    } else {
+      await tx.insert(notifications).values({
+        userId,
+        title: `سفارش مالی ${createdOrder.orderCode} ثبت شد`,
+        description: hasTracking
+          ? 'کد پیگیری کارت‌به‌کارت شما ثبت شد و پس از تأیید مدیر سایت اعمال می‌شود.'
+          : appliedCoupon
+          ? `کد تخفیف ${appliedCoupon.code} (${discountAmount.toLocaleString('fa-IR')} تومان) اعمال شد. مبلغ قابل پرداخت: ${finalAmount.toLocaleString('fa-IR')} تومان.`
+          : 'سفارش شما در انتظار ثبت کد پیگیری کارت‌به‌کارت یا پرداخت از درگاه بانکی است.',
+        type: 'system',
+      });
+    }
+
+    return createdOrder;
+  });
+
+  for (const sms of pendingSms) {
+    void dispatchSmsNotification(sms);
   }
 
   return order;
@@ -661,37 +699,41 @@ export async function submitOrderTrackingRef(
     throw new Error('DUPLICATE_TRACKING_REF');
   }
 
-  const [updated] = await db
-    .update(paymentOrders)
-    .set({
-      trackingRef: check.trackingRef,
-      payerCardLast4: check.payerCardLast4,
-      payerName: check.payerName,
-      receiptImageUrl: check.receiptImageUrl,
-      trackingAttempts: (order.trackingAttempts ?? 0) + 1,
-      status: 'awaiting_review',
-      paymentMethod: 'manual_card',
-    })
-    .where(eq(paymentOrders.id, orderId))
-    .returning();
+  const updated = await db.transaction(async (tx) => {
+    const [row] = await tx
+      .update(paymentOrders)
+      .set({
+        trackingRef: check.trackingRef,
+        payerCardLast4: check.payerCardLast4,
+        payerName: check.payerName,
+        receiptImageUrl: check.receiptImageUrl,
+        trackingAttempts: (order.trackingAttempts ?? 0) + 1,
+        status: 'awaiting_review',
+        paymentMethod: 'manual_card',
+      })
+      .where(eq(paymentOrders.id, orderId))
+      .returning();
 
-  await db.insert(notifications).values({
-    userId,
-    title: `رسید کارت‌به‌کارت ${order.orderCode} ثبت شد`,
-    description: `کد پیگیری ${check.trackingRef} (کارت ****${check.payerCardLast4}) ثبت شد. پس از تطبیق با گردش حساب بانکی توسط مدیر، سفارش شما فعال می‌شود.`,
-    type: 'system',
-  });
-
-  const admins = await db.select({ id: users.id }).from(users).where(eq(users.isAdmin, true));
-  for (const admin of admins) {
-    if (admin.id === userId) continue;
-    await db.insert(notifications).values({
-      userId: admin.id,
-      title: `واریز کارت‌به‌کارت جدید در انتظار تطبیق (${order.orderCode})`,
-      description: `مبلغ ${Number(order.amount).toLocaleString('fa-IR')} تومان · کد پیگیری ${check.trackingRef} · کارت ****${check.payerCardLast4} (${check.payerName})`,
-      type: 'safety',
+    await tx.insert(notifications).values({
+      userId,
+      title: `رسید کارت‌به‌کارت ${order.orderCode} ثبت شد`,
+      description: `کد پیگیری ${check.trackingRef} (کارت ****${check.payerCardLast4}) ثبت شد. پس از تطبیق با گردش حساب بانکی توسط مدیر، سفارش شما فعال می‌شود.`,
+      type: 'system',
     });
-  }
+
+    const admins = await tx.select({ id: users.id }).from(users).where(eq(users.isAdmin, true));
+    for (const admin of admins) {
+      if (admin.id === userId) continue;
+      await tx.insert(notifications).values({
+        userId: admin.id,
+        title: `واریز کارت‌به‌کارت جدید در انتظار تطبیق (${order.orderCode})`,
+        description: `مبلغ ${Number(order.amount).toLocaleString('fa-IR')} تومان · کد پیگیری ${check.trackingRef} · کارت ****${check.payerCardLast4} (${check.payerName})`,
+        type: 'safety',
+      });
+    }
+
+    return row;
+  });
 
   return updated;
 }
@@ -739,31 +781,40 @@ export async function attachGatewayAuthority(orderId: number, authorityOrTrackId
 
 export async function settleGatewayOrderAtomically(orderId: number, refId: string) {
   const now = new Date();
-  const [updated] = await db
-    .update(paymentOrders)
-    .set({
-      status: 'paid',
-      trackingRef: refId.slice(0, 80),
-      adminNote: 'پرداخت آنلاین با تأیید خودکار درگاه بانکی',
-      paidAt: now,
-    })
-    .where(
-      and(
-        eq(paymentOrders.id, orderId),
-        inArray(paymentOrders.status, ['pending', 'awaiting_review', 'rejected'])
+  const pendingSms: PendingSms[] = [];
+  const updated = await db.transaction(async (tx) => {
+    const [claimed] = await tx
+      .update(paymentOrders)
+      .set({
+        status: 'paid',
+        trackingRef: refId.slice(0, 80),
+        adminNote: 'پرداخت آنلاین با تأیید خودکار درگاه بانکی',
+        paidAt: now,
+      })
+      .where(
+        and(
+          eq(paymentOrders.id, orderId),
+          inArray(paymentOrders.status, ['pending', 'awaiting_review', 'rejected'])
+        )
       )
-    )
-    .returning();
+      .returning();
 
-  if (!updated) return null; // Already settled idempotently
+    if (!claimed) return null; // Already settled idempotently
 
-  await applyPaidOrderEffects(updated);
-  await db.insert(notifications).values({
-    userId: updated.userId,
-    title: `پرداخت آنلاین سفارش ${updated.orderCode} موفق بود`,
-    description: `کد رهگیری بانکی: ${refId}. آگهی یا بسته شما بلافاصله فعال شد.`,
-    type: 'system',
+    await applyPaidOrderEffectsTx(tx, claimed, pendingSms);
+    await tx.insert(notifications).values({
+      userId: claimed.userId,
+      title: `پرداخت آنلاین سفارش ${claimed.orderCode} موفق بود`,
+      description: `کد رهگیری بانکی: ${refId}. آگهی یا بسته شما بلافاصله فعال شد.`,
+      type: 'system',
+    });
+    return claimed;
   });
+
+  // SMS is an external side effect: dispatch only after a successful commit.
+  for (const sms of pendingSms) {
+    void dispatchSmsNotification(sms);
+  }
   return updated;
 }
 
@@ -778,41 +829,53 @@ export async function markGatewayOrderFailed(orderId: number, reason: string) {
 
 export async function expireStaleListings(): Promise<number> {
   const now = new Date();
-  const expired = await db
-    .update(listings)
-    .set({ status: 'expired', updatedAt: now })
-    .where(and(eq(listings.status, 'active'), lt(listings.expiresAt, now)))
-    .returning({ id: listings.id, ownerId: listings.ownerId, title: listings.title });
+  const pendingSms: PendingSms[] = [];
+  const expired = await db.transaction(async (tx) => {
+    const rows = await tx
+      .update(listings)
+      .set({ status: 'expired', updatedAt: now })
+      .where(and(eq(listings.status, 'active'), lt(listings.expiresAt, now)))
+      .returning({ id: listings.id, ownerId: listings.ownerId, title: listings.title });
 
-  for (const item of expired) {
-    await db.insert(notifications).values({
-      userId: item.ownerId,
-      title: 'اعتبار آگهی به پایان رسید',
-      description: `آگهی «${item.title}» منقضی شد. از بخش صورت‌حساب و ارتقا می‌توانید آن را تمدید کنید.`,
-      type: 'system',
-    });
-    void dispatchSmsNotification({
-      userId: item.ownerId,
-      listingId: item.id,
-      eventType: 'listing_expired',
-      message: `اجاره: اعتبار آگهی «${item.title.slice(0, 45)}» به پایان رسید. برای تمدید وارد پنل کاربری شوید.`,
-      patternArgs: [item.title.slice(0, 45), '0'],
-    });
+    for (const item of rows) {
+      await tx.insert(notifications).values({
+        userId: item.ownerId,
+        title: 'اعتبار آگهی به پایان رسید',
+        description: `آگهی «${item.title}» منقضی شد. از بخش صورت‌حساب و ارتقا می‌توانید آن را تمدید کنید.`,
+        type: 'system',
+      });
+      pendingSms.push({
+        userId: item.ownerId,
+        listingId: item.id,
+        eventType: 'listing_expired',
+        message: `اجاره: اعتبار آگهی «${item.title.slice(0, 45)}» به پایان رسید. برای تمدید وارد پنل کاربری شوید.`,
+        patternArgs: [item.title.slice(0, 45), '0'],
+      });
+    }
+    return rows;
+  });
+
+  for (const sms of pendingSms) {
+    void dispatchSmsNotification(sms);
   }
   return expired.length;
 }
 
-export async function applyPaidOrderEffects(order: typeof paymentOrders.$inferSelect) {
+async function applyPaidOrderEffectsTx(
+  tx: DbTransaction,
+  order: typeof paymentOrders.$inferSelect,
+  pendingSms: PendingSms[]
+) {
   // A deleted listing must never be resurrected by a late payment/promotion
   // (e.g. renew would set status back to 'active').
   if (order.listingId) {
-    const [listingRow] = await db
+    const [listingRow] = await tx
       .select({ status: listings.status })
       .from(listings)
       .where(eq(listings.id, order.listingId))
       .limit(1);
     if (listingRow?.status === 'deleted') {
-      await db.insert(notifications).values({
+      await tx.insert(notifications).values({
         userId: order.userId,
         title: `سفارش ${order.orderCode} پرداخت شد اما آگهی حذف شده است`,
         description:
@@ -830,12 +893,12 @@ export async function applyPaidOrderEffects(order: typeof paymentOrders.$inferSe
   const expiry = new Date(now.getTime() + validityDays * 86_400_000);
 
   if (order.orderType === 'listing_fee' && order.listingId) {
-    const [existingListing] = await db
+    const [existingListing] = await tx
       .select()
       .from(listings)
       .where(eq(listings.id, order.listingId))
       .limit(1);
-    const [ownerRow] = await db
+    const [ownerRow] = await tx
       .select({ verified: users.verified })
       .from(users)
       .where(eq(users.id, order.userId))
@@ -863,7 +926,7 @@ export async function applyPaidOrderEffects(order: typeof paymentOrders.$inferSe
       Boolean(moderation?.blockedByKeywords) ||
       (Boolean(settings.requireAdminApproval) && !canAutoPublishTrusted);
 
-    const [updatedListing] = await db
+    const [updatedListing] = await tx
       .update(listings)
       .set({
         status: needsAdminReview ? 'pending_review' : 'active',
@@ -875,7 +938,7 @@ export async function applyPaidOrderEffects(order: typeof paymentOrders.$inferSe
       .where(eq(listings.id, order.listingId))
       .returning({ id: listings.id, title: listings.title });
     if (updatedListing) {
-      await db.insert(notifications).values({
+      await tx.insert(notifications).values({
         userId: order.userId,
         title: needsAdminReview
           ? `پرداخت آگهی «${updatedListing.title}» تأیید شد (در صف بررسی)`
@@ -887,13 +950,13 @@ export async function applyPaidOrderEffects(order: typeof paymentOrders.$inferSe
       });
     }
     if (needsAdminReview && updatedListing) {
-      const admins = await db
+      const admins = await tx
         .select({ id: users.id })
         .from(users)
         .where(eq(users.isAdmin, true));
       for (const admin of admins) {
         if (admin.id === order.userId) continue;
-        await db.insert(notifications).values({
+        await tx.insert(notifications).values({
           userId: admin.id,
           title: 'آگهی پرداخت‌شده منتظر بررسی (۱ تا ۲۴ ساعت)',
           description: `هزینه آگهی «${updatedListing.title}» پرداخت شد و اکنون منتظر بررسی ضوابط و تأیید نهایی شما در پنل مدیریت است.`,
@@ -902,7 +965,7 @@ export async function applyPaidOrderEffects(order: typeof paymentOrders.$inferSe
       }
     }
   } else if (order.orderType === 'ladder' && order.listingId) {
-    const [l] = await db
+    const [l] = await tx
       .update(listings)
       .set({
         ladderedAt: now,
@@ -912,13 +975,13 @@ export async function applyPaidOrderEffects(order: typeof paymentOrders.$inferSe
       .where(eq(listings.id, order.listingId))
       .returning({ title: listings.title });
     if (l) {
-      await db.insert(notifications).values({
+      await tx.insert(notifications).values({
         userId: order.userId,
         title: `نردبان آگهی «${l.title}» انجام شد`,
         description: 'آگهی شما با موفقیت به بالای فهرست آگهی‌های عادی منتقل شد.',
         type: 'system',
       });
-      void dispatchSmsNotification({
+      pendingSms.push({
         userId: order.userId,
         listingId: order.listingId,
         eventType: 'promotion_applied',
@@ -928,7 +991,7 @@ export async function applyPaidOrderEffects(order: typeof paymentOrders.$inferSe
     }
   } else if (order.orderType === 'pelle' && order.listingId) {
     const pelleUntil = new Date(now.getTime() + pelleDays * 86_400_000);
-    const [l] = await db
+    const [l] = await tx
       .update(listings)
       .set({
         pelleUntil,
@@ -938,13 +1001,13 @@ export async function applyPaidOrderEffects(order: typeof paymentOrders.$inferSe
       .where(eq(listings.id, order.listingId))
       .returning({ title: listings.title });
     if (l) {
-      await db.insert(notifications).values({
+      await tx.insert(notifications).values({
         userId: order.userId,
         title: `پله آگهی «${l.title}» فعال شد`,
         description: `آگهی شما به مدت ${pelleDays.toLocaleString('fa-IR')} روز با نشان «پله» در بالای فهرست نمایش داده می‌شود.`,
         type: 'system',
       });
-      void dispatchSmsNotification({
+      pendingSms.push({
         userId: order.userId,
         listingId: order.listingId,
         eventType: 'promotion_applied',
@@ -954,13 +1017,13 @@ export async function applyPaidOrderEffects(order: typeof paymentOrders.$inferSe
     }
   } else if (order.orderType === 'urgent' && order.listingId) {
     const urgentUntil = new Date(now.getTime() + 7 * 86_400_000);
-    const [l] = await db
+    const [l] = await tx
       .update(listings)
       .set({ isUrgent: true, urgentUntil, updatedAt: now })
       .where(eq(listings.id, order.listingId))
       .returning({ title: listings.title });
     if (l) {
-      await db.insert(notifications).values({
+      await tx.insert(notifications).values({
         userId: order.userId,
         title: `نشان فوری آگهی «${l.title}» فعال شد`,
         description: 'نشان «فوری» به مدت ۷ روز روی آگهی شما نمایش داده می‌شود.',
@@ -968,19 +1031,19 @@ export async function applyPaidOrderEffects(order: typeof paymentOrders.$inferSe
       });
     }
   } else if (order.orderType === 'renew' && order.listingId) {
-    const [l] = await db
+    const [l] = await tx
       .update(listings)
       .set({ status: 'active', expiresAt: expiry, expiryReminderSentAt: null, updatedAt: now })
       .where(eq(listings.id, order.listingId))
       .returning({ title: listings.title });
     if (l) {
-      await db.insert(notifications).values({
+      await tx.insert(notifications).values({
         userId: order.userId,
         title: `آگهی «${l.title}» تمدید شد`,
         description: `اعتبار آگهی شما به مدت ${validityDays.toLocaleString('fa-IR')} روز دیگر تمدید شد.`,
         type: 'system',
       });
-      void dispatchSmsNotification({
+      pendingSms.push({
         userId: order.userId,
         listingId: order.listingId,
         eventType: 'promotion_applied',
@@ -989,7 +1052,7 @@ export async function applyPaidOrderEffects(order: typeof paymentOrders.$inferSe
       });
     }
   } else if (order.orderType === 'package_pro') {
-    await db
+    await tx
       .update(users)
       .set({
         monetizationPlan: 'pro',
@@ -999,7 +1062,7 @@ export async function applyPaidOrderEffects(order: typeof paymentOrders.$inferSe
       })
       .where(eq(users.id, order.userId));
   } else if (order.orderType === 'package_agency') {
-    await db
+    await tx
       .update(users)
       .set({
         monetizationPlan: 'agency',
@@ -1008,6 +1071,18 @@ export async function applyPaidOrderEffects(order: typeof paymentOrders.$inferSe
         updatedAt: now,
       })
       .where(eq(users.id, order.userId));
+  }
+}
+
+
+export async function applyPaidOrderEffects(order: typeof paymentOrders.$inferSelect) {
+  const pendingSms: PendingSms[] = [];
+  await db.transaction(async (tx) => {
+    await applyPaidOrderEffectsTx(tx, order, pendingSms);
+  });
+  // SMS is an external side effect: dispatch only after a successful commit.
+  for (const sms of pendingSms) {
+    void dispatchSmsNotification(sms);
   }
 }
 
@@ -1443,51 +1518,61 @@ export async function adminReviewOrder(
   const now = new Date();
   const nextStatus = action === 'approve' ? 'paid' : action === 'waive' ? 'waived' : 'rejected';
 
-  // Atomic claim: transition only out of an unsettled status, mirroring
-  // settleGatewayOrderAtomically. Concurrent reviews (double-click / two
-  // admins) cannot both apply paid effects (e.g. double package credit).
-  // Settled orders (paid/waived) are intentionally immutable through this
-  // endpoint: reversing paid effects would need a dedicated reversal flow.
-  const [updated] = await db
-    .update(paymentOrders)
-    .set({
-      status: nextStatus,
-      paymentMethod: action === 'waive' ? 'admin_waived' : order.paymentMethod,
-      adminNote: adminNote?.trim() || null,
-      paidAt: action === 'reject' ? null : order.paidAt ?? now,
-    })
-    .where(
-      and(
-        eq(paymentOrders.id, orderId),
-        inArray(paymentOrders.status, ['pending', 'awaiting_review', 'rejected'])
+  // Atomic claim inside a transaction: transition only out of an unsettled
+  // status, mirroring settleGatewayOrderAtomically, and apply paid effects
+  // in the same transaction so a review can never half-apply. Concurrent
+  // reviews (double-click / two admins) cannot both apply effects (e.g.
+  // double package credit). Settled orders (paid/waived) are intentionally
+  // immutable through this endpoint: reversing paid effects would need a
+  // dedicated reversal flow.
+  const pendingSms: PendingSms[] = [];
+  const result = await db.transaction(async (tx) => {
+    const [updated] = await tx
+      .update(paymentOrders)
+      .set({
+        status: nextStatus,
+        paymentMethod: action === 'waive' ? 'admin_waived' : order.paymentMethod,
+        adminNote: adminNote?.trim() || null,
+        paidAt: action === 'reject' ? null : order.paidAt ?? now,
+      })
+      .where(
+        and(
+          eq(paymentOrders.id, orderId),
+          inArray(paymentOrders.status, ['pending', 'awaiting_review', 'rejected'])
+        )
       )
-    )
-    .returning();
+      .returning();
 
-  if (!updated) {
-    // Already settled or concurrently reviewed: return current state without
-    // re-applying effects or sending duplicate notifications.
-    const [current] = await db.select().from(paymentOrders).where(eq(paymentOrders.id, orderId));
-    return current ?? null;
-  }
+    if (!updated) {
+      // Already settled or concurrently reviewed: return current state without
+      // re-applying effects or sending duplicate notifications.
+      const [current] = await tx.select().from(paymentOrders).where(eq(paymentOrders.id, orderId));
+      return current ?? null;
+    }
 
-  if (action === 'approve' || action === 'waive') {
-    await applyPaidOrderEffects(updated);
-    await db.insert(notifications).values({
-      userId: order.userId,
-      title: `تأیید پرداخت سفارش ${order.orderCode}`,
-      description: 'پرداخت شما توسط مدیر سایت تأیید شد و آگهی/سرویس مربوطه فعال گردید.',
-      type: 'system',
-    });
-  } else {
-    await db.insert(notifications).values({
-      userId: order.userId,
-      title: `عدم تأیید سفارش ${order.orderCode}`,
-      description: adminNote?.trim() || 'کد پیگیری تأیید نشد؛ لطفاً مجدداً بررسی و ارسال کنید.',
-      type: 'system',
-    });
+    if (action === 'approve' || action === 'waive') {
+      await applyPaidOrderEffectsTx(tx, updated, pendingSms);
+      await tx.insert(notifications).values({
+        userId: order.userId,
+        title: `تأیید پرداخت سفارش ${order.orderCode}`,
+        description: 'پرداخت شما توسط مدیر سایت تأیید شد و آگهی/سرویس مربوطه فعال گردید.',
+        type: 'system',
+      });
+    } else {
+      await tx.insert(notifications).values({
+        userId: order.userId,
+        title: `عدم تأیید سفارش ${order.orderCode}`,
+        description: adminNote?.trim() || 'کد پیگیری تأیید نشد؛ لطفاً مجدداً بررسی و ارسال کنید.',
+        type: 'system',
+      });
+    }
+    return updated;
+  });
+
+  for (const sms of pendingSms) {
+    void dispatchSmsNotification(sms);
   }
-  return updated;
+  return result;
 }
 
 export async function adminReviewUserKyc(
@@ -1496,25 +1581,28 @@ export async function adminReviewUserKyc(
   note?: string
 ) {
   const verified = action === 'verify';
-  const [updated] = await db
-    .update(users)
-    .set({
-      verified,
-      kycStatus: verified ? 'verified' : 'rejected',
-      verificationNote: note?.trim() || (verified ? 'تأیید شده توسط مدیر سایت' : 'مدارک نیازمند اصلاح است.'),
-      updatedAt: new Date(),
-    })
-    .where(eq(users.id, userId))
-    .returning();
-  if (!updated) return null;
+  const updated = await db.transaction(async (tx) => {
+    const [row] = await tx
+      .update(users)
+      .set({
+        verified,
+        kycStatus: verified ? 'verified' : 'rejected',
+        verificationNote: note?.trim() || (verified ? 'تأیید شده توسط مدیر سایت' : 'مدارک نیازمند اصلاح است.'),
+        updatedAt: new Date(),
+      })
+      .where(eq(users.id, userId))
+      .returning();
+    if (!row) return null;
 
-  await db.insert(notifications).values({
-    userId,
-    title: verified ? 'احراز هویت شما تأیید شد' : 'احراز هویت نیازمند اصلاح است',
-    description: verified
-      ? 'نشان «تأیید هویت» در پروفایل و آگهی‌های شما فعال شد.'
-      : note?.trim() || 'لطفاً اطلاعات کد ملی و کارت بانکی خود را بررسی و دوباره ارسال کنید.',
-    type: 'safety',
+    await tx.insert(notifications).values({
+      userId,
+      title: verified ? 'احراز هویت شما تأیید شد' : 'احراز هویت نیازمند اصلاح است',
+      description: verified
+        ? 'نشان «تأیید هویت» در پروفایل و آگهی‌های شما فعال شد.'
+        : note?.trim() || 'لطفاً اطلاعات کد ملی و کارت بانکی خود را بررسی و دوباره ارسال کنید.',
+      type: 'safety',
+    });
+    return row;
   });
   return updated;
 }
@@ -1523,52 +1611,54 @@ export async function adminSetBlacklist(
   adminUserId: number,
   input: { userId?: number; phone?: string; nationalCode?: string; reason: string; ban: boolean }
 ) {
-  if (input.ban) {
-    let targetPhone = input.phone?.trim() || null;
-    let targetNational = input.nationalCode?.trim() || null;
-    if (input.userId) {
-      const [u] = await db
-        .update(users)
-        .set({
-          isBlacklisted: true,
-          blacklistReason: input.reason.trim(),
-          updatedAt: new Date(),
-        })
-        .where(eq(users.id, input.userId))
-        .returning();
-      if (u) {
-        targetPhone = targetPhone || u.phone || null;
-        targetNational = targetNational || u.nationalCode || null;
-        await db.insert(notifications).values({
-          userId: u.id,
-          title: 'حساب کاربری مسدود شد',
-          description: input.reason.trim(),
-          type: 'safety',
+  await db.transaction(async (tx) => {
+    if (input.ban) {
+      let targetPhone = input.phone?.trim() || null;
+      let targetNational = input.nationalCode?.trim() || null;
+      if (input.userId) {
+        const [u] = await tx
+          .update(users)
+          .set({
+            isBlacklisted: true,
+            blacklistReason: input.reason.trim(),
+            updatedAt: new Date(),
+          })
+          .where(eq(users.id, input.userId))
+          .returning();
+        if (u) {
+          targetPhone = targetPhone || u.phone || null;
+          targetNational = targetNational || u.nationalCode || null;
+          await tx.insert(notifications).values({
+            userId: u.id,
+            title: 'حساب کاربری مسدود شد',
+            description: input.reason.trim(),
+            type: 'safety',
+          });
+        }
+      }
+      if (targetPhone || targetNational) {
+        await tx.insert(blacklistEntries).values({
+          phone: targetPhone,
+          nationalCode: targetNational,
+          reason: input.reason.trim(),
+          addedByUserId: adminUserId,
         });
       }
+      return;
     }
-    if (targetPhone || targetNational) {
-      await db.insert(blacklistEntries).values({
-        phone: targetPhone,
-        nationalCode: targetNational,
-        reason: input.reason.trim(),
-        addedByUserId: adminUserId,
-      });
-    }
-    return { ok: true };
-  }
 
-  if (input.userId) {
-    const [u] = await db
-      .update(users)
-      .set({ isBlacklisted: false, blacklistReason: null, updatedAt: new Date() })
-      .where(eq(users.id, input.userId))
-      .returning();
-    if (u?.phone) await db.delete(blacklistEntries).where(eq(blacklistEntries.phone, u.phone));
-    if (u?.nationalCode) {
-      await db.delete(blacklistEntries).where(eq(blacklistEntries.nationalCode, u.nationalCode));
+    if (input.userId) {
+      const [u] = await tx
+        .update(users)
+        .set({ isBlacklisted: false, blacklistReason: null, updatedAt: new Date() })
+        .where(eq(users.id, input.userId))
+        .returning();
+      if (u?.phone) await tx.delete(blacklistEntries).where(eq(blacklistEntries.phone, u.phone));
+      if (u?.nationalCode) {
+        await tx.delete(blacklistEntries).where(eq(blacklistEntries.nationalCode, u.nationalCode));
+      }
     }
-  }
+  });
   return { ok: true };
 }
 
@@ -1690,29 +1780,35 @@ export async function adminReviewListing(
     const nextExpiry = existing.expiresAt && existing.expiresAt > now
       ? existing.expiresAt
       : new Date(now.getTime() + validityDays * 86_400_000);
-    const [updated] = await db
-      .update(listings)
-      .set({
-        status: 'active',
-        paymentStatus:
-          existing.paymentStatus === 'pending_payment' ? 'waived' : existing.paymentStatus,
-        expiresAt: nextExpiry,
-        expiryReminderSentAt: null,
-        rejectionReason: null,
-        reviewedAt: now,
-        reviewedByUserId: adminUserId,
-        updatedAt: now,
-      })
-      .where(eq(listings.id, listingId))
-      .returning();
+    const updated = await db.transaction(async (tx) => {
+      const [row] = await tx
+        .update(listings)
+        .set({
+          status: 'active',
+          paymentStatus:
+            existing.paymentStatus === 'pending_payment' ? 'waived' : existing.paymentStatus,
+          expiresAt: nextExpiry,
+          expiryReminderSentAt: null,
+          rejectionReason: null,
+          reviewedAt: now,
+          reviewedByUserId: adminUserId,
+          updatedAt: now,
+        })
+        .where(eq(listings.id, listingId))
+        .returning();
+
+      if (row) {
+        await tx.insert(notifications).values({
+          userId: existing.ownerId,
+          title: `آگهی «${existing.title}» تأیید و منتشر شد`,
+          description: `آگهی شما توسط مدیر سایت تأیید شد و اکنون در نتایج جستجو برای کاربران نمایش داده می‌شود.`,
+          type: 'system',
+        });
+      }
+      return row ?? null;
+    });
 
     if (updated) {
-      await db.insert(notifications).values({
-        userId: existing.ownerId,
-        title: `آگهی «${existing.title}» تأیید و منتشر شد`,
-        description: `آگهی شما توسط مدیر سایت تأیید شد و اکنون در نتایج جستجو برای کاربران نمایش داده می‌شود.`,
-        type: 'system',
-      });
       void dispatchSmsNotification({
         userId: existing.ownerId,
         listingId: existing.id,
@@ -1721,31 +1817,37 @@ export async function adminReviewListing(
         patternArgs: [existing.title.slice(0, 45), 'تأیید و منتشر شد'],
       });
     }
-    return updated ?? null;
+    return updated;
   }
 
   const finalReason =
     reason?.trim() || 'آگهی با قوانین انتشار سایت مطابقت ندارد. لطفاً اطلاعات را اصلاح و دوباره ارسال کنید.';
 
-  const [updated] = await db
-    .update(listings)
-    .set({
-      status: 'rejected',
-      rejectionReason: finalReason.slice(0, 500),
-      reviewedAt: now,
-      reviewedByUserId: adminUserId,
-      updatedAt: now,
-    })
-    .where(eq(listings.id, listingId))
-    .returning();
+  const updated = await db.transaction(async (tx) => {
+    const [row] = await tx
+      .update(listings)
+      .set({
+        status: 'rejected',
+        rejectionReason: finalReason.slice(0, 500),
+        reviewedAt: now,
+        reviewedByUserId: adminUserId,
+        updatedAt: now,
+      })
+      .where(eq(listings.id, listingId))
+      .returning();
+
+    if (row) {
+      await tx.insert(notifications).values({
+        userId: existing.ownerId,
+        title: `آگهی «${existing.title}» نیازمند اصلاح است`,
+        description: `دلیل عدم تأیید: ${finalReason.slice(0, 300)} — از بخش «آگهی‌های من» می‌توانید آن را ویرایش و مجدداً ارسال کنید.`,
+        type: 'safety',
+      });
+    }
+    return row ?? null;
+  });
 
   if (updated) {
-    await db.insert(notifications).values({
-      userId: existing.ownerId,
-      title: `آگهی «${existing.title}» نیازمند اصلاح است`,
-      description: `دلیل عدم تأیید: ${finalReason.slice(0, 300)} — از بخش «آگهی‌های من» می‌توانید آن را ویرایش و مجدداً ارسال کنید.`,
-      type: 'safety',
-    });
     void dispatchSmsNotification({
       userId: existing.ownerId,
       listingId: existing.id,
@@ -1756,7 +1858,7 @@ export async function adminReviewListing(
       forceEvenIfOptOut: Boolean(sendEmergencySms),
     });
   }
-  return updated ?? null;
+  return updated;
 }
 
 export async function adminDeleteListing(listingId: number) {

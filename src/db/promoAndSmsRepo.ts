@@ -559,13 +559,24 @@ export async function validateAndComputeDiscount(
   };
 }
 
-export async function recordDiscountRedemption(input: {
-  discountCodeId: number;
-  userId: number;
-  orderId: number;
-  discountAmount: number;
-}) {
-  const [updated] = await db
+type DbTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+/**
+ * Transaction-aware redemption recording: the usage-limit-guarded increment
+ * and the redemption insert must commit atomically with order creation.
+ * Returns false when the usage limit was already reached (no writes made
+ * by this function; the caller decides whether to abort its transaction).
+ */
+export async function recordDiscountRedemptionWith(
+  executor: DbTransaction,
+  input: {
+    discountCodeId: number;
+    userId: number;
+    orderId: number;
+    discountAmount: number;
+  }
+) {
+  const [updated] = await executor
     .update(discountCodes)
     .set({ usedCount: sql`${discountCodes.usedCount} + 1` })
     .where(
@@ -580,13 +591,22 @@ export async function recordDiscountRedemption(input: {
     return false;
   }
 
-  await db.insert(discountRedemptions).values({
+  await executor.insert(discountRedemptions).values({
     discountCodeId: input.discountCodeId,
     userId: input.userId,
     orderId: input.orderId,
     discountAmount: Math.max(0, Math.round(input.discountAmount)),
   });
   return true;
+}
+
+export async function recordDiscountRedemption(input: {
+  discountCodeId: number;
+  userId: number;
+  orderId: number;
+  discountAmount: number;
+}) {
+  return recordDiscountRedemptionWith(db as unknown as DbTransaction, input);
 }
 
 export async function listAdminDiscountCodes() {
