@@ -1,0 +1,234 @@
+import 'package:flutter/foundation.dart';
+
+import '../api/api_exception.dart';
+import '../api/ejareh_api.dart';
+import '../core/categories.dart';
+import '../models/listing.dart';
+
+enum MarketplaceSort { promoted, newest, cheapest, topRated }
+
+String marketplaceSortLabel(MarketplaceSort s) {
+  switch (s) {
+    case MarketplaceSort.promoted:
+      return 'پله اول';
+    case MarketplaceSort.newest:
+      return 'جدیدترین';
+    case MarketplaceSort.cheapest:
+      return 'ارزان‌ترین';
+    case MarketplaceSort.topRated:
+      return 'بیشترین امتیاز';
+  }
+}
+
+class MarketplaceFilters {
+  String query = '';
+  String? categorySlug;
+  String? province;
+  String? city;
+  RentalUnit unit = RentalUnit.daily;
+  int? minPrice;
+  int? maxPrice;
+  bool verifiedOnly = false;
+  bool instantOnly = false; // «ارسال فوری / تحویل فوری»
+  MarketplaceSort sort = MarketplaceSort.promoted;
+
+  bool get hasActiveFilters =>
+      query.trim().isNotEmpty ||
+      categorySlug != null ||
+      city != null ||
+      minPrice != null ||
+      maxPrice != null ||
+      verifiedOnly ||
+      instantOnly;
+
+  MarketplaceFilters copy() {
+    final f = MarketplaceFilters();
+    f
+      ..query = query
+      ..categorySlug = categorySlug
+      ..province = province
+      ..city = city
+      ..unit = unit
+      ..minPrice = minPrice
+      ..maxPrice = maxPrice
+      ..verifiedOnly = verifiedOnly
+      ..instantOnly = instantOnly
+      ..sort = sort;
+    return f;
+  }
+}
+
+class MarketplaceProvider extends ChangeNotifier {
+  final EjarehApi api;
+
+  List<Listing> _all = [];
+  bool _loading = false;
+  String? _error;
+  DateTime? _lastLoaded;
+
+  final MarketplaceFilters filters = MarketplaceFilters();
+
+  MarketplaceProvider(this.api);
+
+  List<Listing> get all => List.unmodifiable(_all);
+  bool get loading => _loading;
+  String? get error => _error;
+
+  Future<void> load({bool refresh = false}) async {
+    if (_loading) return;
+    // جلوگیری از بارگذاری مکرر در بازه‌ی کوتاه
+    if (!refresh && _lastLoaded != null && DateTime.now().difference(_lastLoaded!).inSeconds < 15) {
+      return;
+    }
+    _loading = true;
+    _error = null;
+    notifyListeners();
+    try {
+      final data = await api.getMarketplace();
+      _all = data.listings.where((l) => l.status == 'active' || l.status == 'pending_review').toList();
+      _lastLoaded = DateTime.now();
+    } on ApiException catch (e) {
+      _error = e.message;
+    } catch (e) {
+      _error = 'خطای ناشناخته در بارگذاری آگهی‌ها.';
+    } finally {
+      _loading = false;
+      notifyListeners();
+    }
+  }
+
+  /// قیمت موثر برای واحد انتخاب‌شده (اگر قیمت آن واحد نبود از تبدیل تقریبی استفاده می‌کند؛ -1 یعنی نامشخص)
+  int effectivePrice(Listing l) {
+    switch (filters.unit) {
+      case RentalUnit.daily:
+        if (l.priceDaily != null) return l.priceDaily!;
+        if (l.priceWeekly != null) return (l.priceWeekly! / 7).round();
+        if (l.priceMonthly != null) return (l.priceMonthly! / 30).round();
+        if (l.priceYearly != null) return (l.priceYearly! / 365).round();
+        return -1;
+      case RentalUnit.weekly:
+        if (l.priceWeekly != null) return l.priceWeekly!;
+        if (l.priceDaily != null) return l.priceDaily! * 7;
+        if (l.priceMonthly != null) return (l.priceMonthly! / 4.33).round();
+        if (l.priceYearly != null) return (l.priceYearly! / 52).round();
+        return -1;
+      case RentalUnit.monthly:
+        if (l.priceMonthly != null) return l.priceMonthly!;
+        if (l.priceYearly != null) return (l.priceYearly! / 12).round();
+        if (l.priceDaily != null) return l.priceDaily! * 30;
+        if (l.priceWeekly != null) return (l.priceWeekly! * 4.33).round();
+        return -1;
+    }
+  }
+
+  List<Listing> get filtered {
+    var out = _all.where((l) => l.status == 'active').toList();
+    final q = filters.query.trim();
+    if (q.isNotEmpty) {
+      out = out.where((l) =>
+          l.title.contains(q) ||
+          l.description.contains(q) ||
+          l.city.contains(q) ||
+          (l.neighborhood ?? '').contains(q) ||
+          (l.brand ?? '').contains(q) ||
+          l.ownerName.contains(q)).toList();
+    }
+    if (filters.categorySlug != null) {
+      out = out.where((l) => l.categorySlug == filters.categorySlug).toList();
+    }
+    if (filters.province != null) {
+      out = out.where((l) => (l.province ?? '') == filters.province).toList();
+    }
+    if (filters.city != null) {
+      out = out.where((l) => l.city == filters.city).toList();
+    }
+    if (filters.minPrice != null || filters.maxPrice != null) {
+      out = out.where((l) {
+        final p = effectivePrice(l);
+        if (p < 0) return false;
+        if (filters.minPrice != null && p < filters.minPrice!) return false;
+        if (filters.maxPrice != null && p > filters.maxPrice!) return false;
+        return true;
+      }).toList();
+    }
+    if (filters.verifiedOnly) {
+      out = out.where((l) => l.ownerVerified).toList();
+    }
+    if (filters.instantOnly) {
+      out = out.where((l) => l.deliveryAvailable).toList();
+    }
+    switch (filters.sort) {
+      case MarketplaceSort.promoted:
+        out.sort((a, b) {
+          final pa = (a.isPelle ? 2 : 0) + (a.isLadder ? 1 : 0);
+          final pb = (b.isPelle ? 2 : 0) + (b.isLadder ? 1 : 0);
+          if (pa != pb) return pb.compareTo(pa);
+          return (b.createdAt ?? DateTime(2000)).compareTo(a.createdAt ?? DateTime(2000));
+        });
+        break;
+      case MarketplaceSort.newest:
+        out.sort((a, b) => (b.createdAt ?? DateTime(2000)).compareTo(a.createdAt ?? DateTime(2000)));
+        break;
+      case MarketplaceSort.cheapest:
+        out.sort((a, b) {
+          final pa = effectivePrice(a);
+          final pb = effectivePrice(b);
+          return (pa < 0 ? 1 << 30 : pa).compareTo(pb < 0 ? 1 << 30 : pb);
+        });
+        break;
+      case MarketplaceSort.topRated:
+        out.sort((a, b) => b.ownerRating.compareTo(a.ownerRating));
+        break;
+    }
+    return out;
+  }
+
+  List<Listing> get featured {
+    final promoted = _all.where((l) => l.isPromoted && l.status == 'active').toList();
+    promoted.sort((a, b) => (b.createdAt ?? DateTime(2000)).compareTo(a.createdAt ?? DateTime(2000)));
+    return promoted.take(10).toList();
+  }
+
+  List<Listing> get newest {
+    final list = _all.where((l) => l.status == 'active').toList();
+    list.sort((a, b) => (b.createdAt ?? DateTime(2000)).compareTo(a.createdAt ?? DateTime(2000)));
+    return list.take(10).toList();
+  }
+
+  List<Listing> byCity(String city, {int limit = 10}) {
+    final list = _all.where((l) => l.city == city && l.status == 'active').toList();
+    list.sort((a, b) => b.views.compareTo(a.views));
+    return list.take(limit).toList();
+  }
+
+  List<Listing> get myListingsCache => _all;
+
+  // ---------- جهنده‌های فیلتر ----------
+  void setQuery(String v) { filters.query = v; notifyListeners(); }
+  void setCategory(String? slug) { filters.categorySlug = slug; notifyListeners(); }
+  void setProvinceCity(String? province, String? city) {
+    filters.province = province;
+    filters.city = city;
+    notifyListeners();
+  }
+  void setUnit(RentalUnit u) { filters.unit = u; notifyListeners(); }
+  void setPriceRange(int? min, int? max) { filters.minPrice = min; filters.maxPrice = max; notifyListeners(); }
+  void setVerifiedOnly(bool v) { filters.verifiedOnly = v; notifyListeners(); }
+  void setInstantOnly(bool v) { filters.instantOnly = v; notifyListeners(); }
+  void setSort(MarketplaceSort s) { filters.sort = s; notifyListeners(); }
+  void clearFilters() {
+    final unit = filters.unit;
+    filters
+      ..query = ''
+      ..categorySlug = null
+      ..province = null
+      ..city = null
+      ..unit = unit
+      ..minPrice = null
+      ..maxPrice = null
+      ..verifiedOnly = false
+      ..instantOnly = false
+      ..sort = MarketplaceSort.promoted;
+    notifyListeners();
+  }
+}

@@ -1,0 +1,244 @@
+import 'package:flutter/material.dart';
+
+/// دسته‌بندی‌های اصلی اپ «اجاره»
+enum AppCategory {
+  cameras,
+  tools,
+  vehicles,
+  realEstate,
+  electronics,
+  events,
+  camping,
+  sports,
+  office,
+  appliances,
+}
+
+class CategoryInfo {
+  final String slug;
+  final String title;
+  final IconData icon;
+  /// قالب‌های مشخصات فنی تطبیقی (کلید پیش‌فرض، نوع ورودی)
+  final List<CategorySpecField> specFields;
+  const CategoryInfo({
+    required this.slug,
+    required this.title,
+    required this.icon,
+    required this.specFields,
+  });
+}
+
+class CategorySpecField {
+  final String key;
+  final String hint;
+  const CategorySpecField(this.key, this.hint);
+}
+
+const Map<AppCategory, CategoryInfo> kCategories = {
+  AppCategory.cameras: CategoryInfo(
+    slug: 'cameras',
+    title: 'دوربین و عکاسی',
+    icon: Icons.photo_camera_outlined,
+    specFields: [
+      CategorySpecField('نوع دوربین', 'مثلاً DSLR / بدون میرور'),
+      CategorySpecField('رزولوشن', 'مثلاً 24MP'),
+      CategorySpecField('نوع لنز', 'مثلاً 24-70mm'),
+      CategorySpecField('مانت لنز', 'مثلاً Canon EF'),
+      CategorySpecField('فیلمبرداری', 'مثلاً 4K'),
+    ],
+  ),
+  AppCategory.tools: CategoryInfo(
+    slug: 'tools',
+    title: 'ابزار و تجهیزات فنی',
+    icon: Icons.construction_outlined,
+    specFields: [
+      CategorySpecField('نوع ابزار', 'مثلاً دریل / بتن‌کن'),
+      CategorySpecField('نوع عملکرد', 'برقی / شارژی / دستی'),
+      CategorySpecField('توان', 'مثلاً 800 وات'),
+      CategorySpecField('گارانتی', 'مثلاً ۶ ماه شرکتی'),
+    ],
+  ),
+  AppCategory.vehicles: CategoryInfo(
+    slug: 'vehicles',
+    title: 'خودرو و وسایل نقلیه',
+    icon: Icons.directions_car_filled_outlined,
+    specFields: [
+      CategorySpecField('نوع وسیله', 'خودرو / موتور / اسکوتر'),
+      CategorySpecField('سال ساخت', 'مثلاً ۱۴۰۲'),
+      CategorySpecField('کارکرد', 'مثلاً ۱۲٬۰۰۰ کیلومتر'),
+      CategorySpecField('نوع سوخت', 'بنزین / گازوئیل / برقی'),
+      CategorySpecField('گیربکس', 'اتوماتیک / دستی'),
+    ],
+  ),
+  AppCategory.realEstate: CategoryInfo(
+    slug: 'real-estate',
+    title: 'املاک و اجاره',
+    icon: Icons.apartment_outlined,
+    specFields: [
+      CategorySpecField('متراژ', 'مثلاً ۹۵ متر'),
+      CategorySpecField('تعداد اتاق', 'مثلاً ۲ اتاق'),
+      CategorySpecField('طبقه', 'مثلاً ۴ از ۸'),
+      CategorySpecField('آسانسور', 'دارد / ندارد'),
+      CategorySpecField('پارکینگ', 'دارد / ندارد'),
+      CategorySpecField('نوع سند', 'شش‌دانگ / اجاره‌نامه'),
+    ],
+  ),
+  AppCategory.electronics: CategoryInfo(
+    slug: 'electronics',
+    title: 'الکترونیک و گجت',
+    icon: Icons.devices_other_outlined,
+    specFields: [
+      CategorySpecField('نوع دستگاه', 'مثلاً لپ‌تاپ / پروژکتور'),
+      CategorySpecField('حافظه', 'مثلاً 512GB SSD'),
+      CategorySpecField('رنگ', 'مثلاً خاکستری'),
+      CategorySpecField('گارانتی', 'مثلاً ۱۸ ماه'),
+    ],
+  ),
+  AppCategory.events: CategoryInfo(
+    slug: 'events',
+    title: 'تجهیزات مراسم و همایش',
+    icon: Icons.celebration_outlined,
+    specFields: [
+      CategorySpecField('نوع تجهیزات', 'مثلاً پاورمیکروفون / نور'),
+      CategorySpecField('تعداد', 'مثلاً ۲ دستگاه'),
+      CategorySpecField('توان/ظرفیت', 'مثلاً ۵۰۰ وات'),
+    ],
+  ),
+  AppCategory.camping: CategoryInfo(
+    slug: 'camping',
+    title: 'کمپینگ و سفر',
+    icon: Icons.outdoor_grill_outlined,
+    specFields: [
+      CategorySpecField('نوع وسیله', 'مثلاً چادر / کولر گازی ۱۲V'),
+      CategorySpecField('ظرفیت', 'مثلاً ۴ نفره'),
+      CategorySpecField('وزن', 'مثلاً ۱۲ کیلوگرم'),
+    ],
+  ),
+  AppCategory.sports: CategoryInfo(
+    slug: 'sports',
+    title: 'ورزشی و تفریحی',
+    icon: Icons.sports_soccer_outlined,
+    specFields: [
+      CategorySpecField('نوع ورزش', 'مثلاً تنیس / کوهنوردی'),
+      CategorySpecField('سایز', 'مثلاً L'),
+      CategorySpecField('برند', 'مثلاً Wilson'),
+    ],
+  ),
+  AppCategory.office: CategoryInfo(
+    slug: 'office',
+    title: 'اداری و کسب‌وکار',
+    icon: Icons.business_center_outlined,
+    specFields: [
+      CategorySpecField('نوع تجهیزات', 'مثلاً چاپگر / فکس'),
+      CategorySpecField('مدل', 'مثلاً Canon IR'),
+      CategorySpecField('وضعیت سرویس', 'سرویس‌شده / جدید'),
+    ],
+  ),
+  AppCategory.appliances: CategoryInfo(
+    slug: 'appliances',
+    title: 'لوازم خانگی و سایر',
+    icon: Icons.kitchen_outlined,
+    specFields: [
+      CategorySpecField('نوع دستگاه', 'مثلاً یخچال / چرخ‌خیاطی'),
+      CategorySpecField('مدل', 'مثلاً سامسونگ RT62'),
+      CategorySpecField('سال ساخت', 'مثلاً ۱۴۰۱'),
+    ],
+  ),
+};
+
+const List<AppCategory> kCategoryOrder = [
+  AppCategory.cameras,
+  AppCategory.tools,
+  AppCategory.vehicles,
+  AppCategory.realEstate,
+  AppCategory.electronics,
+  AppCategory.events,
+  AppCategory.camping,
+  AppCategory.sports,
+  AppCategory.office,
+  AppCategory.appliances,
+];
+
+AppCategory? categoryFromSlug(String? slug) {
+  if (slug == null) return null;
+  for (final entry in kCategories.entries) {
+    if (entry.value.slug == slug) return entry.key;
+  }
+  return null;
+}
+
+CategoryInfo infoForSlug(String? slug) =>
+    kCategories[categoryFromSlug(slug) ?? AppCategory.appliances]!;
+
+/// وضعیت سلامت کالا
+const List<String> kConditions = [
+  'نو (آکبند)',
+  'در حد نو',
+  'بسیار خوب',
+  'خوب',
+  'نیازمند تعمیر جزئی',
+];
+
+/// نوع گارانتی/تضمین
+const List<String> kGuaranteeTypes = [
+  'بدون تضمین',
+  'ضمانت پرداخت در صورت آسیب',
+  'کارت ملی + سفته',
+  'مبلغ ودیعه نقدی',
+];
+
+/// مدارک لازم از اجاره‌گیرنده
+const List<String> kRequiredDocOptions = [
+  'کارت ملی',
+  'گواهینامه رانندگی',
+  'سند ملک / اجاره‌نامه',
+  'فیش حقوقی یا گواهی اشتغال',
+  'چک صیادی',
+  'سفته حسن انجام کار',
+];
+
+/// سیاست لغو
+const List<String> kCancellationPolicies = [
+  'لغو تا ۲۴ ساعت قبل بدون جریمه',
+  'لغو تا ۱۲ ساعت قبل با کسر ۳۰٪',
+  'لغو تا ۱ ساعت قبل با کسر ۵۰٪',
+  'غیرقابل استرداد پس از تایید',
+];
+
+/// واحدهای قیمت‌گذاری
+enum RentalUnit { daily, weekly, monthly }
+
+String rentalUnitLabel(RentalUnit u) {
+  switch (u) {
+    case RentalUnit.daily:
+      return 'روزانه';
+    case RentalUnit.weekly:
+      return 'هفتگی';
+    case RentalUnit.monthly:
+      return 'ماهانه';
+  }
+}
+
+/// نوع سفارش برای پنل مدیریت/صورت‌حساب
+class OrderTypeInfo {
+  final String type;
+  final String title;
+  const OrderTypeInfo(this.type, this.title);
+}
+
+const List<OrderTypeInfo> kOrderTypes = [
+  OrderTypeInfo('listing_fee', 'هزینه ثبت آگهی'),
+  OrderTypeInfo('ladder', 'نردبان (بالانشینی موقت)'),
+  OrderTypeInfo('pelle', 'پله (جایگاه ویژه)'),
+  OrderTypeInfo('urgent', 'آگهی فوری'),
+  OrderTypeInfo('renew', 'تمدید آگهی'),
+  OrderTypeInfo('package_pro', 'بسته حرفه‌ای (۱۰ آگهی)'),
+  OrderTypeInfo('package_agency', 'بسته آژانسی (۳۵ آگهی)'),
+];
+
+String orderTypeTitle(String type) {
+  for (final o in kOrderTypes) {
+    if (o.type == type) return o.title;
+  }
+  return type;
+}

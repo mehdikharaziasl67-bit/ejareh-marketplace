@@ -1,0 +1,211 @@
+import 'package:flutter/material.dart';
+
+/// هویت بصری «اجاره»:
+/// Primary Teal #0F766E (روشن) / #14B8A6 & #2DD4BF (تیره و اکسنت)
+/// سطوح: روشن #F8FAFC / #FFFFFF — تیره #0B1120 / #111827
+/// وضعیت‌ها: Amber (در انتظار)، Sky (در بررسی)، Emerald (تایید)، Rose (رد/هشدار)
+class EjarehTheme {
+  static const seed = Color(0xFF0F766E);
+
+  static const statusPending = Color(0xFFF59E0B);
+  static const statusReview = Color(0xFF0EA5E9);
+  static const statusVerified = Color(0xFF10B981);
+  static const statusRejected = Color(0xFFF43F5E);
+
+  static const lightScaffold = Color(0xFFF8FAFC);
+  static const darkScaffold = Color(0xFF0B1120);
+  static const darkSurface = Color(0xFF111827);
+
+  static ThemeData light() {
+    final scheme = ColorScheme.fromSeed(
+      seedColor: seed,
+      brightness: Brightness.light,
+      primary: const Color(0xFF0F766E),
+      onPrimary: Colors.white,
+      secondary: const Color(0xFF14B8A6),
+      surface: Colors.white,
+      error: const Color(0xFFF43F5E),
+    );
+    return ThemeData(
+      useMaterial3: true,
+      brightness: Brightness.light,
+      colorScheme: scheme,
+      scaffoldBackgroundColor: lightScaffold,
+      fontFamily: 'Vazirmatn',
+      textTheme: _textTheme(scheme),
+      appBarTheme: const AppBarTheme(
+        backgroundColor: Colors.white,
+        foregroundColor: Color(0xFF0F172A),
+        elevation: 0,
+        scrolledUnderElevation: 0.5,
+        centerTitle: true,
+        titleTextStyle: TextStyle(fontFamily: 'Vazirmatn', fontWeight: FontWeight.w700, fontSize: 17, color: Color(0xFF0F172A)),
+      ),
+      cardTheme: CardThemeData(
+        color: Colors.white,
+        elevation: 0,
+        margin: EdgeInsets.zero,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: const BorderSide(color: Color(0xFFE2E8F0)),
+        ),
+      ),
+      chipTheme: ChipThemeData(
+        backgroundColor: const Color(0xFFF1F5F9),
+        selectedColor: const Color(0xFF0F766E),
+        secondarySelectedColor: const Color(0xFF0F766E),
+        labelStyle: const TextStyle(fontFamily: 'Vazirmatn', fontSize: 12),
+        side: BorderSide.none,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      ),
+      inputDecorationTheme: _inputTheme(scheme, const Color(0xFFE2E8F0), Colors.white),
+      filledButtonTheme: _filledButton(),
+      outlinedButtonTheme: _outlinedButton(scheme),
+      bottomNavigationBarTheme: const BottomNavigationBarThemeData(
+        backgroundColor: Colors.white,
+        selectedItemColor: Color(0xFF0F766E),
+        unselectedItemColor: Color(0xFF64748B),
+        showUnselectedLabels: true,
+        type: BottomNavigationBarType.fixed,
+      ),
+      navigationBarTheme: NavigationBarThemeData(
+        backgroundColor: Colors.white,
+        indicatorColor: const Color(0xFFCCFBF1),
+        labelTextStyle: WidgetStateProperty.all(
+          const TextStyle(fontFamily: 'Vazirmatn', fontSize: 11),
+        ),
+      ),
+      dividerTheme: const DividerThemeData(color: Color(0xFFE2E8F0), thickness: 1),
+      snackBarTheme: SnackBarThemeData(
+        backgroundColor: const Color(0xFF0F172A),
+        contentTextStyle: const TextStyle(fontFamily: 'Vazirmatn', color: Colors.white),
+        behavior: SnackBarBehavior.floating,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      ),
+    );
+  }
+
+  static ThemeData dark() {
+    final scheme = ColorScheme.fromSeed(
+      seedColor: seed,
+      brightness: Brightness.dark,
+      primary: const Color(0xFF14B8A6),
+      onPrimary: const Color(0xFF042F2E),
+      secondary: const Color(0xFF2DD4BF),
+      surface: darkSurface,
+      error: const Color(0xFFFB7185),
+    );
+    return ThemeData(
+      useMaterial3: true,
+      brightness: Brightness.dark,
+      colorScheme: scheme,
+      scaffoldBackgroundColor: darkScaffold,
+      fontFamily: 'Vazirmatn',
+      textTheme: _textTheme(scheme),
+      appBarTheme: const AppBarTheme(
+        backgroundColor: darkScaffold,
+        foregroundColor: Color(0xFFF1F5F9),
+        elevation: 0,
+        centerTitle: true,
+        titleTextStyle: TextStyle(fontFamily: 'Vazirmatn', fontWeight: FontWeight.w700, fontSize: 17, color: Color(0xFFF1F5F9)),
+      ),
+      cardTheme: CardThemeData(
+        color: darkSurface,
+        elevation: 0,
+        margin: EdgeInsets.zero,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: const BorderSide(color: Color(0xFF1F2937)),
+        ),
+      ),
+      chipTheme: ChipThemeData(
+        backgroundColor: const Color(0xFF1F2937),
+        selectedColor: const Color(0xFF14B8A6),
+        labelStyle: const TextStyle(fontFamily: 'Vazirmatn', fontSize: 12, color: Color(0xFFE2E8F0)),
+        side: BorderSide.none,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      ),
+      inputDecorationTheme: _inputTheme(scheme, const Color(0xFF1F2937), darkSurface),
+      filledButtonTheme: _filledButton(),
+      outlinedButtonTheme: _outlinedButton(scheme),
+      bottomNavigationBarTheme: const BottomNavigationBarThemeData(
+        backgroundColor: darkSurface,
+        selectedItemColor: Color(0xFF2DD4BF),
+        unselectedItemColor: Color(0xFF94A3B8),
+        showUnselectedLabels: true,
+        type: BottomNavigationBarType.fixed,
+      ),
+      navigationBarTheme: NavigationBarThemeData(
+        backgroundColor: darkSurface,
+        indicatorColor: const Color(0xFF134E4A),
+        labelTextStyle: WidgetStateProperty.all(
+          const TextStyle(fontFamily: 'Vazirmatn', fontSize: 11, color: Color(0xFFE2E8F0)),
+        ),
+      ),
+      dividerTheme: const DividerThemeData(color: Color(0xFF1F2937), thickness: 1),
+      snackBarTheme: SnackBarThemeData(
+        backgroundColor: const Color(0xFFE2E8F0),
+        contentTextStyle: const TextStyle(fontFamily: 'Vazirmatn', color: Color(0xFF0F172A)),
+        behavior: SnackBarBehavior.floating,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      ),
+    );
+  }
+
+  static TextTheme _textTheme(ColorScheme scheme) => TextTheme(
+        displayLarge: TextStyle(fontFamily: 'Vazirmatn', fontWeight: FontWeight.w800, color: scheme.onSurface),
+        displayMedium: TextStyle(fontFamily: 'Vazirmatn', fontWeight: FontWeight.w800, color: scheme.onSurface),
+        displaySmall: TextStyle(fontFamily: 'Vazirmatn', fontWeight: FontWeight.w700, color: scheme.onSurface),
+        headlineMedium: TextStyle(fontFamily: 'Vazirmatn', fontWeight: FontWeight.w800, color: scheme.onSurface),
+        headlineSmall: TextStyle(fontFamily: 'Vazirmatn', fontWeight: FontWeight.w700, color: scheme.onSurface),
+        titleLarge: TextStyle(fontFamily: 'Vazirmatn', fontWeight: FontWeight.w700, color: scheme.onSurface),
+        titleMedium: TextStyle(fontFamily: 'Vazirmatn', fontWeight: FontWeight.w600, color: scheme.onSurface),
+        titleSmall: TextStyle(fontFamily: 'Vazirmatn', fontWeight: FontWeight.w600, color: scheme.onSurface),
+        bodyLarge: TextStyle(fontFamily: 'Vazirmatn', color: scheme.onSurface),
+        bodyMedium: TextStyle(fontFamily: 'Vazirmatn', color: scheme.onSurface),
+        bodySmall: TextStyle(fontFamily: 'Vazirmatn', color: scheme.onSurfaceVariant),
+        labelLarge: TextStyle(fontFamily: 'Vazirmatn', fontWeight: FontWeight.w600),
+      );
+
+  static InputDecorationTheme _inputTheme(ColorScheme scheme, Color borderColor, Color fill) =>
+      InputDecorationTheme(
+        filled: true,
+        fillColor: fill,
+        hintStyle: TextStyle(fontFamily: 'Vazirmatn', color: scheme.onSurfaceVariant, fontSize: 13),
+        labelStyle: TextStyle(fontFamily: 'Vazirmatn', color: scheme.onSurfaceVariant),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: BorderSide(color: borderColor),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: BorderSide(color: scheme.primary, width: 1.6),
+        ),
+        errorBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: BorderSide(color: scheme.error),
+        ),
+        focusedErrorBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: BorderSide(color: scheme.error, width: 1.6),
+        ),
+      );
+
+  static FilledButtonThemeData _filledButton() => FilledButtonThemeData(
+        style: FilledButton.styleFrom(
+          minimumSize: const Size.fromHeight(52),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          textStyle: const TextStyle(fontFamily: 'Vazirmatn', fontWeight: FontWeight.w700, fontSize: 15),
+        ),
+      );
+
+  static OutlinedButtonThemeData _outlinedButton(ColorScheme scheme) => OutlinedButtonThemeData(
+        style: OutlinedButton.styleFrom(
+          minimumSize: const Size.fromHeight(48),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          side: BorderSide(color: scheme.primary),
+          textStyle: const TextStyle(fontFamily: 'Vazirmatn', fontWeight: FontWeight.w600),
+        ),
+      );
+}

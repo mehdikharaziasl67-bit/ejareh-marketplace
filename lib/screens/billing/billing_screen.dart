@@ -1,0 +1,442 @@
+import 'dart:typed_data';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:provider/provider.dart';
+
+import '../../core/categories.dart';
+import '../../core/jalali.dart';
+import '../../core/persian_format.dart';
+import '../../models/request.dart';
+import '../../providers/billing_provider.dart';
+import '../../widgets/empty_state.dart';
+import '../../widgets/error_view.dart';
+import '../../widgets/loading_skeleton.dart';
+
+class BillingScreen extends StatefulWidget {
+  final String? highlightOrderId;
+  final bool embedded; // وقتی داخل تب داشبورد نمایش داده می‌شود
+
+  const BillingScreen({super.key, this.highlightOrderId, this.embedded = false});
+
+  @override
+  State<BillingScreen> createState() => _BillingScreenState();
+}
+
+class _BillingScreenState extends State<BillingScreen> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      if (widget.highlightOrderId != null) {
+        context.read<BillingProvider>().setHighlight(widget.highlightOrderId);
+      }
+      await context.read<BillingProvider>().load();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final billing = context.watch<BillingProvider>();
+    final scheme = Theme.of(context).colorScheme;
+    final highlight = billing.highlightedOrder;
+    final officialCard = billing.settings?.cardNumber;
+    final officialOwner = billing.settings?.cardOwner;
+
+    final body = RefreshIndicator(
+      onRefresh: billing.load,
+      child: billing.loading && billing.orders.isEmpty
+          ? const Padding(padding: EdgeInsets.all(16), child: LoadingSkeleton(count: 3, height: 120))
+          : billing.error != null && billing.orders.isEmpty
+              ? ErrorView(message: billing.error!, onRetry: billing.load)
+              : ListView(
+                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 32),
+                  children: [
+                    // ---------- فاکتور برجسته ----------
+                    if (highlight != null) ...[
+                      _HighlightedInvoiceCard(order: highlight, officialCard: officialCard, officialOwner: officialOwner, onPay: () => _openCardToCard(context, highlight)),
+                      const SizedBox(height: 14),
+                    ],
+                    // ---------- کارت‌به‌کارت برای فاکتورهای باز دیگر ----------
+                    if (highlight == null && billing.pendingOrders.isNotEmpty) ...[
+                      _PendingOthersCard(orders: billing.pendingOrders),
+                      const SizedBox(height: 14),
+                    ],
+                    // ---------- تاریخچه فاکتورها ----------
+                    Text('تاریخچه فاکتورها', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: scheme.onSurfaceVariant)),
+                    const SizedBox(height: 8),
+                    if (billing.orders.isEmpty)
+                      const EmptyState(icon: Icons.receipt_long_outlined, title: 'فاکتوری ثبت نشده است', subtitle: 'پس از ثبت آگهی یا خرید بسته‌ها، فاکتورها اینجا نمایش داده می‌شوند.')
+                    else
+                      ...billing.orders.map((o) => _OrderTile(
+                            order: o,
+                            attemptsLeft: BillingProvider.maxAttempts - billing.attemptsUsedSync(o.id),
+                            onPay: o.isPendingPayment ? () => _openCardToCard(context, o) : null,
+                          )),
+                  ],
+                ),
+    );
+
+    if (widget.embedded) return body;
+    return Scaffold(
+      appBar: AppBar(title: const Text('صورت‌حساب و پرداخت')),
+      body: body,
+    );
+  }
+
+  void _openCardToCard(BuildContext context, Order order) {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => _CardToCardSheet(order: order),
+    ).then((_) => context.read<BillingProvider>().load());
+  }
+}
+
+/// کارت فاکتور برجسته پس از ثبت آگهی/خطای درگاه
+class _HighlightedInvoiceCard extends StatelessWidget {
+  final Order order;
+  final String? officialCard;
+  final String? officialOwner;
+  final VoidCallback onPay;
+  const _HighlightedInvoiceCard({required this.order, required this.officialCard, this.officialOwner, required this.onPay});
+
+  String _formatCard(String raw) {
+    final digits = toLatinDigits(raw).replaceAll(RegExp(r'[^0-9]'), '');
+    final buf = StringBuffer();
+    for (var i = 0; i < digits.length; i++) {
+      if (i > 0 && i % 4 == 0) buf.write(' ');
+      buf.write(digits[i]);
+    }
+    return buf.toString();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(colors: [Color(0xFF0F766E), Color(0xFF14B8A6)], begin: Alignment.topRight, end: Alignment.bottomLeft),
+        borderRadius: BorderRadius.circular(18),
+        boxShadow: [BoxShadow(color: const Color(0xFF0F766E).withValues(alpha: 0.35), blurRadius: 18, offset: const Offset(0, 8))],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.priority_high_rounded, color: Colors.amber),
+              const SizedBox(width: 6),
+              const Text('فاکتور در انتظار پرداخت', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 15)),
+              const Spacer(),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.2), borderRadius: BorderRadius.circular(8)),
+                child: const Text('کارت‌به‌کارت', style: TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w700)),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Text(orderTypeTitle(order.orderType), style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600)),
+          const SizedBox(height: 2),
+          Text(formatToman(order.amount), style: const TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.w900)),
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.22), borderRadius: BorderRadius.circular(12)),
+            child: Row(
+              children: [
+                const Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('شماره کارت رسمی اجاره', style: TextStyle(color: Colors.white70, fontSize: 10)),
+                      SizedBox(height: 2),
+                      Text(officialCard == null ? 'شماره کارت از تنظیمات سرور خوانده می‌شود' : _formatCard(officialCard!), textDirection: TextDirection.ltr, style: TextStyle(color: Colors.white, fontSize: officialCard == null ? 12 : 17, fontWeight: FontWeight.w800, letterSpacing: 1.2)),
+                      Text(officialOwner == null ? '' : 'به نام: $officialOwner', style: TextStyle(color: Colors.white70, fontSize: 10)),
+                    ],
+                  ),
+                ),
+                if (officialCard != null)
+                  IconButton(
+                    tooltip: 'کپی شماره کارت',
+                    icon: const Icon(Icons.copy_rounded, color: Colors.white),
+                    onPressed: () {
+                      Clipboard.setData(ClipboardData(text: toLatinDigits(officialCard!).replaceAll(RegExp(r'[^0-9]'), '')));
+                      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('شماره کارت کپی شد.')));
+                    },
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton.icon(
+              onPressed: onPay,
+              style: FilledButton.styleFrom(backgroundColor: Colors.white, foregroundColor: const Color(0xFF0F766E)),
+              icon: const Icon(Icons.credit_card_outlined),
+              label: const Text('پرداخت و ثبت رسید کارت‌به‌کارت'),
+            ),
+          ),
+          const SizedBox(height: 6),
+          const Text('پس از واریز، کد رهگیری و رسید را ثبت کنید؛ فعال‌سازی فقط پس از تایید مدیر انجام می‌شود.',
+              style: TextStyle(color: Colors.white70, fontSize: 9.5, height: 1.7)),
+        ],
+      ),
+    );
+  }
+}
+
+class _PendingOthersCard extends StatelessWidget {
+  final List<Order> orders;
+  const _PendingOthersCard({required this.orders});
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Row(
+          children: [
+            const Icon(Icons.pending_actions_outlined, color: Color(0xFFF59E0B)),
+            const SizedBox(width: 8),
+            Expanded(child: Text('${toPersianDigits(orders.length.toString())} فاکتور در انتظار پرداخت دارید؛ یکی از آن‌ها را برای پرداخت انتخاب کنید.', style: const TextStyle(fontSize: 12, height: 1.8))),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _OrderTile extends StatelessWidget {
+  final Order order;
+  final int attemptsLeft;
+  final VoidCallback? onPay;
+
+  const _OrderTile({required this.order, required this.attemptsLeft, this.onPay});
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final statusColor = switch (order.status) {
+      'paid' || 'approved' => const Color(0xFF10B981),
+      'rejected' => const Color(0xFFF43F5E),
+      'waived' => const Color(0xFF64748B),
+      _ => const Color(0xFFF59E0B),
+    };
+    return Card(
+      margin: const EdgeInsets.only(bottom: 10),
+      child: ListTile(
+        leading: CircleAvatar(
+          backgroundColor: statusColor.withValues(alpha: 0.15),
+          child: Icon(Icons.receipt_long_outlined, color: statusColor),
+        ),
+        title: Text(orderTypeTitle(order.orderType), style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
+        subtitle: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('${formatToman(order.amount)} • ${orderStatusLabel(order.status)}', style: TextStyle(fontSize: 11, color: statusColor, fontWeight: FontWeight.w600)),
+            if (order.trackingRef != null)
+              Text('کد رهگیری: ${toPersianDigits(order.trackingRef!)}', style: TextStyle(fontSize: 10, color: scheme.onSurfaceVariant)),
+            if (order.isPendingPayment)
+              Text('تلاش باقی‌مانده: ${toPersianDigits(attemptsLeft.clamp(0, 3).toString())} از ۳', style: const TextStyle(fontSize: 10, color: Color(0xFFB45309))),
+          ],
+        ),
+        trailing: onPay == null
+            ? null
+            : TextButton(onPressed: onPay, child: const Text('پرداخت', style: TextStyle(fontSize: 12))),
+      ),
+    );
+  }
+}
+
+/// فرم ضدفاک کارت‌به‌کارت
+class _CardToCardSheet extends StatefulWidget {
+  final Order order;
+  const _CardToCardSheet({required this.order});
+
+  @override
+  State<_CardToCardSheet> createState() => _CardToCardSheetState();
+}
+
+class _CardToCardSheetState extends State<_CardToCardSheet> {
+  final _trackingController = TextEditingController();
+  final _last4Controller = TextEditingController();
+  final _nameController = TextEditingController();
+  XFile? _receipt;
+  int? _receiptBytes;
+  List<int>? _receiptData;
+  bool _busy = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _trackingController.dispose();
+    _last4Controller.dispose();
+    _nameController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pickReceipt(ImageSource source) async {
+    setState(() => _error = null);
+    final picker = ImagePicker();
+    final file = await picker.pickImage(source: source, imageQuality: 40, maxWidth: 1280, maxHeight: 1280);
+    if (file == null) return;
+    final bytes = await file.readAsBytes();
+    if (bytes.length > 400 * 1024) {
+      setState(() {
+        _receipt = null;
+        _receiptData = null;
+        _receiptBytes = bytes.length;
+        _error = 'حجم رسید ${toPersianDigits((bytes.length / 1024).round().toString())} کیلوبایت است؛ حداکثر ۴۰۰ کیلوبایت مجاز است.';
+      });
+      return;
+    }
+    setState(() {
+      _receipt = file;
+      _receiptData = bytes;
+      _receiptBytes = bytes.length;
+    });
+  }
+
+  Future<void> _submit() async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    final error = await context.read<BillingProvider>().submitCardToCard(
+          orderId: widget.order.id,
+          trackingRef: _trackingController.text,
+          payerCardLast4: _last4Controller.text,
+          payerName: _nameController.text,
+          receiptBytes: _receiptData,
+          receiptFilename: _receipt?.name,
+        );
+    if (!mounted) return;
+    if (error != null) {
+      setState(() {
+        _busy = false;
+        _error = error;
+      });
+      return;
+    }
+    Navigator.of(context).pop();
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('رسید شما ثبت شد؛ پس از تایید مدیر، آگهی/سفارش فعال می‌شود.')),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final order = widget.order;
+
+    return Padding(
+      padding: EdgeInsets.fromLTRB(18, 14, 18, MediaQuery.of(context).viewInsets.bottom + 18),
+      child: SingleChildScrollView(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.credit_card_outlined, color: Color(0xFF0F766E)),
+                const SizedBox(width: 8),
+                const Expanded(child: Text('ثبت پرداخت کارت‌به‌کارت', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800))),
+                IconButton(onPressed: () => Navigator.pop(context), icon: const Icon(Icons.close)),
+              ],
+            ),
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(color: scheme.surfaceContainerHighest.withValues(alpha: 0.4), borderRadius: BorderRadius.circular(12)),
+              child: Row(
+                children: [
+                  Expanded(child: Text(orderTypeTitle(order.orderType), style: const TextStyle(fontSize: 12))),
+                  Text(formatToman(order.amount), style: TextStyle(fontWeight: FontWeight.w800, color: scheme.primary)),
+                ],
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text('کد رهگیری باید واقعی و یکتا باشد؛ کدهای تکراری یا ترتیبی (مثل ۱۲۳۴۵۶) رد می‌شوند. فعال‌سازی فقط با تایید مدیر انجام می‌شود.',
+                style: TextStyle(fontSize: 10, color: scheme.onSurfaceVariant, height: 1.8)),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _trackingController,
+              textDirection: TextDirection.ltr,
+              autocorrect: false,
+              enableSuggestions: false,
+              decoration: const InputDecoration(
+                labelText: 'کد رهگیری / پیگیری بانکی *',
+                hintText: 'مثال: 901234567890',
+                helperText: '۶ تا ۲۴ رقم یا حرف انگلیسی',
+              ),
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  flex: 2,
+                  child: TextField(
+                    controller: _last4Controller,
+                    keyboardType: TextInputType.number,
+                    textDirection: TextDirection.ltr,
+                    maxLength: 4,
+                    decoration: const InputDecoration(labelText: '۴ رقم آخر کارت پرداخت‌کننده *', counterText: ''),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  flex: 3,
+                  child: TextField(
+                    controller: _nameController,
+                    decoration: const InputDecoration(labelText: 'نام صاحب کارت *', hintText: 'مثلاً علی رضایی'),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                OutlinedButton.icon(onPressed: () => _pickReceipt(ImageSource.gallery), icon: const Icon(Icons.photo_library_outlined, size: 18), label: const Text('رسید از گالری')),
+                const SizedBox(width: 8),
+                OutlinedButton.icon(onPressed: () => _pickReceipt(ImageSource.camera), icon: const Icon(Icons.photo_camera_outlined, size: 18), label: const Text('رسید با دوربین')),
+              ],
+            ),
+            if (_receiptData != null) ...[
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: Image.memory(Uint8List.fromList(_receiptData!), width: 56, height: 56, fit: BoxFit.cover),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(child: Text('رسید پیوست شد — ${toPersianDigits(((_receiptBytes ?? 0) / 1024).round().toString())} کیلوبایت', style: const TextStyle(fontSize: 11))),
+                  IconButton(icon: const Icon(Icons.close, size: 18), onPressed: () => setState(() { _receipt = null; _receiptData = null; _receiptBytes = null; })),
+                ],
+              ),
+            ],
+            if (_error != null) ...[
+              const SizedBox(height: 10),
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(color: scheme.errorContainer.withValues(alpha: 0.6), borderRadius: BorderRadius.circular(10)),
+                child: Text(_error!, style: TextStyle(fontSize: 11, color: scheme.onErrorContainer, height: 1.7)),
+              ),
+            ],
+            const SizedBox(height: 14),
+            FilledButton(
+              onPressed: _busy ? null : _submit,
+              child: _busy
+                  ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.4, color: Colors.white))
+                  : const Text('ثبت پرداخت برای بررسی مدیر'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

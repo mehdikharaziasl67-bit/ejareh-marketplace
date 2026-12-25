@@ -1,0 +1,171 @@
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import '../../core/persian_format.dart';
+import '../../providers/auth_provider.dart';
+import '../../providers/billing_provider.dart';
+import '../../providers/dashboard_provider.dart';
+import '../../providers/notifications_provider.dart';
+import '../../widgets/section_header.dart';
+import '../wizard/wizard_screen.dart';
+
+class TabOverview extends StatefulWidget {
+  const TabOverview({super.key});
+
+  @override
+  State<TabOverview> createState() => _TabOverviewState();
+}
+
+class _TabOverviewState extends State<TabOverview> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      context.read<DashboardProvider>().load(myUserId: context.read<AuthProvider>().user?.id);
+      context.read<BillingProvider>().load();
+      context.read<NotificationsProvider>().load();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final dash = context.watch<DashboardProvider>();
+    final billing = context.watch<BillingProvider>();
+    final notifications = context.watch<NotificationsProvider>();
+    final auth = context.watch<AuthProvider>();
+    final kyc = auth.user?.kycStatus ?? 'none';
+
+    return RefreshIndicator(
+      onRefresh: () => dash.load(myUserId: auth.user?.id),
+      child: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          // ---------- آمار سریع ----------
+          Row(
+            children: [
+              Expanded(child: _StatCard(icon: Icons.campaign_outlined, label: 'آگهی فعال', value: toPersianDigits(dash.activeCount.toString()), color: const Color(0xFF10B981))),
+              const SizedBox(width: 10),
+              Expanded(child: _StatCard(icon: Icons.hourglass_top_rounded, label: 'در انتظار بررسی', value: toPersianDigits(dash.pendingCount.toString()), color: const Color(0xFFF59E0B))),
+              const SizedBox(width: 10),
+              Expanded(child: _StatCard(icon: Icons.block_outlined, label: 'رد شده', value: toPersianDigits(dash.rejectedCount.toString()), color: const Color(0xFFF43F5E))),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(child: _StatCard(icon: Icons.pending_actions_outlined, label: 'فاکتور باز', value: toPersianDigits(billing.pendingOrders.length.toString()), color: const Color(0xFF0EA5E9))),
+              const SizedBox(width: 10),
+              Expanded(child: _StatCard(icon: Icons.notifications_active_outlined, label: 'اعلان خوانده‌نشده', value: toPersianDigits(notifications.unreadCount.toString()), color: const Color(0xFF8B5CF6))),
+              const SizedBox(width: 10),
+              Expanded(child: _StatCard(icon: Icons.confirmation_number_outlined, label: 'اعتبار آگهی', value: toPersianDigits((auth.user?.adCredits ?? 0).toString()), color: const Color(0xFF0F766E))),
+            ],
+          ),
+          const SizedBox(height: 16),
+
+          // ---------- دعوت به احراز هویت ----------
+          if (kyc != 'verified')
+            Card(
+              color: const Color(0xFFF59E0B).withValues(alpha: 0.12),
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Row(
+                  children: [
+                    const Icon(Icons.gpp_maybe_outlined, color: Color(0xFFB45309)),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        kyc == 'pending'
+                            ? 'احراز هویت شما در انتظار بررسی مدیر است؛ پس از تایید، نشان «احراز شده» می‌گیرید.'
+                            : 'هنوز احراز هویت نکرده‌اید. با KYC، نشان «مالک احرازشده» می‌گیرید و اعتماد اجاره‌گیرنده‌ها بیشتر می‌شود.',
+                        style: const TextStyle(fontSize: 11, height: 1.8, color: Color(0xFF92400E)),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          if (kyc != 'verified') const SizedBox(height: 14),
+
+          // ---------- میانبرها ----------
+          const SectionHeader(title: 'میانبرها'),
+          Row(
+            children: [
+              Expanded(child: _Shortcut(icon: Icons.add_circle_outline, label: 'ثبت آگهی جدید', onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const WizardScreen(), fullscreenDialog: true)))),
+              const SizedBox(width: 10),
+              Expanded(child: _Shortcut(icon: Icons.receipt_long_outlined, label: 'پرداخت فاکتورها', onTap: () => DefaultTabController.of(context).animateTo(4))),
+              const SizedBox(width: 10),
+              Expanded(child: _Shortcut(icon: Icons.assignment_outlined, label: 'درخواست‌های اجاره', onTap: () => DefaultTabController.of(context).animateTo(2))),
+            ],
+          ),
+          const SizedBox(height: 16),
+
+          // ---------- آخرین اعلان‌ها ----------
+          const SectionHeader(title: 'آخرین اعلان‌ها'),
+          if (notifications.items.isEmpty)
+            Text('اعلانی وجود ندارد.', style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12))
+          else
+            ...notifications.items.take(3).map((n) => ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  dense: true,
+                  leading: Icon(n.read ? Icons.notifications_none_rounded : Icons.notifications_active_rounded, size: 20, color: n.read ? scheme.onSurfaceVariant : scheme.primary),
+                  title: Text(n.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                  subtitle: Text(n.body, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 10.5, height: 1.7)),
+                )),
+        ],
+      ),
+    );
+  }
+}
+
+class _StatCard extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final String value;
+  final Color color;
+  const _StatCard({required this.icon, required this.label, required this.value, required this.color});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 10),
+      decoration: BoxDecoration(color: color.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(14), border: Border.all(color: color.withValues(alpha: 0.3))),
+      child: Column(
+        children: [
+          Icon(icon, color: color, size: 20),
+          const SizedBox(height: 4),
+          Text(value, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: color)),
+          Text(label, textAlign: TextAlign.center, style: const TextStyle(fontSize: 9.5, height: 1.5)),
+        ],
+      ),
+    );
+  }
+}
+
+class _Shortcut extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+  const _Shortcut({required this.icon, required this.label, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(14),
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 6),
+        decoration: BoxDecoration(borderRadius: BorderRadius.circular(14), border: Border.all(color: scheme.outlineVariant)),
+        child: Column(
+          children: [
+            Icon(icon, color: scheme.primary, size: 22),
+            const SizedBox(height: 6),
+            Text(label, textAlign: TextAlign.center, style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w600)),
+          ],
+        ),
+      ),
+    );
+  }
+}

@@ -1,0 +1,7 @@
+include: package:flutter_lints/analysis_options.yaml
+
+linter:
+  rules:
+    prefer_single_quotes: true
+    avoid_print: false
+    public_member_api_docs: false
