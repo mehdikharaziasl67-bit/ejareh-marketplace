@@ -218,7 +218,7 @@ function ViewLoadingFallback() {
   );
 }
 
-function AppLoadingSkeleton() {
+export function AppLoadingSkeleton() {
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16 space-y-6">
       <div className="h-64 rounded-2xl bg-slate-200/70 dark:bg-slate-800/70 animate-pulse" />
@@ -237,6 +237,30 @@ function AppLoadingSkeleton() {
 function useAppShellState() {
   const router = useRouter();
   const pathname = usePathname();
+
+  // Warm client route chunks shortly after first paint so menu navigation
+  // is instant (the single root-layout frame persists across routes; only
+  // the target page chunk still needs fetching on first visit).
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      for (const path of [
+        '/',
+        '/search',
+        '/dashboard',
+        '/messages',
+        '/wizard',
+        '/admin',
+        '/safety',
+        '/guides',
+        '/terms',
+        '/privacy',
+        '/contact',
+      ]) {
+        router.prefetch(path);
+      }
+    }, 1200);
+    return () => window.clearTimeout(timer);
+  }, [router]);
   const [currentView, setCurrentView] = useState<AppView>('home');
   const [dashboardTab, setDashboardTab] = useState<DashTab>('overview');
   const [billingFocusOrderCode, setBillingFocusOrderCode] = useState<string | null>(null);
@@ -1551,12 +1575,12 @@ export function AppFrame({ children }: { children: ReactNode }) {
             onExitPreview={() => setMobilePreview(false)}
           >
             <Suspense fallback={<ViewLoadingFallback />}>
-              {loading ? <AppLoadingSkeleton /> : children}
+              {children}
             </Suspense>
           </MobilePrototypeFrame>
         ) : (
           <Suspense fallback={<ViewLoadingFallback />}>
-            {loading ? <AppLoadingSkeleton /> : children}
+            {children}
           </Suspense>
         )}
       </main>

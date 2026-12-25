@@ -2,7 +2,7 @@
 
 import { useEffect } from 'react';
 import { ArrowRight } from 'lucide-react';
-import { useAppShell } from './app-frame';
+import { AppLoadingSkeleton, useAppShell } from './app-frame';
 import {
   ConceptComparisonView,
   GuidesView,
@@ -23,6 +23,8 @@ import { toPersianDigits } from '@shared/utils/format.ts';
 
 export function HomeShellPage() {
   const shell = useAppShell();
+
+  if (shell.loading) return <AppLoadingSkeleton />;
 
   if (shell.currentView === 'concepts') {
     return shell.listings[0] ? (
@@ -61,6 +63,8 @@ export function HomeShellPage() {
 export function SearchShellPage() {
   const shell = useAppShell();
 
+  if (shell.loading) return <AppLoadingSkeleton />;
+
   return (
     <SearchResultsView
       key={`${shell.searchQuery}-${shell.searchCategory}-${shell.searchCity}`}
@@ -89,6 +93,8 @@ export function ListingShellPage({ id }: { id: string }) {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, selectedListingId]);
+
+  if (shell.loading) return <AppLoadingSkeleton />;
 
   if (!selectedListing || selectedListing.id !== id) {
     if (selectedListingId === id) {
@@ -160,6 +166,8 @@ export function GuidesShellPage({ slug }: { slug?: string | null }) {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [slug, activeGuideSlug]);
+
+  if (shell.loading) return <AppLoadingSkeleton />;
 
   return (
     <GuidesView

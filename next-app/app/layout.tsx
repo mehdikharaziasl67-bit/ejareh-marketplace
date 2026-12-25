@@ -1,3 +1,4 @@
+import { AppFrame } from '@/components/app-frame';
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
 import { SITE_NAME, DEFAULT_TITLE, DEFAULT_DESCRIPTION } from '@shared/utils/seo.ts';
@@ -38,7 +39,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
           href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;600;700;800&display=swap"
           rel="stylesheet"
         />
-        {children}
+        <AppFrame>{children}</AppFrame>
       </body>
     </html>
   );

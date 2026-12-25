@@ -2,7 +2,6 @@ import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { loadPublishedGuides } from '../../../lib/guides';
 import { ShellGate } from '@/components/shell-gate';
-import { AppFrame } from '@/components/app-frame';
 import { GuidesShellPage } from '@/components/shell-pages';
 import { cookies } from 'next/headers';
 
@@ -77,7 +76,7 @@ export default async function GuideArticlePage({ params }: { params: Params }) {
   const serverShell = (await cookies()).has('ejareh_session');
   return (
     <ShellGate serverShell={serverShell} fallback={ssrContent}>
-      <AppFrame><GuidesShellPage slug={slug} /></AppFrame>
+      <GuidesShellPage slug={slug} />
     </ShellGate>
   );
 }

@@ -2,7 +2,6 @@ import type { Metadata } from 'next';
 import { getMarketplaceData } from '@shared/db/repository.ts';
 import { ListingCard } from '../../../components/listing-card';
 import { ShellGate } from '@/components/shell-gate';
-import { AppFrame } from '@/components/app-frame';
 import { SearchShellPage } from '@/components/shell-pages';
 import { cookies } from 'next/headers';
 
@@ -67,7 +66,7 @@ export default async function CategoryPage({ params }: { params: Params }) {
   const serverShell = (await cookies()).has('ejareh_session');
   return (
     <ShellGate serverShell={serverShell} fallback={ssrContent}>
-      <AppFrame><SearchShellPage /></AppFrame>
+      <SearchShellPage />
     </ShellGate>
   );
 }

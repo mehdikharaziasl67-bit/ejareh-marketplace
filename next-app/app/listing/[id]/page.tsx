@@ -4,7 +4,6 @@ import { getListingDetailData } from '@shared/db/repository.ts';
 import { formatToman } from '@shared/utils/format.ts';
 import { ListingCard } from '../../../components/listing-card';
 import { ShellGate } from '@/components/shell-gate';
-import { AppFrame } from '@/components/app-frame';
 import { ListingShellPage } from '@/components/shell-pages';
 import { cookies } from 'next/headers';
 
@@ -216,7 +215,7 @@ export default async function ListingDetailPage({ params }: { params: Params }) 
   const serverShell = (await cookies()).has('ejareh_session');
   return (
     <ShellGate serverShell={serverShell} fallback={ssrContent}>
-      <AppFrame><ListingShellPage id={id} /></AppFrame>
+      <ListingShellPage id={id} />
     </ShellGate>
   );
 }

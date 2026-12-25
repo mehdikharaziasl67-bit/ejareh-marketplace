@@ -1,7 +1,6 @@
 import { getMarketplaceData } from '@shared/db/repository.ts';
 import { ListingCard } from '../components/listing-card';
 import { ShellGate } from '@/components/shell-gate';
-import { AppFrame } from '@/components/app-frame';
 import { HomeShellPage } from '@/components/shell-pages';
 import { cookies } from 'next/headers';
 
@@ -90,7 +89,7 @@ export default async function HomePage() {
   const serverShell = (await cookies()).has('ejareh_session');
   return (
     <ShellGate serverShell={serverShell} fallback={ssrContent}>
-      <AppFrame><HomeShellPage /></AppFrame>
+      <HomeShellPage />
     </ShellGate>
   );
 }
