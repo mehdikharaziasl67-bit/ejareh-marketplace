@@ -3,6 +3,7 @@ import { ListingCard } from '../components/listing-card';
 import { ShellGate } from '@/components/shell-gate';
 import { AppFrame } from '@/components/app-frame';
 import { HomeShellPage } from '@/components/shell-pages';
+import { cookies } from 'next/headers';
 
 // Always fetch fresh marketplace data on the server (never prerendered
 // against a build-time database).
@@ -86,8 +87,9 @@ async function HomePageSsr() {
 // users get the full app shell for this URL instead.
 export default async function HomePage() {
   const ssrContent = await HomePageSsr();
+  const serverShell = (await cookies()).has('ejareh_session');
   return (
-    <ShellGate fallback={ssrContent}>
+    <ShellGate serverShell={serverShell} fallback={ssrContent}>
       <AppFrame><HomeShellPage /></AppFrame>
     </ShellGate>
   );

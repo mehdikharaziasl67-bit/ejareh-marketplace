@@ -4,6 +4,7 @@ import { loadPublishedGuides } from '../../../lib/guides';
 import { ShellGate } from '@/components/shell-gate';
 import { AppFrame } from '@/components/app-frame';
 import { GuidesShellPage } from '@/components/shell-pages';
+import { cookies } from 'next/headers';
 
 export const dynamic = 'force-dynamic';
 
@@ -73,8 +74,9 @@ async function GuideArticlePageSsr({ params }: { params: Params }) {
 export default async function GuideArticlePage({ params }: { params: Params }) {
   const ssrContent = await GuideArticlePageSsr({ params });
   const { slug } = await params;
+  const serverShell = (await cookies()).has('ejareh_session');
   return (
-    <ShellGate fallback={ssrContent}>
+    <ShellGate serverShell={serverShell} fallback={ssrContent}>
       <AppFrame><GuidesShellPage slug={slug} /></AppFrame>
     </ShellGate>
   );

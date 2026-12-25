@@ -3,6 +3,7 @@ import { loadPublishedGuides } from '../../lib/guides';
 import { ShellGate } from '@/components/shell-gate';
 import { AppFrame } from '@/components/app-frame';
 import { GuidesShellPage } from '@/components/shell-pages';
+import { cookies } from 'next/headers';
 
 export const dynamic = 'force-dynamic';
 
@@ -44,8 +45,9 @@ async function GuidesPageSsr() {
 // users get the full app shell for this URL instead.
 export default async function GuidesPage() {
   const ssrContent = await GuidesPageSsr();
+  const serverShell = (await cookies()).has('ejareh_session');
   return (
-    <ShellGate fallback={ssrContent}>
+    <ShellGate serverShell={serverShell} fallback={ssrContent}>
       <AppFrame><GuidesShellPage /></AppFrame>
     </ShellGate>
   );

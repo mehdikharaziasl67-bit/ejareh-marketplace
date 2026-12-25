@@ -4,6 +4,7 @@ import { ListingCard } from '../../../components/listing-card';
 import { ShellGate } from '@/components/shell-gate';
 import { AppFrame } from '@/components/app-frame';
 import { SearchShellPage } from '@/components/shell-pages';
+import { cookies } from 'next/headers';
 
 export const dynamic = 'force-dynamic';
 
@@ -53,8 +54,9 @@ async function CityPageSsr({ params }: { params: Params }) {
 // users get the full app shell for this URL instead.
 export default async function CityPage({ params }: { params: Params }) {
   const ssrContent = await CityPageSsr({ params });
+  const serverShell = (await cookies()).has('ejareh_session');
   return (
-    <ShellGate fallback={ssrContent}>
+    <ShellGate serverShell={serverShell} fallback={ssrContent}>
       <AppFrame><SearchShellPage /></AppFrame>
     </ShellGate>
   );

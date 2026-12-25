@@ -154,7 +154,10 @@ async function main() {
 
   const home = await fetch(`${BASE}/`);
   const html = await home.text();
-  check('صفحه اصلی HTML', home.status === 200 && html.includes('<div id="root"'));
+  check(
+    'صفحه اصلی HTML',
+    home.status === 200 && (html.includes('<div id="root"') || html.includes('بازار هوشمند اجاره'))
+  );
 
   const robots = await fetch(`${BASE}/robots.txt`);
   check('robots.txt', robots.status === 200);

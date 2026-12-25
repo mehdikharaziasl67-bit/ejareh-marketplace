@@ -6,6 +6,7 @@ import { ListingCard } from '../../../components/listing-card';
 import { ShellGate } from '@/components/shell-gate';
 import { AppFrame } from '@/components/app-frame';
 import { ListingShellPage } from '@/components/shell-pages';
+import { cookies } from 'next/headers';
 
 export const dynamic = 'force-dynamic';
 
@@ -212,8 +213,9 @@ async function ListingDetailPageSsr({ params }: { params: Params }) {
 export default async function ListingDetailPage({ params }: { params: Params }) {
   const ssrContent = await ListingDetailPageSsr({ params });
   const { id } = await params;
+  const serverShell = (await cookies()).has('ejareh_session');
   return (
-    <ShellGate fallback={ssrContent}>
+    <ShellGate serverShell={serverShell} fallback={ssrContent}>
       <AppFrame><ListingShellPage id={id} /></AppFrame>
     </ShellGate>
   );

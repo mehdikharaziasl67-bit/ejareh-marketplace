@@ -16,11 +16,14 @@ import { fetchExistingCookieSession } from '@shared/lib/api.ts';
 export function ShellGate({
   children,
   fallback,
+  serverShell = false,
 }: {
   children: ReactNode;
   fallback: ReactNode;
+  /** True when the server page detected the ejareh_session cookie. */
+  serverShell?: boolean;
 }) {
-  const [shellMode, setShellMode] = useState(false);
+  const [shellMode, setShellMode] = useState(serverShell);
 
   useEffect(() => {
     let cancelled = false;

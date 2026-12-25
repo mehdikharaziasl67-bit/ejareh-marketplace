@@ -8,6 +8,8 @@ const nextConfig = {
   turbopack: { root: path.resolve(process.cwd(), '..') },
   // pg must stay external (native-ish driver) instead of being bundled.
   serverExternalPackages: ['pg'],
+  // Self-contained server build for the standalone Docker image (Dockerfile.next).
+  output: 'standalone',
 };
 
 export default nextConfig;
