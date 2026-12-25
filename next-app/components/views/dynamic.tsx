@@ -27,14 +27,31 @@ function ViewFallback() {
 
 const loading = () => <ViewFallback />;
 
+/**
+ * Chunk loaders registered by view name. The app shell warms the chunks of
+ * the main menu views right after first paint (preloadViewChunks), so
+ * client-side navigation renders with no skeleton flash — JS only, no data
+ * fetch and no server round trip.
+ */
+const chunkLoaders: Record<string, () => Promise<unknown>> = {};
+
 function lazyView<P extends object>(
   load: () => Promise<{ [key: string]: ComponentType<P> }>,
   exportName: string,
 ) {
+  chunkLoaders[exportName] = load;
   return dynamic(() => load().then((m) => m[exportName] as ComponentType<P>), {
     ssr: false,
     loading,
   });
+}
+
+/** Warm view chunks (JS only) so later in-app navigation is instant. */
+export function preloadViewChunks(exportNames: readonly string[]) {
+  for (const name of exportNames) {
+    const load = chunkLoaders[name];
+    if (load) void load().catch(() => undefined);
+  }
 }
 
 export const HomeView = lazyView(

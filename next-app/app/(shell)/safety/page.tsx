@@ -1,17 +1,13 @@
 'use client';
 
-import { useAppShell } from '@/components/app-frame';
-import { TrustSafetyView } from '@/components/views/dynamic';
+import { SafetyShellPage } from '@/components/shell-pages';
 
+/**
+ * Route entry point. The view itself lives in the shared shell module so
+ * in-app navigation can render it directly from shell state (see
+ * ActiveShellView) without a server round trip; this page keeps the URL
+ * working for hard loads and crawlers.
+ */
 export default function SafetyPage() {
-  const shell = useAppShell();
-
-  return (
-    <TrustSafetyView
-      authUser={shell.authUser}
-      initialReportRef={shell.reportTargetRef}
-      extraRules={shell.cmsData?.rules.filter((r) => r.section === 'safety')}
-      onRequestLogin={() => shell.setAuthModalOpen(true)}
-    />
-  );
+  return <SafetyShellPage />;
 }

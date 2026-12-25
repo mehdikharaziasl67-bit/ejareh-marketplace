@@ -1,26 +1,13 @@
 'use client';
 
-import { useAppShell } from '@/components/app-frame';
-import { AdminConsoleView } from '@/components/views/dynamic';
-import { apiFetchCms } from '@shared/lib/api.ts';
+import { AdminShellPage } from '@/components/shell-pages';
 
+/**
+ * Route entry point. The view itself lives in the shared shell module so
+ * in-app navigation can render it directly from shell state (see
+ * ActiveShellView) without a server round trip; this page keeps the URL
+ * working for hard loads and crawlers.
+ */
 export default function AdminPage() {
-  const shell = useAppShell();
-
-  return (
-    <AdminConsoleView
-      onBack={() => shell.navigate('home')}
-      onOpenListing={shell.handleSelectListing}
-      onShowToast={shell.showToast}
-      onSettingsUpdated={(next) => shell.setMonetizationSettings(next)}
-      onMarketplaceChanged={() => {
-        void shell.reloadMarketplace(false);
-      }}
-      onCmsUpdated={() => {
-        void apiFetchCms()
-          .then((next) => shell.setCmsData(next))
-          .catch(() => undefined);
-      }}
-    />
-  );
+  return <AdminShellPage />;
 }

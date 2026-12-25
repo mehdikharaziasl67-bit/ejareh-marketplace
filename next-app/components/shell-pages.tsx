@@ -2,15 +2,21 @@
 
 import { useEffect } from 'react';
 import { ArrowRight } from 'lucide-react';
-import { AppLoadingSkeleton, useAppShell } from './app-frame';
+import { AppLoadingSkeleton, useAppShell } from './shell-context';
 import {
+  AdminConsoleView,
   ConceptComparisonView,
+  DashboardView,
   GuidesView,
   HomeView,
+  LegalAndInfoView,
+  MessagesView,
+  ListingWizardView,
   ProductDetailView,
   SearchResultsView,
+  TrustSafetyView,
 } from './views/dynamic';
-import { apiRequestExtension, fetchCurrentUserData } from '@shared/lib/api.ts';
+import { apiFetchCms, apiMarkConversationRead, apiRequestExtension, fetchCurrentUserData } from '@shared/lib/api.ts';
 import { toPersianDigits } from '@shared/utils/format.ts';
 
 /**
@@ -183,4 +189,191 @@ export function GuidesShellPage({ slug }: { slug?: string | null }) {
       onOpenWizard={() => shell.navigate('wizard')}
     />
   );
+}
+
+export function DashboardShellPage() {
+  const shell = useAppShell();
+
+  if (shell.loading) return <AppLoadingSkeleton />;
+
+  return (
+    <DashboardView
+      role={shell.role}
+      onToggleRole={shell.handleToggleRole}
+      listings={shell.listings}
+      owners={shell.owners}
+      favorites={shell.favorites}
+      onToggleFavorite={shell.handleToggleFavorite}
+      onSelectListing={shell.handleSelectListing}
+      onDeleteListing={shell.handleDeleteListing}
+      onUpdateListing={shell.handleUpdateListing}
+      requests={shell.requests}
+      onUpdateRequestStatus={shell.handleUpdateRequestStatus}
+      notifications={shell.notifications}
+      onMarkAllRead={shell.handleMarkAllRead}
+      onMarkNotificationRead={shell.handleMarkNotificationRead}
+      onOpenWizard={() => shell.navigate('wizard')}
+      onOpenSafety={() => shell.navigate('safety')}
+      onOpenMessages={() => shell.navigate('messages')}
+      onOpenAdmin={() => shell.navigate('admin')}
+      monetizationSettings={shell.monetizationSettings}
+      onRefreshUserData={shell.refreshUserData}
+      onShowToast={shell.showToast}
+      darkMode={shell.darkMode || shell.concept === 'dark'}
+      onToggleDarkMode={shell.handleToggleDarkMode}
+      concept={shell.concept}
+      compactMobile={false}
+      authUser={shell.authUser}
+      activeTab={shell.dashboardTab}
+      onTabChange={shell.setDashboardTab}
+      onLogoutAll={shell.handleLogoutAll}
+      onUpdateProfile={shell.handleUpdateProfile}
+      billingFocusOrderCode={shell.billingFocusOrderCode}
+      billingFallbackReason={shell.billingFallbackReason}
+      onClearBillingFallback={() => {
+        shell.setBillingFallbackReason(null);
+        shell.setBillingFocusOrderCode(null);
+      }}
+      onOpenOrderPayment={(orderCode) => {
+        shell.setBillingFocusOrderCode(orderCode);
+        shell.setDashboardTab('billing');
+      }}
+    />
+  );
+}
+
+export function MessagesShellPage() {
+  const shell = useAppShell();
+
+  if (shell.loading) return <AppLoadingSkeleton />;
+
+  return (
+    <MessagesView
+      threads={shell.threads}
+      activeThreadId={shell.activeThreadId}
+      onSelectThread={(id) => {
+        shell.setActiveThreadId(id);
+        shell.setThreads((prev) => prev.map((t) => (t.id === id ? { ...t, unreadCount: 0 } : t)));
+        if (shell.authUser && /^\d+$/.test(id)) {
+          void apiMarkConversationRead(id).catch(() => undefined);
+        }
+      }}
+      onSendMessage={shell.handleSendMessage}
+      onOpenListing={shell.handleSelectListing}
+      authUser={shell.authUser}
+      compactMobile={false}
+    />
+  );
+}
+
+export function WizardShellPage() {
+  const shell = useAppShell();
+
+  if (shell.loading) return <AppLoadingSkeleton />;
+
+  return (
+    <ListingWizardView
+      categories={shell.categories}
+      monetizationSettings={shell.monetizationSettings}
+      onPublish={shell.handlePublishListing}
+      onCancel={() => shell.navigate('home')}
+      compactMobile={false}
+    />
+  );
+}
+
+export function AdminShellPage() {
+  const shell = useAppShell();
+
+  if (shell.loading) return <AppLoadingSkeleton />;
+
+  return (
+    <AdminConsoleView
+      onBack={() => shell.navigate('home')}
+      onOpenListing={shell.handleSelectListing}
+      onShowToast={shell.showToast}
+      onSettingsUpdated={(next) => shell.setMonetizationSettings(next)}
+      onMarketplaceChanged={() => {
+        void shell.reloadMarketplace(false);
+      }}
+      onCmsUpdated={() => {
+        void apiFetchCms()
+          .then((next) => shell.setCmsData(next))
+          .catch(() => undefined);
+      }}
+    />
+  );
+}
+
+export function SafetyShellPage() {
+  const shell = useAppShell();
+
+  if (shell.loading) return <AppLoadingSkeleton />;
+
+  return (
+    <TrustSafetyView
+      authUser={shell.authUser}
+      initialReportRef={shell.reportTargetRef}
+      extraRules={shell.cmsData?.rules.filter((r) => r.section === 'safety')}
+      onRequestLogin={() => shell.setAuthModalOpen(true)}
+    />
+  );
+}
+
+export function LegalShellPage({ mode }: { mode: 'terms' | 'privacy' | 'contact' }) {
+  const shell = useAppShell();
+
+  if (shell.loading) return <AppLoadingSkeleton />;
+
+  return (
+    <LegalAndInfoView
+      mode={mode}
+      rules={shell.cmsData?.rules}
+      settings={shell.cmsData?.settings}
+      onNavigateTab={shell.navigate}
+    />
+  );
+}
+
+/**
+ * Renders the view for the shell's current state. Used by the persistent
+ * AppFrame for client-side navigation: menu clicks then swap views
+ * synchronously from already-loaded data instead of waiting for a server
+ * (RSC) round trip. Server-rendered routes stay the entry point for hard
+ * loads and crawlers, so SEO HTML is unaffected.
+ */
+export function ActiveShellView() {
+  const shell = useAppShell();
+
+  if (shell.loading) return <AppLoadingSkeleton />;
+
+  switch (shell.currentView) {
+    case 'home':
+    case 'concepts':
+      return <HomeShellPage />;
+    case 'search':
+      return <SearchShellPage />;
+    case 'detail':
+      return <ListingShellPage id={shell.selectedListingId ?? shell.selectedListing?.id ?? ''} />;
+    case 'guides':
+      return <GuidesShellPage slug={shell.activeGuideSlug} />;
+    case 'dashboard':
+      return <DashboardShellPage />;
+    case 'messages':
+      return <MessagesShellPage />;
+    case 'wizard':
+      return <WizardShellPage />;
+    case 'admin':
+      return <AdminShellPage />;
+    case 'safety':
+      return <SafetyShellPage />;
+    case 'terms':
+      return <LegalShellPage mode="terms" />;
+    case 'privacy':
+      return <LegalShellPage mode="privacy" />;
+    case 'contact':
+      return <LegalShellPage mode="contact" />;
+    default:
+      return null;
+  }
 }

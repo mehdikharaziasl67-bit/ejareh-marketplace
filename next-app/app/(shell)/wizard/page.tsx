@@ -1,18 +1,13 @@
 'use client';
 
-import { useAppShell } from '@/components/app-frame';
-import { ListingWizardView } from '@/components/views/dynamic';
+import { WizardShellPage } from '@/components/shell-pages';
 
+/**
+ * Route entry point. The view itself lives in the shared shell module so
+ * in-app navigation can render it directly from shell state (see
+ * ActiveShellView) without a server round trip; this page keeps the URL
+ * working for hard loads and crawlers.
+ */
 export default function WizardPage() {
-  const shell = useAppShell();
-
-  return (
-    <ListingWizardView
-      categories={shell.categories}
-      monetizationSettings={shell.monetizationSettings}
-      onPublish={shell.handlePublishListing}
-      onCancel={() => shell.navigate('home')}
-      compactMobile={false}
-    />
-  );
+  return <WizardShellPage />;
 }

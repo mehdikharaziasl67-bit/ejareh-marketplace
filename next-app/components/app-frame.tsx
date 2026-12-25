@@ -10,7 +10,7 @@ import React, {
   useState,
   type ReactNode,
 } from 'react';
-import { usePathname, useRouter } from 'next/navigation';
+import { usePathname } from 'next/navigation';
 import { onAuthStateChanged } from 'firebase/auth';
 import { ArrowRight, Bell, Check, ChevronLeft, X } from 'lucide-react';
 import { auth, logOut, signInWithGoogle } from '@shared/lib/firebase.ts';
@@ -63,6 +63,12 @@ import { Header } from '@shared/components/layout/Header';
 import { MobileBottomNav } from '@shared/components/layout/MobileBottomNav';
 import { MobilePrototypeFrame } from '@shared/components/mobile/MobilePrototypeFrame';
 import type { DashTab } from '@shared/components/views/DashboardView';
+import { AppLoadingSkeleton, AppShellContext, ViewLoadingFallback, useAppShell } from './shell-context';
+
+// Re-exported for existing importers (shell pages, (shell) layout, ShellGate).
+export { AppLoadingSkeleton, useAppShell };
+import { ActiveShellView } from './shell-pages';
+import { preloadViewChunks } from './views/dynamic';
 
 function safeDecode(segment: string): string {
   try {
@@ -194,73 +200,32 @@ function mergeListingsById(prev: Listing[], incoming: Listing[]): Listing[] {
   return Array.from(byId.values());
 }
 
-/** Shown while a lazily-loaded view chunk is fetching. */
-function ViewLoadingFallback() {
-  return (
-    <div
-      className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16"
-      role="status"
-      aria-live="polite"
-    >
-      <div className="h-64 rounded-2xl bg-slate-200/70 dark:bg-slate-800/70 animate-pulse" />
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 mt-6">
-        {Array.from({ length: 3 }).map((_, i) => (
-          <div
-            key={i}
-            className="h-72 rounded-2xl bg-slate-200/70 dark:bg-slate-800/70 animate-pulse"
-          />
-        ))}
-      </div>
-      <p className="mt-6 text-center text-sm text-slate-500 dark:text-slate-400">
-        در حال بارگذاری…
-      </p>
-    </div>
-  );
-}
-
-export function AppLoadingSkeleton() {
-  return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16 space-y-6">
-      <div className="h-64 rounded-2xl bg-slate-200/70 dark:bg-slate-800/70 animate-pulse" />
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-        {Array.from({ length: 6 }).map((_, i) => (
-          <div
-            key={i}
-            className="h-72 rounded-2xl bg-slate-200/70 dark:bg-slate-800/70 animate-pulse"
-          />
-        ))}
-      </div>
-    </div>
-  );
-}
 
 function useAppShellState() {
-  const router = useRouter();
   const pathname = usePathname();
 
-  // Warm client route chunks shortly after first paint so menu navigation
-  // is instant (the single root-layout frame persists across routes; only
-  // the target page chunk still needs fetching on first visit).
+  // Warm the JS chunks of the main menu views shortly after first paint.
+  // In-app navigation is fully client-side (see navigate/ActiveShellView),
+  // so only the view chunk needs to be ready for the first click — this
+  // deliberately does NOT prefetch routes, which used to trigger a full
+  // server render + DB query per route and made the first clicks slower.
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      for (const path of [
-        '/',
-        '/search',
-        '/dashboard',
-        '/messages',
-        '/wizard',
-        '/admin',
-        '/safety',
-        '/guides',
-        '/terms',
-        '/privacy',
-        '/contact',
-      ]) {
-        router.prefetch(path);
-      }
-    }, 1200);
+      preloadViewChunks([
+        'HomeView',
+        'SearchResultsView',
+        'ProductDetailView',
+        'DashboardView',
+        'MessagesView',
+        'ListingWizardView',
+        'GuidesView',
+        'TrustSafetyView',
+        'LegalAndInfoView',
+      ]);
+    }, 400);
     return () => window.clearTimeout(timer);
-  }, [router]);
+  }, []);
+  const [clientNav, setClientNav] = useState(false);
   const [currentView, setCurrentView] = useState<AppView>('home');
   const [dashboardTab, setDashboardTab] = useState<DashTab>('overview');
   const [billingFocusOrderCode, setBillingFocusOrderCode] = useState<string | null>(null);
@@ -696,7 +661,28 @@ function useAppShellState() {
     if (view === 'guides') {
       setActiveGuideSlug(null);
     }
+    // From the first in-app navigation on, the shell renders views straight
+    // from its own state: the click swaps content synchronously (like the
+    // legacy SPA) instead of waiting for the route's RSC payload.
+    setClientNav(true);
     setCurrentView(view);
+    // Push the matching URL right away as well, so a click always updates the
+    // address bar even when the visible state (e.g. already on this view with
+    // the same filters) does not change and the sync effect would not fire.
+    const targetPath = buildPathForState({
+      view,
+      listingId: selectedListingId || selectedListing?.id,
+      guideSlug: view === 'guides' ? null : activeGuideSlug,
+      query: searchQuery,
+      categoryId: searchCategory,
+      city: searchCity,
+    });
+    const currentFull = `${window.location.pathname}${window.location.search}`;
+    if (targetPath !== currentFull) {
+      window.history.pushState(window.history.state, '', targetPath);
+      // The URL-sync effect below would push the same path again; skip it.
+      skipHistoryPushRef.current = true;
+    }
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -1204,7 +1190,11 @@ function useAppShellState() {
     }
     const currentFull = `${window.location.pathname}${window.location.search}`;
     if (currentFull !== targetPath) {
-      router.push(targetPath);
+      // Keep the URL (and therefore SEO/deep links/back button) in sync
+      // without asking Next for a new RSC payload: the view is already
+      // rendered from state. Back/forward still work — the popstate update
+      // changes pathname and the route-sync effect above rehydrates state.
+      window.history.pushState(window.history.state, '', targetPath);
     }
   }, [currentView, selectedListingId, selectedListing?.id, activeGuideSlug, searchQuery, searchCategory, searchCity]);
 
@@ -1338,6 +1328,7 @@ function useAppShellState() {
     billingFallbackReason,
     setBillingFallbackReason,
     concept,
+    clientNav,
     darkMode,
     role,
     mobilePreview,
@@ -1417,29 +1408,23 @@ function useAppShellState() {
   };
 }
 
-type AppShellValue = ReturnType<typeof useAppShellState>;
-
-const AppShellContext = createContext<AppShellValue | null>(null);
-
-export function useAppShell(): AppShellValue {
-  const ctx = useContext(AppShellContext);
-  if (!ctx) {
-    throw new Error('useAppShell must be used within AppFrame');
-  }
-  return ctx;
-}
+export type AppShellValue = ReturnType<typeof useAppShellState>;
 
 /**
  * App shell for logged-in sections: owns the legacy App.tsx state machine
  * (auth bootstrap, marketplace cache, threads/requests/notifications,
  * global handlers, header/footer/drawers/modals) and exposes it via
  * context. Route client components render their view from this context.
- * Navigation is driven by Next routing: navigate() updates state and the
- * URL-sync effect pushes the matching path via the router.
+ * Navigation: the first in-app click flips `clientNav`, after which the shell
+ * renders the active view from its own state and keeps the URL in sync with
+ * history.pushState — so menu clicks swap content synchronously, with no
+ * server (RSC) round trip and no full-page reload. Server-rendered routes
+ * stay the entry point for hard loads, deep links and crawlers.
  */
 export function AppFrame({ children }: { children: ReactNode }) {
   const shell = useAppShellState();
   const {
+    clientNav,
     currentView,
     dashboardTab,
     setDashboardTab,
@@ -1575,12 +1560,12 @@ export function AppFrame({ children }: { children: ReactNode }) {
             onExitPreview={() => setMobilePreview(false)}
           >
             <Suspense fallback={<ViewLoadingFallback />}>
-              {children}
+              {clientNav ? <ActiveShellView /> : children}
             </Suspense>
           </MobilePrototypeFrame>
         ) : (
           <Suspense fallback={<ViewLoadingFallback />}>
-            {children}
+            {clientNav ? <ActiveShellView /> : children}
           </Suspense>
         )}
       </main>
