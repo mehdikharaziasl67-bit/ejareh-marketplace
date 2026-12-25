@@ -246,3 +246,30 @@ export function applyClearSessionCookie(res: Response): Response {
   res.headers.append('Set-Cookie', cookie);
   return res;
 }
+
+/**
+ * Next port of the `requireAdmin` Express middleware (src/lib/admin.ts)
+ * composed with requireAuth: same 401/403/500 semantics and messages.
+ */
+export async function requireAdminUser(
+  req: Request,
+): Promise<{ user: AuthenticatedUser } | { response: Response }> {
+  const auth = await requireAuth(req);
+  if ('response' in auth) return auth;
+  try {
+    const { isUserAdmin } = await import('@shared/lib/admin.ts');
+    const allowed = await isUserAdmin(auth.user);
+    if (!allowed) {
+      return {
+        response: jsonError(
+          403,
+          'دسترسی به پنل مدیریت فقط برای مالک و مدیر سایت مجاز است.',
+        ),
+      };
+    }
+    return { user: auth.user };
+  } catch (err) {
+    console.error('Admin check error:', err);
+    return { response: jsonError(500, 'خطا در بررسی سطح دسترسی مدیریت.') };
+  }
+}
