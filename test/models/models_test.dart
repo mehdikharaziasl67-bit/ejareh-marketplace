@@ -5,7 +5,7 @@ import 'package:ejareh_marketplace/models/listing.dart';
 import 'package:ejareh_marketplace/models/marketplace.dart';
 import 'package:ejareh_marketplace/models/request.dart';
 import 'package:ejareh_marketplace/models/user.dart';
-import 'package:ejareh_marketplace/models/admin.dart';
+import 'package:ejareh_marketplace/models/app_settings.dart';
 
 void main() {
   group('json_helpers', () {
@@ -115,7 +115,7 @@ void main() {
     });
   });
 
-  group('MarketplaceData / AdminOverview', () {
+  group('MarketplaceData / CmsContent', () {
     test('پارس پاسخ بازار', () {
       final data = MarketplaceData.fromJson({
         'listings': [
@@ -127,23 +127,19 @@ void main() {
       expect(data.listings.first.id, 'L1');
     });
 
-    test('پارس نمای کلی ادمین با ساختار آیتمی', () {
-      final o = AdminOverview.fromJson({
-        'listings': {'total': 120, 'pending': 5, 'active': 90},
-        'users': {'total': 800, 'kycPending': 3, 'blacklisted': 2},
-        'orders': {'pending': 4, 'paid': 50, 'rejected': 1},
-        'requests': {'total': 300, 'active': 25},
-        'reports': {'open': 2},
-        'revenue': {'total': 12500000},
-        'readiness': {'sms': true, 'zarinpal': false, 'zibal': true},
+    test('پارس محتوای راهنما و قوانین CMS', () {
+      final cms = CmsContent.fromJson({
+        'siteSettings': {'siteName': 'اجاره'},
+        'rules': [
+          {'id': 'r1', 'title': 'قانون اول', 'body': 'متن قانون', 'active': true},
+        ],
+        'guides': [
+          {'id': 'g1', 'title': 'راهنمای اجاره', 'summary': 'خلاصه راهنما'},
+        ],
       });
-      expect(o.totalListings, 120);
-      expect(o.pendingListings, 5);
-      expect(o.kycPending, 3);
-      expect(o.revenueToman, 12500000);
-      expect(o.gatewayReady['sms'], isTrue);
-      expect(o.gatewayReady['zibal'], isTrue);
-      expect(o.gatewayReady['zarinpal'], isFalse);
+      expect(cms.siteSettings['siteName'], 'اجاره');
+      expect(cms.rules, hasLength(1));
+      expect(cms.guides.first.title, 'راهنمای اجاره');
     });
   });
 

@@ -37,11 +37,11 @@
 - هزینه‌ی ثبت آگهی، نردبان، پله، آگهی فوری، تمدید، بسته‌های پرو (۱۰ آگهی) و آژانسی (۳۵ آگهی)
 - کدهای تخفیف و پروموشن‌های عمومی (`GET /api/promos/active`، `POST /api/billing/validate-coupon`)
 - اگر درگاه آنلاین (زرین‌پال/زیبال) در تنظیمات فعال باشد: هدایت به درگاه و بازگشت با deep-link (`?payment=success|failed|cancelled&order=...`)؛ در غیر این صورت فاکتور در «صورت‌حساب» با شمارهٔ کارت رسمی + دکمه‌ی کپی نمایش داده می‌شود
-- **ضدفاک کارت‌به‌کارت**: کد رهگیری ۶–۲۴ کاراکتر ASCII (تکراری/ترتیبی رد می‌شود)، ۴ رقم آخر ≠ ۰۰۰۰، نام صاحب کارت ≥ ۳ حرف، رسید ≤ ۴۰۰KB (JPEG/PNG/WebP)، حداکثر ۳ تلاش، هرگز خودکار فعال نمی‌شود؛ تایید فقط توسط مدیریت
+- **ضدفاک کارت‌به‌کارت**: کد رهگیری ۶–۲۴ کاراکتر ASCII (تکراری/ترتیبی رد می‌شود)، ۴ رقم آخر ≠ ۰۰۰۰، نام صاحب کارت ≥ ۳ حرف، رسید ≤ ۴۰۰KB (JPEG/PNG/WebP)، حداکثر ۳ تلاش، هرگز خودکار فعال نمی‌شود؛ تایید فقط از طریق پنل مدیریت سایت
 
-### پنل مدیریت (وقتی `isAdmin === true` فقط کنسول ادمین نمایش داده می‌شود)
+### مدیریت سامانه (پنل ادمین سایت)
 
-۹ تب: **نمای کلی** (KPIها، درآمد، آمادگی درگاه SMS/زرین‌پال/زیبال) · **آگهی‌ها و گزارش‌ها** (صف بررسی با امتیاز ریسک ۰–۱۰۰، تایید/رد، تایید گروهی) · **سفارش‌ها و مالی** (دفتر درآمد + بازبینی ضدفاک رسیدها با بزرگ‌نمایی) · **کاربران و KYC** (تایید/رد KYC، اهدای اعتبار آگهی، پیامک، لیست سیاه) · **درخواست‌های اجاره** · **تخفیف و پیامک** (کدهای تخفیف + پیامک تمدید/اضطراری) · **محتوا و قوانین** (تنظیمات سایت، قوانین، راهنماها) · **تنظیمات و تعرفه‌ها** (تعرفه‌ی هر دسته، بسته‌ها، اعتبار آگهی، حالت درگاه، شماره‌کارت رسمی، تایید خودکار مالکان احرازشده، کلیدواژه‌های ممنوعه) · **لیست سیاه** (موبایل/کد ملی)
+این اپلیکیشن **۱۰۰٪ کاربرمحور** (مناسب انتشار عمومی در کافه‌بازار) است و به یک دیتابیس مشترک با سایت «اجاره» متصل می‌شود. تمامی امور مدیریتی (تایید/رد آگهی‌ها، بررسی رسیدها، تایید KYC، لیست سیاه، تعرفه‌ها، پیامک و محتوای CMS) از طریق **پنل ادمین سایت** مدیریت شده و بدون تأخیر در اپلیکیشن کاربران اعمال می‌شود.
 
 ---
 
@@ -106,23 +106,30 @@ POST /api/requests                       PATCH /api/requests/:id/status
 POST /api/requests/:id/handover|return|extension|reminder
 GET  /api/billing                        POST /api/orders              POST /api/billing/validate-coupon
 POST /api/orders/:id/tracking            POST /api/payments/initiate   (درگاه آنلاین)
-GET  /api/admin/overview|orders|users|requests|reports|blacklist|cms   PATCH /api/admin/... (مدیریت)
 ```
+
+### دیتابیس مشترک با وب‌سایت
+
+اپلیکیشن موبایل هرگز مستقیماً به PostgreSQL وصل نمی‌شود (قرار دادن رمز دیتابیس در APK، کل داده‌های کاربران را در معرض خطر قرار می‌دهد)؛ همه‌ی ارتباط از طریق HTTPS با API وب‌سایت انجام می‌شود و هم‌خوانی داده‌ها با «یکسان بودن جداول + یکسان بودن پاسخ JSON» تضمین می‌گردد.
+
+- [`docs/db/CONTRACT_FA.md`](docs/db/CONTRACT_FA.md) — نقشه‌ی کامل «اندپوینت ← جدول ← فیلد» برای تطبیق دیتابیس سایت با اپ
+- [`docs/db/schema_app.sql`](docs/db/schema_app.sql) — ساختار کامل ۲۶ جدول موردنیاز اپ (PostgreSQL، idempotent)
+- [`scripts/dump-db-schema.ps1`](scripts/dump-db-schema.ps1) — گرفتن خروجی ساختار دیتابیس فعلی (بدون داده و بدون رمز) برای مقایسه
 
 ## ساختار کد
 
 ```
 lib/
-├── api/            # ApiClient (توکن، retry، خطای فارسی) + EjarehApi (کل قرارداد)
+├── api/            # ApiClient (توکن، retry، خطای فارسی) + EjarehApi (کل قرارداد کاربر)
 ├── app/            # EjarehTheme (Material 3 روشن/تیره، RTL)
-├── core/           # jalali (تبدیل دقیق + تست‌شده)، persian_format، iran_locations، categories
+├── core/           # app_config، demo_data، jalali، persian_format، iran_locations، categories
 ├── models/         # json_helpers (پارس دفاعی) + مدل‌های تایپ‌شده
 ├── providers/      # state management با provider: auth، marketplace، wizard، billing، chat، ...
 ├── screens/        # home، search، listing_detail، wizard (۷ مرحله)، messages، billing،
-│                   # dashboard (۸ تب حساب من)، requests (پروتکل‌های تحویل/بازگشت)، admin (۹ تب)
+│                   # dashboard (۸ تب حساب من)، requests (پروتکل‌های تحویل/بازگشت)، legal (حریم خصوصی)
 ├── widgets/        # ListingCard، JalaliRangePicker، OsmMapPicker، VerifiedBadge، ...
-└── main.dart       # MultiProvider + AuthGate (ادمین → AdminShell؛ کاربر → MainShell)
-test/               # تست‌های واحد (جلالی، فرمت اعداد، پارس مدل، ریسک آگهی) + ویجت
+└── main.dart       # MultiProvider + AuthGate (ورود → MainShell کاربرمحور)
+test/               # تست‌های واحد (جلالی، فرمت اعداد، پارس مدل) + ویجت
 ```
 
 ## تست‌ها
@@ -133,12 +140,20 @@ flutter test
 
 - `test/core/jalali_test.dart` — تبدیل دوطرفه در بازه‌ای ۲۵۰+ روزه، مبنای جی.دی.ان، سال نو ۱۴۰۴
 - `test/core/persian_format_test.dart` — ارقام فارسی/عربی/لاتین، جداکننده هزارگان، کد رهگیری ضدفاک، کد ملی با رقم کنترلی، موبایل و ۴ رقم کارت
-- `test/models/models_test.dart` — پارس دفاعی Listing/Request/Order/AppUser/MarketplaceData/AdminOverview/Settings
-- `test/providers/admin_logic_test.dart` — امتیاز ریسک خودکار آگهی‌های صف بررسی
+- `test/models/models_test.dart` — پارس دفاعی Listing/Request/Order/AppUser/MarketplaceData/CmsContent/Settings
 - `test/widgets/widgets_test.dart` — رندر RTL ویجت‌های کلیدی
 
 ## محدودیت‌ها و نکات شناخته‌شده
 
 - این ریپو برای `flutter create` اولیه (فایل‌های `android/` و `ios/`) منتظر ماشین شماست؛ آیکون و نام نمایشی اپ را از `android/app/src/main/AndroidManifest.xml` و `ios/Runner/Info.plist` تنظیم کنید (نام نمایشی پیشنهادی: «اجاره»).
-- برخی اندپوینت‌های ادمین ممکن است در نسخه‌ی خاص بک‌اند شما وجود نداشته باشند؛ در آن صورت رابط ادمین با لیست خالی degrade می‌شود (در کد مشخص شده).
-- عمق خطایابی پرداخت: کد رهگیری هرگز دوباره فعال‌سازی خودکار انجام نمی‌دهد؛ امنیت فاکتورها فقط با تایید انسانی مدیریت تضمین می‌شود.
+- پنل مدیریت به‌طور کامل از اپلیکیشن موبایل حذف شده است؛ مدیریت آگهی‌ها، کاربران، KYC، مالی و تنظیمات از طریق پنل ادمین سایت انجام می‌شود.
+- عمق خطایابی پرداخت: کد رهگیری هرگز دوباره فعال‌سازی خودکار انجام نمی‌دهد؛ امنیت فاکتورها فقط با تایید انسانی در پنل مدیریت سایت تضمین می‌شود.
+
+## اجرا روی گوشی واقعی، سیستم ۸ گیگ رم و انتشار در کافه‌بازار
+
+- راهنمای کامل گام‌به‌گام (بدون Android Studio و بدون شبیه‌ساز، با VS Code و گوشی واقعی): [`GUIDE_CAFEBAZAAR_FA.md`](GUIDE_CAFEBAZAAR_FA.md)
+- اجرای فوری در حالت دمو / آفلاین روی گوشی واقعی (بدون نیاز به بک‌اند):
+  ```bash
+  flutter run --dart-define=DEMO_MODE=true
+  ```
+- تنظیمات بهینه‌ی Gradle برای سیستم ۸ گیگ رم و اسکریپت ساخت خروجی AAB کافه‌بازار در پوشه‌ی `scripts/` قرار دارند.

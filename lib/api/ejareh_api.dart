@@ -1,35 +1,43 @@
 import 'api_client.dart';
 import 'api_exception.dart';
+import '../core/app_config.dart';
+import '../core/demo_data.dart';
 import '../models/json_helpers.dart';
 import '../models/user.dart';
 import '../models/listing.dart';
 import '../models/marketplace.dart';
 import '../models/request.dart';
 import '../models/chat.dart';
-import '../models/admin.dart';
+import '../models/app_settings.dart';
 
 /// کلاینت کامل REST API اپ «اجاره» — قرارداد موجود بک‌اند (Node.js + Express + PostgreSQL)
 class EjarehApi {
   final ApiClient client;
   EjarehApi(this.client);
 
+  DemoDataStore get _demo => DemoDataStore.instance;
+
   // ---------- عمومی ----------
   Future<bool> health() async {
+    if (kDemoMode) return true;
     final r = await client.get('/api/health', auth: false);
     return r != null;
   }
 
   Future<MarketplaceData> getMarketplace() async {
+    if (kDemoMode) return _demo.marketplaceData();
     final r = await client.get('/api/marketplace', auth: false);
     return MarketplaceData.fromJson(r);
   }
 
   Future<MonetizationSettings> getMonetizationSettings() async {
+    if (kDemoMode) return _demo.monetizationSettings;
     final r = await client.get('/api/monetization/settings', auth: false);
     return MonetizationSettings.fromJson(asMap(r));
   }
 
   Future<List<Map<String, dynamic>>> getActivePromos() async {
+    if (kDemoMode) return List.unmodifiable(_demo.activePromos);
     final r = await client.get('/api/promos/active', auth: false);
     return asList(r is List ? r : (r is Map ? (r['promos'] ?? r['items']) : null))
         .map(asMap)
@@ -37,11 +45,13 @@ class EjarehApi {
   }
 
   Future<CmsContent> getCms() async {
+    if (kDemoMode) return _demo.cmsContent();
     final r = await client.get('/api/cms', auth: false);
     return CmsContent.fromJson(asMap(r));
   }
 
   Future<void> submitSafetyReport({String? listingId, required String reason, String? note}) async {
+    if (kDemoMode) return;
     await client.post('/api/safety-reports', body: {
       'listingId': listingId,
       'reason': reason,
@@ -51,11 +61,16 @@ class EjarehApi {
 
   // ---------- احراز هویت و حساب ----------
   Future<Map<String, dynamic>> requestOtp(String phone) async {
+    if (kDemoMode) return {'ok': true, 'demo': true};
     final r = await client.post('/api/auth/otp/request', auth: false, body: {'phone': phone});
     return asMap(r);
   }
 
   Future<Map<String, dynamic>> verifyOtp(String phone, String code) async {
+    if (kDemoMode) {
+      final user = _demo.loginByPhone(phone);
+      return {'token': 'demo-token-${user.id}', 'user': user};
+    }
     final r = await client.post('/api/auth/otp/verify', auth: false, body: {
       'phone': phone,
       'code': code,
@@ -63,10 +78,33 @@ class EjarehApi {
     return asMap(r); // { token, user }
   }
 
-  Future<void> logout() => client.post('/api/auth/logout');
-  Future<void> logoutAll() => client.post('/api/auth/logout-all');
+  Future<void> logout() async {
+    if (kDemoMode) {
+      _demo.resetSession();
+      return;
+    }
+    await client.post('/api/auth/logout');
+  }
+
+  Future<void> logoutAll() async {
+    if (kDemoMode) {
+      _demo.resetSession();
+      return;
+    }
+    await client.post('/api/auth/logout-all');
+  }
+
+  /// حذف حساب کاربری (الزامی برای کافه‌بازار و گوگل‌پلی)
+  Future<void> deleteAccount() async {
+    if (kDemoMode) {
+      _demo.resetSession();
+      return;
+    }
+    await client.delete('/api/me');
+  }
 
   Future<AppUser> me() async {
+    if (kDemoMode) return _demo.currentUser ?? _demo.regularUser;
     final r = await client.get('/api/me');
     return AppUser.fromJson(asMap(r));
   }
@@ -78,6 +116,18 @@ class EjarehApi {
     String? role,
     bool? smsOptIn,
   }) async {
+    if (kDemoMode) {
+      final current = _demo.currentUser ?? _demo.regularUser;
+      final updated = current.copyWith(
+        fullName: fullName,
+        city: city,
+        email: email,
+        role: role,
+        smsOptIn: smsOptIn,
+      );
+      _demo.currentUser = updated;
+      return updated;
+    }
     final body = <String, dynamic>{};
     if (fullName != null) body['fullName'] = fullName;
     if (city != null) body['city'] = city;
@@ -92,6 +142,11 @@ class EjarehApi {
     required String nationalCode,
     required String bankCardLast4,
   }) async {
+    if (kDemoMode) {
+      final current = _demo.currentUser ?? _demo.regularUser;
+      _demo.currentUser = current.copyWith(kycStatus: 'pending');
+      return {'ok': true};
+    }
     final r = await client.post('/api/me/kyc', body: {
       'nationalCode': nationalCode,
       'bankCardLast4': bankCardLast4,
@@ -101,6 +156,7 @@ class EjarehApi {
 
   /// پاسخ شامل سفارش‌ها و تنظیمات است؛ با ساختارهای مختلف سازگار می‌شود
   Future<List<Order>> myBilling() async {
+    if (kDemoMode) return List.unmodifiable(_demo.orders);
     final r = await client.get('/api/me/billing');
     final list = asList(r is List
         ? r
@@ -109,6 +165,7 @@ class EjarehApi {
   }
 
   Future<List<SafetyReport>> myReports() async {
+    if (kDemoMode) return List.unmodifiable(_demo.reports);
     final r = await client.get('/api/me/reports');
     final list = asList(r is List ? r : (r is Map ? r['reports'] : null));
     return list.map((e) => SafetyReport.fromJson(asMap(e))).toList();
@@ -121,6 +178,11 @@ class EjarehApi {
     Map<String, dynamic> payload, {
     List<({List<int> bytes, String filename})> images = const [],
   }) async {
+    if (kDemoMode) {
+      final urls = List<String>.generate(images.length, (i) => 'demo://photo-${i + 1}');
+      final listing = _demo.addListingFromPayload(payload, urls);
+      return {'id': listing.id, 'status': listing.status, 'listing': listing.toJson()};
+    }
     final urls = <String>[];
     for (final img in images) {
       final url = await client.uploadImage(img.bytes, img.filename);
@@ -133,18 +195,54 @@ class EjarehApi {
   }
 
   Future<Listing> updateListing(String id, Map<String, dynamic> payload) async {
+    if (kDemoMode) {
+      final idx = _demo.listings.indexWhere((l) => l.id == id);
+      if (idx >= 0) {
+        final cur = _demo.listings[idx];
+        final updated = Listing.fromJson({...cur.toJson(), 'id': cur.id, ...payload});
+        _demo.listings[idx] = updated;
+        return updated;
+      }
+      throw const ApiException(404, 'آگهی یافت نشد.');
+    }
     final r = await client.patch('/api/listings/$id', body: payload);
     return Listing.fromJson(asMap(r));
   }
 
-  Future<void> deleteListing(String id) => client.delete('/api/listings/$id');
+  Future<void> deleteListing(String id) async {
+    if (kDemoMode) {
+      _demo.listings.removeWhere((l) => l.id == id);
+      return;
+    }
+    await client.delete('/api/listings/$id');
+  }
 
   Future<Map<String, dynamic>> toggleFavorite(String listingId) async {
+    if (kDemoMode) return {'ok': true};
     final r = await client.post('/api/favorites/toggle', body: {'listingId': listingId});
     return asMap(r);
   }
 
+  Future<List<ListingReview>> listListingReviews(String listingId) async {
+    if (kDemoMode) return List.unmodifiable(_demo.reviewsByListing[listingId] ?? const []);
+    final r = await client.get('/api/listings/$listingId/reviews');
+    final list = (r is List ? r : (r is Map ? (r['reviews'] ?? r['items']) : null));
+    if (list is! List) return const [];
+    return list.map((e) => ListingReview.fromJson(asMap(e))).toList();
+  }
+
   Future<ListingReview> createReview(String listingId, double rating, String comment) async {
+    if (kDemoMode) {
+      final review = ListingReview(
+        id: 'rev-${DateTime.now().millisecondsSinceEpoch}',
+        authorName: _demo.currentUser?.fullName ?? 'کاربر اجاره',
+        rating: rating,
+        comment: comment,
+        createdAt: DateTime.now().toIso8601String(),
+      );
+      _demo.reviewsByListing.putIfAbsent(listingId, () => []).insert(0, review);
+      return review;
+    }
     final r = await client.post('/api/listings/$listingId/reviews', body: {
       'rating': rating,
       'comment': comment,
@@ -154,28 +252,70 @@ class EjarehApi {
 
   // ---------- گفتگو ----------
   Future<Conversation> createConversation(String listingId) async {
+    if (kDemoMode) return _demo.ensureConversation(listingId);
     final r = await client.post('/api/conversations', body: {'listingId': listingId});
     return Conversation.fromJson(asMap(r));
   }
 
   Future<ChatMessage> sendMessage(String conversationId, String text) async {
+    if (kDemoMode) return _demo.appendMessage(conversationId, text);
     final r = await client.post('/api/conversations/$conversationId/messages', body: {'text': text});
     return ChatMessage.fromJson(asMap(r));
   }
 
-  Future<List<Conversation>> listConversations() =>
-      _tryList('/api/conversations', (e) => Conversation.fromJson(e), keys: const ['conversations']);
+  Future<List<Conversation>> listConversations() async {
+    if (kDemoMode) return List.unmodifiable(_demo.conversations);
+    return _tryList('/api/conversations', (e) => Conversation.fromJson(e), keys: const ['conversations']);
+  }
 
-  Future<List<ChatMessage>> listMessages(String conversationId) =>
-      _tryList('/api/conversations/$conversationId/messages', (e) => ChatMessage.fromJson(e), keys: const ['messages']);
+  Future<List<ChatMessage>> listMessages(String conversationId) async {
+    if (kDemoMode) return List.unmodifiable(_demo.messagesByConv[conversationId] ?? const []);
+    return _tryList('/api/conversations/$conversationId/messages', (e) => ChatMessage.fromJson(e), keys: const ['messages']);
+  }
 
   // ---------- اعلان‌ها ----------
-  Future<List<AppNotification>> notifications() =>
-      _tryList('/api/notifications', (e) => AppNotification.fromJson(e), keys: const ['notifications']);
+  Future<List<AppNotification>> notifications() async {
+    if (kDemoMode) return List.unmodifiable(_demo.notifications);
+    return _tryList('/api/notifications', (e) => AppNotification.fromJson(e), keys: const ['notifications']);
+  }
 
-  Future<void> markAllNotificationsRead() => client.post('/api/notifications/read-all');
+  Future<void> markAllNotificationsRead() async {
+    if (kDemoMode) {
+      for (var i = 0; i < _demo.notifications.length; i++) {
+        final n = _demo.notifications[i];
+        _demo.notifications[i] = AppNotification(
+          id: n.id,
+          title: n.title,
+          body: n.body,
+          read: true,
+          createdAt: n.createdAt,
+          type: n.type,
+        );
+      }
+      return;
+    }
+    await client.post('/api/notifications/read-all');
+  }
 
-  Future<void> markNotificationRead(String id) => client.patch('/api/notifications/$id/read');
+  Future<void> markNotificationRead(String id) async {
+    if (kDemoMode) {
+      for (var i = 0; i < _demo.notifications.length; i++) {
+        final n = _demo.notifications[i];
+        if (n.id == id) {
+          _demo.notifications[i] = AppNotification(
+            id: n.id,
+            title: n.title,
+            body: n.body,
+            read: true,
+            createdAt: n.createdAt,
+            type: n.type,
+          );
+        }
+      }
+      return;
+    }
+    await client.patch('/api/notifications/$id/read');
+  }
 
   // ---------- درخواست‌های اجاره ----------
   Future<RentalRequest> createRequest({
@@ -185,6 +325,15 @@ class EjarehApi {
     int? totalPrice,
     int? deposit,
   }) async {
+    if (kDemoMode) {
+      return _demo.createRentalRequest(
+        listingId: listingId,
+        startDate: startDate,
+        endDate: endDate,
+        totalPrice: totalPrice,
+        deposit: deposit,
+      );
+    }
     final r = await client.post('/api/requests', body: {
       'listingId': listingId,
       'startDate': startDate,
@@ -196,6 +345,32 @@ class EjarehApi {
   }
 
   Future<RentalRequest> updateRequestStatus(String id, String status) async {
+    if (kDemoMode) {
+      final idx = _demo.requests.indexWhere((r) => r.id == id);
+      if (idx >= 0) {
+        final old = _demo.requests[idx];
+        final updated = RentalRequest(
+          id: old.id,
+          listingId: old.listingId,
+          listingTitle: old.listingTitle,
+          listingImage: old.listingImage,
+          renterId: old.renterId,
+          renterName: old.renterName,
+          ownerId: old.ownerId,
+          ownerName: old.ownerName,
+          startDate: old.startDate,
+          endDate: old.endDate,
+          totalPrice: old.totalPrice,
+          deposit: old.deposit,
+          status: status,
+          createdAt: old.createdAt,
+          lateFeeAmount: old.lateFeeAmount,
+        );
+        _demo.requests[idx] = updated;
+        return updated;
+      }
+      throw const ApiException(404, 'درخواست یافت نشد.');
+    }
     final r = await client.patch('/api/requests/$id/status', body: {'status': status});
     return RentalRequest.fromJson(asMap(r));
   }
@@ -207,6 +382,10 @@ class EjarehApi {
     required List<String> photoUrls,
     String? contractCode,
   }) async {
+    if (kDemoMode) {
+      await updateRequestStatus(id, 'active');
+      return {'ok': true};
+    }
     final r = await client.post('/api/requests/$id/handover', body: {
       'checklist': checklist,
       'notes': notes,
@@ -224,6 +403,10 @@ class EjarehApi {
     required List<String> photoUrls,
     int? lateFeeAmount,
   }) async {
+    if (kDemoMode) {
+      await updateRequestStatus(id, 'completed');
+      return {'ok': true};
+    }
     final r = await client.post('/api/requests/$id/return', body: {
       'checklist': checklist,
       'condition': condition,
@@ -235,6 +418,7 @@ class EjarehApi {
   }
 
   Future<Map<String, dynamic>> submitExtension(String id, {required String newEndDate, String? reason}) async {
+    if (kDemoMode) return {'ok': true};
     final r = await client.post('/api/requests/$id/extension', body: {
       'newEndDate': newEndDate,
       if (reason != null) 'reason': reason,
@@ -242,9 +426,13 @@ class EjarehApi {
     return asMap(r);
   }
 
-  Future<void> sendReminder(String id) => client.post('/api/requests/$id/reminder');
+  Future<void> sendReminder(String id) async {
+    if (kDemoMode) return;
+    await client.post('/api/requests/$id/reminder');
+  }
 
   Future<Map<String, dynamic>> submitRenterReview(String id, {required double rating, String? comment}) async {
+    if (kDemoMode) return {'ok': true};
     final r = await client.post('/api/requests/$id/renter-review', body: {
       'rating': rating,
       'comment': comment,
@@ -252,14 +440,19 @@ class EjarehApi {
     return asMap(r);
   }
 
-  Future<List<RentalRequest>> listRequests() =>
-      _tryList('/api/requests', (e) => RentalRequest.fromJson(e), keys: const ['requests']);
-
-  Future<List<RentalRequest>> adminListRequests() =>
-      _tryList('/api/admin/requests', (e) => RentalRequest.fromJson(e), keys: const ['requests']);
+  Future<List<RentalRequest>> listRequests() async {
+    if (kDemoMode) return List.unmodifiable(_demo.requests);
+    return _tryList('/api/requests', (e) => RentalRequest.fromJson(e), keys: const ['requests']);
+  }
 
   // ---------- صورت‌حساب و پرداخت ----------
   Future<Map<String, dynamic>> validateCoupon(String code, String orderType) async {
+    if (kDemoMode) {
+      final normalized = code.trim().toUpperCase();
+      final match = _demo.activePromos.where((p) => (p['code'] ?? '').toString().toUpperCase() == normalized).toList();
+      if (match.isNotEmpty) return {'valid': true, 'message': 'کد تخفیف ${match.first['code']} اعمال شد.'};
+      return {'valid': false, 'message': 'کد تخفیف معتبر نیست.'};
+    }
     final r = await client.post('/api/billing/validate-coupon', body: {
       'code': code,
       'orderType': orderType,
@@ -268,6 +461,18 @@ class EjarehApi {
   }
 
   Future<Order> createOrder({required String orderType, String? listingId, String? couponCode}) async {
+    if (kDemoMode) {
+      final order = Order(
+        id: 'demo-o-${DateTime.now().millisecondsSinceEpoch}',
+        orderType: orderType,
+        amount: _demo.monetizationSettings.feeFor('default'),
+        status: 'pending_payment',
+        listingId: listingId,
+        createdAt: DateTime.now().toIso8601String(),
+      );
+      _demo.orders.insert(0, order);
+      return order;
+    }
     final r = await client.post('/api/orders', body: {
       'orderType': orderType,
       if (listingId != null) 'listingId': listingId,
@@ -283,6 +488,28 @@ class EjarehApi {
     required String payerName,
     String? receiptImageUrl,
   }) async {
+    if (kDemoMode) {
+      final idx = _demo.orders.indexWhere((o) => o.id == orderId);
+      if (idx >= 0) {
+        final old = _demo.orders[idx];
+        _demo.orders[idx] = Order(
+          id: old.id,
+          orderType: old.orderType,
+          amount: old.amount,
+          status: 'pending_payment',
+          listingId: old.listingId,
+          listingTitle: old.listingTitle,
+          trackingRef: trackingRef,
+          payerCardLast4: payerCardLast4,
+          payerName: payerName,
+          receiptImageUrl: receiptImageUrl,
+          adminNote: 'رسید ثبت شد و در انتظار تایید مدیر است.',
+          createdAt: old.createdAt,
+          trackingAttempts: old.trackingAttempts + 1,
+        );
+      }
+      return {'ok': true};
+    }
     final r = await client.post('/api/orders/$orderId/tracking', body: {
       'trackingRef': trackingRef,
       'payerCardLast4': payerCardLast4,
@@ -293,159 +520,13 @@ class EjarehApi {
   }
 
   Future<Map<String, dynamic>> initiatePayment(String orderId, {String? provider}) async {
+    if (kDemoMode) return {'error': 'در درگاه حالت دمو، از بخش کارت‌به‌کارت استفاده کنید.'};
     final r = await client.post('/api/payments/initiate', body: {
       'orderId': orderId,
       if (provider != null) 'provider': provider,
     });
     return asMap(r); // { url, ... }
   }
-
-  // ---------- پنل مدیریت ----------
-  Future<AdminOverview> adminOverview() async {
-    final r = await client.get('/api/admin/overview');
-    return AdminOverview.fromJson(asMap(r));
-  }
-
-  Future<MonetizationSettings> adminSettings() async {
-    final r = await client.get('/api/admin/promos-and-sms'); // بعضی نسخه‌ها تنظیمات را هم می‌دهند
-    return MonetizationSettings.fromJson(asMap(r));
-  }
-
-  Future<void> updateAdminSettings(Map<String, dynamic> settings) async {
-    await client.patch('/api/admin/settings', body: settings);
-  }
-
-  Future<List<DiscountCode>> listDiscounts() =>
-      _tryList('/api/admin/discounts', (e) => DiscountCode.fromJson(e), keys: const ['discounts']);
-
-  Future<DiscountCode> createDiscount(Map<String, dynamic> payload) async {
-    final r = await client.post('/api/admin/discounts', body: payload);
-    return DiscountCode.fromJson(asMap(r));
-  }
-
-  Future<DiscountCode> updateDiscount(String id, Map<String, dynamic> payload) async {
-    final r = await client.patch('/api/admin/discounts/$id', body: payload);
-    return DiscountCode.fromJson(asMap(r));
-  }
-
-  Future<void> deleteDiscount(String id) => client.delete('/api/admin/discounts/$id');
-
-  Future<Map<String, dynamic>> sendRenewalReminders() async {
-    final r = await client.post('/api/admin/sms/send-renewal-reminders');
-    return asMap(r);
-  }
-
-  Future<Map<String, dynamic>> sendEmergencySms(String text) async {
-    final r = await client.post('/api/admin/sms/emergency', body: {'text': text});
-    return asMap(r);
-  }
-
-  Future<Map<String, dynamic>> reviewOrder(String orderId, String action, {String? adminNote}) async {
-    final r = await client.post('/api/admin/orders/$orderId/review', body: {
-      'action': action, // approve | reject | waive
-      if (adminNote != null && adminNote.isNotEmpty) 'adminNote': adminNote,
-    });
-    return asMap(r);
-  }
-
-  Future<void> deleteOrder(String orderId) => client.delete('/api/admin/orders/$orderId');
-
-  Future<Map<String, dynamic>> reviewKyc(String userId, String action) async {
-    final r = await client.post('/api/admin/users/$userId/kyc', body: {'action': action});
-    return asMap(r);
-  }
-
-  Future<Map<String, dynamic>> updateUserControls(String userId, Map<String, dynamic> controls) async {
-    final r = await client.patch('/api/admin/users/$userId/controls', body: controls);
-    return asMap(r);
-  }
-
-  Future<Map<String, dynamic>> notifyUser(String userId, String text) async {
-    final r = await client.post('/api/admin/users/$userId/notify', body: {'text': text});
-    return asMap(r);
-  }
-
-  Future<List<BlacklistEntry>> listBlacklist() =>
-      _tryList('/api/admin/blacklist', (e) => BlacklistEntry.fromJson(e), keys: const ['blacklist']);
-
-  Future<BlacklistEntry> addBlacklist({String? phone, String? nationalCode, String? reason}) async {
-    final r = await client.post('/api/admin/blacklist', body: {
-      if (phone != null) 'phone': phone,
-      if (nationalCode != null) 'nationalCode': nationalCode,
-      if (reason != null) 'reason': reason,
-    });
-    return BlacklistEntry.fromJson(asMap(r));
-  }
-
-  Future<void> removeBlacklist(String id) => client.delete('/api/admin/blacklist/$id');
-
-  Future<Map<String, dynamic>> updateReport(String id, String status, {String? note}) async {
-    final r = await client.patch('/api/admin/reports/$id', body: {
-      'status': status, // resolved | dismissed | open
-      if (note != null) 'note': note,
-    });
-    return asMap(r);
-  }
-
-  Future<List<Listing>> adminListListings() =>
-      _tryList('/api/admin/listings', (e) => Listing.fromJson(e), keys: const ['listings']);
-
-  Future<Listing> adminUpdateListing(String id, Map<String, dynamic> payload) async {
-    final r = await client.patch('/api/admin/listings/$id', body: payload);
-    return Listing.fromJson(asMap(r));
-  }
-
-  Future<void> adminDeleteListing(String id) => client.delete('/api/admin/listings/$id');
-
-  Future<Map<String, dynamic>> reviewListing(String id, String action, {String? note}) async {
-    final r = await client.post('/api/admin/listings/$id/review', body: {
-      'action': action, // approve | reject
-      if (note != null) 'note': note,
-    });
-    return asMap(r);
-  }
-
-  Future<Map<String, dynamic>> bulkReviewListings(List<String> ids, String action) async {
-    final r = await client.post('/api/admin/listings/bulk-review', body: {
-      'ids': ids,
-      'action': action,
-    });
-    return asMap(r);
-  }
-
-  Future<CmsContent> adminCms() async {
-    final r = await client.get('/api/admin/cms');
-    return CmsContent.fromJson(asMap(r));
-  }
-
-  Future<Map<String, dynamic>> updateSiteSettings(Map<String, dynamic> settings) async {
-    final r = await client.patch('/api/admin/cms/settings', body: settings);
-    return asMap(r);
-  }
-
-  Future<CmsRule> createRule(Map<String, dynamic> payload) async {
-    final r = await client.post('/api/admin/cms/rules', body: payload);
-    return CmsRule.fromJson(asMap(r));
-  }
-
-  Future<CmsRule> updateRule(String id, Map<String, dynamic> payload) async {
-    final r = await client.patch('/api/admin/cms/rules/$id', body: payload);
-    return CmsRule.fromJson(asMap(r));
-  }
-
-  Future<void> deleteRule(String id) => client.delete('/api/admin/cms/rules/$id');
-
-  Future<CmsGuide> createGuide(Map<String, dynamic> payload) async {
-    final r = await client.post('/api/admin/cms/guides', body: payload);
-    return CmsGuide.fromJson(asMap(r));
-  }
-
-  Future<CmsGuide> updateGuide(String id, Map<String, dynamic> payload) async {
-    final r = await client.patch('/api/admin/cms/guides/$id', body: payload);
-    return CmsGuide.fromJson(asMap(r));
-  }
-
-  Future<void> deleteGuide(String id) => client.delete('/api/admin/cms/guides/$id');
 
   // ---------- ابزار کمکی: لیست‌های اختیاری با fallback خالی ----------
   Future<List<T>> _tryList<T>(

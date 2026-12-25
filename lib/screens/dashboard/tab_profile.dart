@@ -2,12 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/app_config.dart';
 import '../../core/iran_locations.dart';
 import '../../core/persian_format.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/theme_provider.dart';
 import '../../widgets/confirm_dialog.dart';
 import '../../widgets/section_header.dart';
+import '../legal/privacy_policy_screen.dart';
 
 class TabProfile extends StatefulWidget {
   const TabProfile({super.key});
@@ -216,8 +218,16 @@ class _TabProfileState extends State<TabProfile> {
         ),
         const SizedBox(height: 20),
 
-        // ---------- خروج ----------
+        // ---------- قوانین و خروج ----------
         const SectionHeader(title: 'نشست و امنیت'),
+        OutlinedButton.icon(
+          onPressed: () => Navigator.of(context).push(
+            MaterialPageRoute(builder: (_) => const PrivacyPolicyScreen()),
+          ),
+          icon: const Icon(Icons.policy_outlined),
+          label: const Text('قوانین استفاده و حریم خصوصی'),
+        ),
+        const SizedBox(height: 8),
         OutlinedButton.icon(
           onPressed: () => _logout(context, allDevices: false),
           icon: const Icon(Icons.logout),
@@ -230,8 +240,19 @@ class _TabProfileState extends State<TabProfile> {
           icon: const Icon(Icons.phonelink_erase_outlined),
           label: const Text('خروج از همه دستگاه‌ها'),
         ),
-        const SizedBox(height: 30),
-        Text('نسخه ۱٫۰٫۰ • اجاره — بازار اجاره وسایل و املاک', textAlign: TextAlign.center, style: TextStyle(fontSize: 10.5, color: scheme.onSurfaceVariant)),
+        const SizedBox(height: 8),
+        TextButton.icon(
+          style: TextButton.styleFrom(foregroundColor: scheme.error),
+          onPressed: _saving ? null : () => _deleteAccount(context),
+          icon: const Icon(Icons.delete_forever_outlined, size: 19),
+          label: const Text('حذف حساب کاربری'),
+        ),
+        const SizedBox(height: 24),
+        Text(
+          kDemoMode ? 'نسخه ۱٫۰٫۰ (حالت دمو) • اجاره — بازار اجاره وسایل و املاک' : 'نسخه ۱٫۰٫۰ • اجاره — بازار اجاره وسایل و املاک',
+          textAlign: TextAlign.center,
+          style: TextStyle(fontSize: 10.5, color: scheme.onSurfaceVariant),
+        ),
         const SizedBox(height: 20),
       ],
     );
@@ -247,6 +268,28 @@ class _TabProfileState extends State<TabProfile> {
     );
     if (ok == true && context.mounted) {
       await context.read<AuthProvider>().logout(allDevices: allDevices);
+    }
+  }
+
+  Future<void> _deleteAccount(BuildContext context) async {
+    final ok = await showConfirmDialog(
+      context,
+      title: 'حذف حساب کاربری',
+      message: 'با تایید این گزینه، حساب کاربری و نشست شما حذف خواهد شد و این عملیات قابل بازگشت نیست. آیا مطمئن هستید؟',
+      confirmLabel: 'حذف حساب',
+      destructive: true,
+    );
+    if (ok != true || !mounted) return;
+    setState(() {
+      _saving = true;
+      _message = null;
+    });
+    try {
+      await context.read<AuthProvider>().deleteAccount();
+    } catch (e) {
+      if (mounted) setState(() => _message = _msg(e));
+    } finally {
+      if (mounted) setState(() => _saving = false);
     }
   }
 }

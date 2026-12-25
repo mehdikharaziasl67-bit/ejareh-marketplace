@@ -4,16 +4,12 @@ import 'dart:io';
 
 import 'package:http/http.dart' as http;
 
+import '../core/app_config.dart';
 import 'api_exception.dart';
 import 'token_storage.dart';
 import '../models/json_helpers.dart';
 
-/// آدرس پایه‌ی API — هنگام بیلد قابل تعریف است:
-/// flutter build apk --dart-define=API_BASE_URL=https://api.example.com
-const String kApiBaseUrl = String.fromEnvironment(
-  'API_BASE_URL',
-  defaultValue: 'http://10.0.2.2:4000', // شبیه‌ساز اندروید → localhost دستگاه میزبان
-);
+export '../core/app_config.dart' show kApiBaseUrl, kDemoMode;
 
 class ApiClient {
   final String baseUrl;

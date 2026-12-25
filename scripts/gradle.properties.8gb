@@ -1,0 +1,9 @@
+# تنظیمات بهینه‌ی Gradle مخصوص لپ‌تاپ ویندوز با ۸ گیگ رم
+# این فایل را در مسیر C:\Users\<YourUser>\.gradle\gradle.properties کپی کنید
+# تا هنگام کامپایل فلاتر، سیستم قفل نشود و ویندوز صفحه آبی (BSOD) ندهد.
+
+org.gradle.jvmargs=-Xmx1536m -XX:MaxMetaspaceSize=512m -XX:+UseG1GC -XX:+HeapDumpOnOutOfMemoryError
+org.gradle.workers.max=2
+org.gradle.parallel=false
+org.gradle.caching=true
+kotlin.daemon.jvm.options=-Xmx768m

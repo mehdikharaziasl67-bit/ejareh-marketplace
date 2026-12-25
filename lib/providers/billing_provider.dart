@@ -5,8 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../api/api_exception.dart';
 import '../api/ejareh_api.dart';
-import '../core/persian_format.dart';
-import '../models/admin.dart';
+import '../models/app_settings.dart';
 import '../models/request.dart';
 
 class BillingProvider extends ChangeNotifier {

@@ -86,7 +86,7 @@ class MonetizationSettings {
       pellePrice: pellePrice ?? this.pellePrice,
       urgentPrice: urgentPrice ?? this.urgentPrice,
       renewPrice: renewPrice ?? this.renewPrice,
-      packageProPrice: packageProPrice ?? this.packageProPrice,
+      packageProPrice: packageProProPrice ?? this.packageProPrice,
       packageAgencyPrice: packageAgencyPrice ?? this.packageAgencyPrice,
       validityDays: validityDays ?? this.validityDays,
       autoApproveVerified: autoApproveVerified ?? this.autoApproveVerified,
@@ -95,114 +95,6 @@ class MonetizationSettings {
       gatewayMode: gatewayMode ?? this.gatewayMode,
       cardNumber: cardNumber ?? this.cardNumber,
       cardOwner: cardOwner ?? this.cardOwner,
-    );
-  }
-}
-
-class AdminOverview {
-  final int totalListings;
-  final int pendingListings;
-  final int activeListings;
-  final int totalUsers;
-  final int kycPending;
-  final int blacklistedUsers;
-  final int pendingOrders;
-  final int paidOrders;
-  final int rejectedOrders;
-  final int revenueToman;
-  final int totalRequests;
-  final int activeRequests;
-  final int openReports;
-  final Map<String, bool> gatewayReady; // sms / zarinpal / zibal
-
-  const AdminOverview({
-    this.totalListings = 0,
-    this.pendingListings = 0,
-    this.activeListings = 0,
-    this.totalUsers = 0,
-    this.kycPending = 0,
-    this.blacklistedUsers = 0,
-    this.pendingOrders = 0,
-    this.paidOrders = 0,
-    this.rejectedOrders = 0,
-    this.revenueToman = 0,
-    this.totalRequests = 0,
-    this.activeRequests = 0,
-    this.openReports = 0,
-    this.gatewayReady = const {'sms': false, 'zarinpal': false, 'zibal': false},
-  });
-
-  factory AdminOverview.fromJson(Map<String, dynamic> json) {
-    final m = asMap(json['overview'] ?? json);
-    final listings = asMap(m['listings']);
-    final users = asMap(m['users']);
-    final orders = asMap(m['orders']);
-    final requests = asMap(m['requests']);
-    final reports = asMap(m['reports']);
-    final revenue = asMap(m['revenue']);
-    final gateway = asMap(m['gateway'] ?? m['gateways'] ?? m['readiness']);
-    Map<String, bool> ready = const {'sms': false, 'zarinpal': false, 'zibal': false};
-    if (gateway.isNotEmpty) {
-      ready = {
-        'sms': asBool(gateway['sms'] ?? gateway['smsReady']),
-        'zarinpal': asBool(gateway['zarinpal'] ?? gateway['zarinPal']),
-        'zibal': asBool(gateway['zibal']),
-      };
-    }
-    return AdminOverview(
-      totalListings: asInt(listings['total'] ?? m['totalListings']) ?? 0,
-      pendingListings: asInt(listings['pending'] ?? m['pendingListings'] ?? m['pendingReview']) ?? 0,
-      activeListings: asInt(listings['active'] ?? m['activeListings']) ?? 0,
-      totalUsers: asInt(users['total'] ?? m['totalUsers']) ?? 0,
-      kycPending: asInt(users['kycPending'] ?? users['pendingKyc'] ?? m['kycPending']) ?? 0,
-      blacklistedUsers: asInt(users['blacklisted'] ?? m['blacklistedUsers']) ?? 0,
-      pendingOrders: asInt(orders['pending'] ?? m['pendingOrders']) ?? 0,
-      paidOrders: asInt(orders['paid'] ?? m['paidOrders']) ?? 0,
-      rejectedOrders: asInt(orders['rejected'] ?? m['rejectedOrders']) ?? 0,
-      revenueToman: asInt(revenue['total'] ?? m['revenue'] ?? m['revenueToman']) ?? 0,
-      totalRequests: asInt(requests['total'] ?? m['totalRequests']) ?? 0,
-      activeRequests: asInt(requests['active'] ?? m['activeRequests']) ?? 0,
-      openReports: asInt(reports['open'] ?? m['openReports']) ?? 0,
-      gatewayReady: ready,
-    );
-  }
-}
-
-class DiscountCode {
-  final String id;
-  final String code;
-  final String orderType;
-  final int? percent;
-  final int? amount;
-  final int? maxUses;
-  final int usedCount;
-  final bool active;
-  final String? expiresAt;
-
-  const DiscountCode({
-    required this.id,
-    required this.code,
-    this.orderType = 'listing_fee',
-    this.percent,
-    this.amount,
-    this.maxUses,
-    this.usedCount = 0,
-    this.active = true,
-    this.expiresAt,
-  });
-
-  factory DiscountCode.fromJson(Map<String, dynamic> json) {
-    final m = asMap(json['discount'] ?? json);
-    return DiscountCode(
-      id: asId(m),
-      code: asStr(m['code']),
-      orderType: asStr(m['orderType'] ?? m['order_type'], 'listing_fee'),
-      percent: asInt(m['percent'] ?? m['discountPct']),
-      amount: asInt(m['amount']),
-      maxUses: asInt(m['maxUses'] ?? m['max_uses']),
-      usedCount: asInt(m['usedCount'] ?? m['used_count']) ?? 0,
-      active: asBool(m['active'] ?? m['isActive'], true),
-      expiresAt: asStrOrNull(m['expiresAt'] ?? m['expires_at']),
     );
   }
 }
@@ -267,54 +159,5 @@ class CmsContent {
       rules: asList(m['rules']).map((e) => CmsRule.fromJson(asMap(e))).toList(),
       guides: asList(m['guides']).map((e) => CmsGuide.fromJson(asMap(e))).toList(),
     );
-  }
-}
-
-class BlacklistEntry {
-  final String id;
-  final String? phone;
-  final String? nationalCode;
-  final String? reason;
-  final String? createdAt;
-
-  const BlacklistEntry({
-    required this.id,
-    this.phone,
-    this.nationalCode,
-    this.reason,
-    this.createdAt,
-  });
-
-  factory BlacklistEntry.fromJson(Map<String, dynamic> json) {
-    final m = asMap(json['blacklist'] ?? json);
-    return BlacklistEntry(
-      id: asId(m),
-      phone: asStrOrNull(m['phone']),
-      nationalCode: asStrOrNull(m['nationalCode'] ?? m['national_code']),
-      reason: asStrOrNull(m['reason']),
-      createdAt: asStrOrNull(m['createdAt'] ?? m['created_at']),
-    );
-  }
-}
-
-class AdminUserControls {
-  final String userId;
-  final bool? isVerified;
-  final bool? isBlacklisted;
-  final int? adCreditsDelta;
-
-  const AdminUserControls({
-    required this.userId,
-    this.isVerified,
-    this.isBlacklisted,
-    this.adCreditsDelta,
-  });
-
-  Map<String, dynamic> toJson() {
-    final m = <String, dynamic>{};
-    if (isVerified != null) m['isVerified'] = isVerified;
-    if (isBlacklisted != null) m['isBlacklisted'] = isBlacklisted;
-    if (adCreditsDelta != null) m['adCreditsDelta'] = adCreditsDelta;
-    return m;
   }
 }

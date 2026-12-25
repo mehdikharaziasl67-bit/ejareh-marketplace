@@ -4,7 +4,6 @@ import 'package:provider/provider.dart';
 import 'app/theme.dart';
 import 'api/api_client.dart';
 import 'api/ejareh_api.dart';
-import 'providers/admin_provider.dart';
 import 'providers/auth_provider.dart';
 import 'providers/billing_provider.dart';
 import 'providers/chat_provider.dart';
@@ -14,7 +13,6 @@ import 'providers/marketplace_provider.dart';
 import 'providers/notifications_provider.dart';
 import 'providers/theme_provider.dart';
 import 'providers/wizard_provider.dart';
-import 'screens/admin/admin_shell.dart';
 import 'screens/auth/login_screen.dart';
 import 'screens/main_shell.dart';
 import 'screens/splash_screen.dart';
@@ -46,7 +44,6 @@ class EjarehApp extends StatelessWidget {
         ChangeNotifierProvider(create: (_) => ChatProvider(api)),
         ChangeNotifierProvider(create: (_) => NotificationsProvider(api)),
         ChangeNotifierProvider(create: (_) => DashboardProvider(api)),
-        ChangeNotifierProvider(create: (_) => AdminProvider(api)),
       ],
       child: Consumer<ThemeProvider>(
         builder: (context, theme, _) => MaterialApp(
@@ -103,7 +100,6 @@ class _AuthGateState extends State<AuthGate> {
           case AuthStatus.unauthenticated:
             return const LoginScreen();
           case AuthStatus.authenticated:
-            if (auth.isAdmin) return const AdminShell();
             return const MainShell();
         }
       },

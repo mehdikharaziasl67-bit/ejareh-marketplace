@@ -6,6 +6,8 @@ import 'package:latlong2/latlong.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:flutter_map/flutter_map.dart';
 
+import '../core/app_config.dart';
+
 /// نقشه‌ی تعاملی OpenStreetMap
 /// — لمس/درگ پین، دایره‌ی حریم خصوصی ۳۵۰ متر، جستجوی خیابان/محله (Nominatim)
 class OsmMapPicker extends StatefulWidget {
@@ -66,7 +68,7 @@ class _OsmMapPickerState extends State<OsmMapPicker> {
     if (q.isEmpty) return;
     setState(() => _searching = true);
     try {
-      final uri = Uri.parse('https://nominatim.openstreetmap.org/search').replace(queryParameters: {
+      final uri = Uri.parse(kNominatimBaseUrl).replace(queryParameters: {
         'q': q,
         'format': 'json',
         'limit': '5',
@@ -146,7 +148,7 @@ class _OsmMapPickerState extends State<OsmMapPicker> {
               ),
               children: [
                 TileLayer(
-                  urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                  urlTemplate: kOsmTileUrl,
                   userAgentPackageName: 'ir.ejareh.app',
                   maxZoom: 19,
                 ),

@@ -4,9 +4,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/app_config.dart';
+import '../../core/demo_data.dart';
 import '../../core/persian_format.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/theme_provider.dart';
+import '../legal/privacy_policy_screen.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -229,22 +232,74 @@ class _LoginScreenState extends State<LoginScreen> {
                   ],
                 ),
               ],
-              const SizedBox(height: 18),
-              // ورود با گوگل (اختیاری — با پیکربندی Firebase فعال می‌شود)
-              OutlinedButton.icon(
-                onPressed: () => ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('ورود با گوگل روی این بیلد فعال نیست. ابتدا Firebase را در android/app تنظیم کنید (راهنما در README).'),
+              if (kDemoMode) ...[
+                const SizedBox(height: 18),
+                Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: scheme.primaryContainer.withValues(alpha: 0.35),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: scheme.primary.withValues(alpha: 0.3)),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const Text(
+                        'حالت دمو / تست آفلاین فعال است',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        'برای تست سریع بدون بک‌اند، از دکمه‌های زیر استفاده کنید یا شماره ۰۹۱۲۰۰۰۰۰۰۰ و کد ${toPersianDigits(DemoDataStore.demoOtpCode)} را وارد کنید.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(fontSize: 11, height: 1.8, color: scheme.onSurfaceVariant),
+                      ),
+                      const SizedBox(height: 10),
+                      FilledButton.tonalIcon(
+                        onPressed: _busy ? null : () => context.read<AuthProvider>().loginDemo(),
+                        icon: const Icon(Icons.play_circle_outline_rounded, size: 18),
+                        label: const Text('ورود آزمایشی به عنوان کاربر', style: TextStyle(fontSize: 12)),
+                      ),
+                    ],
                   ),
                 ),
-                icon: const Icon(Icons.account_circle_outlined),
-                label: const Text('ورود با گوگل'),
+              ],
+              if (kEnableGoogleLogin) ...[
+                const SizedBox(height: 18),
+                OutlinedButton.icon(
+                  onPressed: () => ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('ورود با گوگل نیازمند پیکربندی Firebase در android/app است.'),
+                    ),
+                  ),
+                  icon: const Icon(Icons.account_circle_outlined),
+                  label: const Text('ورود با گوگل'),
+                ),
+              ],
+              const SizedBox(height: 18),
+              Wrap(
+                alignment: WrapAlignment.center,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text('با ورود به اجاره، ', style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant)),
+                  InkWell(
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute(builder: (_) => const PrivacyPolicyScreen()),
+                    ),
+                    child: Text(
+                      '«قوانین و حریم خصوصی»',
+                      style: TextStyle(fontSize: 11, color: scheme.primary, fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                  Text(' را می‌پذیرید.', style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant)),
+                ],
               ),
-              const SizedBox(height: 22),
+              const SizedBox(height: 8),
               Text(
-                'با ورود به اجاره، «قوانین و مقررات» و «حریم خصوصی» را می‌پذیرید.\nکمیسیون اجاره‌گیرنده: ۰٪ — مالکان احرازهویت‌شده — شرایط شفاف',
+                'کمیسیون اجاره‌گیرنده: ۰٪ — مالکان احرازهویت‌شده — شرایط شفاف',
                 textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 10.5, color: scheme.onSurfaceVariant, height: 2),
+                style: TextStyle(fontSize: 10.5, color: scheme.onSurfaceVariant, height: 1.8),
               ),
             ],
           ),

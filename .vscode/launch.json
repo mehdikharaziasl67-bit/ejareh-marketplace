@@ -1,0 +1,29 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "گوشی واقعی — حالت دمو / تست آفلاین (بدون بک‌اند)",
+      "request": "launch",
+      "type": "dart",
+      "toolArgs": [
+        "--dart-define=DEMO_MODE=true"
+      ]
+    },
+    {
+      "name": "گوشی واقعی — بک‌اند لوکال (Wi-Fi مشترک)",
+      "request": "launch",
+      "type": "dart",
+      "toolArgs": [
+        "--dart-define=API_BASE_URL=http://192.168.1.10:4000"
+      ]
+    },
+    {
+      "name": "گوشی واقعی — بک‌اند آنلاین (HTTPS)",
+      "request": "launch",
+      "type": "dart",
+      "toolArgs": [
+        "--dart-define=API_BASE_URL=https://api.yourdomain.ir"
+      ]
+    }
+  ]
+}

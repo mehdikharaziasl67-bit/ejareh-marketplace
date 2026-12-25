@@ -44,11 +44,7 @@ class _ListingDetailScreenState extends State<ListingDetailScreen> {
   Future<void> _loadReviews() async {
     setState(() => _reviewsLoading = true);
     try {
-      final r = await context.read<EjarehApi>().client.get('/api/listings/${listing.id}/reviews');
-      final list = (r is List ? r : (r is Map ? (r['reviews'] ?? r['items']) : null));
-      if (list is List) {
-        _reviews = list.map((e) => ListingReview.fromJson(Map<String, dynamic>.from(e as Map))).toList();
-      }
+      _reviews = await context.read<EjarehApi>().listListingReviews(listing.id);
     } catch (_) {
       _reviews = [];
     } finally {

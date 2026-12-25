@@ -3,6 +3,8 @@ import 'package:flutter/foundation.dart';
 import '../api/api_client.dart';
 import '../api/api_exception.dart';
 import '../api/ejareh_api.dart';
+import '../core/app_config.dart';
+import '../core/demo_data.dart';
 import '../models/user.dart';
 
 enum AuthStatus { unknown, unauthenticated, authenticated }
@@ -24,13 +26,18 @@ class AuthProvider extends ChangeNotifier {
   AppUser? get user => _user;
   bool get busy => _busy;
   String? get error => _error;
-  bool get isAdmin => _user?.isAdmin ?? false;
   bool get isAuthenticated => _status == AuthStatus.authenticated;
 
   Future<void> bootstrap() async {
     await client.bootstrap();
     if (client.token == null) {
       _status = AuthStatus.unauthenticated;
+      notifyListeners();
+      return;
+    }
+    if (kDemoMode) {
+      _user = DemoDataStore.instance.userFromToken(client.token);
+      _status = AuthStatus.authenticated;
       notifyListeners();
       return;
     }
@@ -51,6 +58,24 @@ class AuthProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// ورود سریع در حالت دمو (فقط وقتی DEMO_MODE=true باشد در دسترس است)
+  Future<void> loginDemo() async {
+    if (!kDemoMode) return;
+    _setBusy(true);
+    try {
+      final res = await api.verifyOtp(DemoDataStore.demoUserPhone, DemoDataStore.demoOtpCode);
+      final token = (res['token'] ?? '').toString();
+      await client.setToken(token);
+      final u = res['user'];
+      _user = u is AppUser ? u : await api.me();
+      _status = AuthStatus.authenticated;
+      _error = null;
+      notifyListeners();
+    } finally {
+      _setBusy(false);
+    }
+  }
+
   /// مرحله ۱: درخواست کد یک‌بارمصرف
   Future<void> requestOtp(String phone) async {
     _setBusy(true);
@@ -65,6 +90,9 @@ class AuthProvider extends ChangeNotifier {
   Future<void> verifyOtp(String phone, String code) async {
     _setBusy(true);
     try {
+      if (kDemoMode && code != DemoDataStore.demoOtpCode) {
+        throw const ApiException(422, 'در حالت دمو کد تایید 123456 است.');
+      }
       final res = await api.verifyOtp(phone, code);
       final token = (res['token'] ?? res['accessToken'] ?? res['access_token'])?.toString();
       if (token == null || token.isEmpty) {
@@ -72,7 +100,9 @@ class AuthProvider extends ChangeNotifier {
       }
       await client.setToken(token);
       final userJson = res['user'];
-      _user = userJson is Map ? AppUser.fromJson(Map<String, dynamic>.from(userJson)) : await api.me();
+      _user = userJson is AppUser
+          ? userJson
+          : (userJson is Map ? AppUser.fromJson(Map<String, dynamic>.from(userJson)) : await api.me());
       _status = AuthStatus.authenticated;
       _error = null;
       notifyListeners();
@@ -93,6 +123,20 @@ class AuthProvider extends ChangeNotifier {
     _user = null;
     _status = AuthStatus.unauthenticated;
     notifyListeners();
+  }
+
+  /// حذف حساب کاربری (الزامی برای کافه‌بازار)
+  Future<void> deleteAccount() async {
+    _setBusy(true);
+    try {
+      await api.deleteAccount();
+      await client.setToken(null);
+      _user = null;
+      _status = AuthStatus.unauthenticated;
+      notifyListeners();
+    } finally {
+      _setBusy(false);
+    }
   }
 
   Future<void> refreshMe() async {
