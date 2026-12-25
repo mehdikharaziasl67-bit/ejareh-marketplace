@@ -1,5 +1,5 @@
 import { randomBytes } from 'crypto';
-import { and, count, desc, eq, inArray, lt, ne, or, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray, like, lt, max, ne, or, sql } from 'drizzle-orm';
 import { db } from './index.ts';
 import {
   dispatchSmsNotification,
@@ -8,6 +8,12 @@ import {
 } from './promoAndSmsRepo.ts';
 import { addDays, formatJalaliFull, parseJalaliLabel } from '../utils/jalali.ts';
 import { evaluateListingModeration } from '../lib/autoModeration.ts';
+import {
+  PAYMENT_NOTIFICATION_TYPE,
+  PAYMENT_REMINDER_MARKER_PREFIX,
+  buildOrderPaymentReminder,
+  shouldSendPaymentReminder,
+} from '../lib/paymentReminderPolicy.ts';
 import {
   MAX_CARD_TRACKING_ATTEMPTS,
   normalizeTrackingCode,
@@ -1074,6 +1080,117 @@ async function applyPaidOrderEffectsTx(
   }
 }
 
+
+/**
+ * Send in-app payment reminders for orders that are still unpaid
+ * ('pending', or 'rejected' by an admin) so owners complete payment
+ * instead of leaving listings unpublished / promotions unapplied.
+ * De-duping uses the order code embedded in each reminder description
+ * («کد سفارش: …»): at most PAYMENT_REMINDER_MAX_COUNT reminders per order,
+ * at least PAYMENT_REMINDER_INTERVAL_MS apart, anchored at the latest of
+ * order creation, the previous reminder, or the admin rejection notice.
+ * Orders awaiting admin review already have a tracking code submitted,
+ * so they are intentionally not nudged. Runs from the periodic sweeps in
+ * both the Express (server.ts) and Next.js (instrumentation.ts) servers.
+ */
+export async function sendUnpaidPaymentReminders(): Promise<{
+  reminded: number;
+  scanned: number;
+}> {
+  const nowMs = Date.now();
+  const orders = await db
+    .select({
+      id: paymentOrders.id,
+      orderCode: paymentOrders.orderCode,
+      userId: paymentOrders.userId,
+      listingId: paymentOrders.listingId,
+      orderType: paymentOrders.orderType,
+      amount: paymentOrders.amount,
+      status: paymentOrders.status,
+      createdAt: paymentOrders.createdAt,
+    })
+    .from(paymentOrders)
+    .where(inArray(paymentOrders.status, ['pending', 'rejected']))
+    .orderBy(asc(paymentOrders.createdAt))
+    .limit(200);
+
+  if (orders.length === 0) return { reminded: 0, scanned: 0 };
+
+  const listingIds = Array.from(
+    new Set(orders.map((o) => o.listingId).filter((v): v is number => v !== null)),
+  );
+  const listingTitleById = new Map<number, string>();
+  if (listingIds.length > 0) {
+    const rows = await db
+      .select({ id: listings.id, title: listings.title })
+      .from(listings)
+      .where(inArray(listings.id, listingIds));
+    for (const row of rows) listingTitleById.set(row.id, row.title);
+  }
+
+  let reminded = 0;
+  for (const order of orders) {
+    if (Number(order.amount) <= 0) continue;
+
+    const marker = `${PAYMENT_REMINDER_MARKER_PREFIX} ${order.orderCode}`;
+    const [agg] = await db
+      .select({
+        sentCount: count(),
+        lastSentAt: max(notifications.createdAt),
+      })
+      .from(notifications)
+      .where(
+        and(
+          eq(notifications.userId, order.userId),
+          eq(notifications.type, PAYMENT_NOTIFICATION_TYPE),
+          like(notifications.description, `%${marker}%`),
+        ),
+      );
+
+    const anchorTimes = [order.createdAt.getTime()];
+    if (agg?.lastSentAt) anchorTimes.push(new Date(agg.lastSentAt).getTime());
+    if (order.status === 'rejected') {
+      const [rejection] = await db
+        .select({ createdAt: notifications.createdAt })
+        .from(notifications)
+        .where(
+          and(
+            eq(notifications.userId, order.userId),
+            eq(notifications.title, `عدم تأیید سفارش ${order.orderCode}`),
+          ),
+        )
+        .orderBy(desc(notifications.createdAt))
+        .limit(1);
+      if (rejection) anchorTimes.push(rejection.createdAt.getTime());
+    }
+
+    if (
+      !shouldSendPaymentReminder({
+        now: nowMs,
+        lastSentAt: Math.max(...anchorTimes),
+        sentCount: Number(agg?.sentCount ?? 0),
+      })
+    ) {
+      continue;
+    }
+
+    const message = buildOrderPaymentReminder({
+      orderCode: order.orderCode,
+      orderType: order.orderType,
+      amount: Number(order.amount),
+      listingTitle: order.listingId ? listingTitleById.get(order.listingId) ?? null : null,
+    });
+    await db.insert(notifications).values({
+      userId: order.userId,
+      title: message.title,
+      description: message.description,
+      type: PAYMENT_NOTIFICATION_TYPE,
+    });
+    reminded += 1;
+  }
+
+  return { reminded, scanned: orders.length };
+}
 
 export async function applyPaidOrderEffects(order: typeof paymentOrders.$inferSelect) {
   const pendingSms: PendingSms[] = [];

@@ -215,7 +215,7 @@ export interface NotificationItem {
   description: string;
   timeAgo: string;
   read: boolean;
-  type: 'request' | 'message' | 'system' | 'safety';
+  type: 'request' | 'message' | 'system' | 'safety' | 'payment';
 }
 
 export interface ListingDraft {

@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import { CITIES } from '../../constants/marketplace';
 import { apiCreateOrder, apiFetchMyBilling, apiSubmitKyc, type UserBillingPayload } from '../../lib/api';
+import { extractOrderCodeFromReminderDescription } from '../../lib/paymentReminderPolicy';
 import type {
   DesignConcept,
   Listing,
@@ -101,6 +102,7 @@ interface DashboardViewProps {
   billingFocusOrderCode?: string | null;
   billingFallbackReason?: string | null;
   onClearBillingFallback?: () => void;
+  onOpenOrderPayment?: (orderCode: string | null) => void;
 }
 
 export type DashTab =
@@ -149,6 +151,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   billingFocusOrderCode = null,
   billingFallbackReason = null,
   onClearBillingFallback,
+  onOpenOrderPayment,
 }) => {
   const [internalTab, setInternalTab] = useState<DashTab>('overview');
   const tab = activeTab ?? internalTab;
@@ -1695,6 +1698,19 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                           className="font-semibold text-[#0F766E] dark:text-[#2DD4BF] hover:underline cursor-pointer"
                         >
                           اعتماد و امنیت
+                        </button>
+                      )}
+                      {nt.type === 'payment' && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const orderCode = extractOrderCodeFromReminderDescription(nt.description);
+                            if (onOpenOrderPayment) onOpenOrderPayment(orderCode);
+                            else setTab('billing');
+                          }}
+                          className="font-semibold text-[#0F766E] dark:text-[#2DD4BF] hover:underline cursor-pointer"
+                        >
+                          پرداخت و تکمیل سفارش
                         </button>
                       )}
                     </div>

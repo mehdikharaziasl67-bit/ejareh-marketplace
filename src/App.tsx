@@ -2,6 +2,7 @@ import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'rea
 import { onAuthStateChanged } from 'firebase/auth';
 import { ArrowRight, Bell, Check, ChevronLeft, X } from 'lucide-react';
 import { auth, logOut, signInWithGoogle } from './lib/firebase.ts';
+import { extractOrderCodeFromReminderDescription } from './lib/paymentReminderPolicy.ts';
 import {
   apiCreateListing,
   apiCreateRentalRequest,
@@ -1452,6 +1453,10 @@ export default function App() {
               setBillingFallbackReason(null);
               setBillingFocusOrderCode(null);
             }}
+            onOpenOrderPayment={(orderCode) => {
+              setBillingFocusOrderCode(orderCode);
+              setDashboardTab('billing');
+            }}
           />
         );
       case 'messages':
@@ -1697,6 +1702,8 @@ export default function App() {
                           ? 'پیام جدید'
                           : selectedNotification.type === 'safety'
                           ? 'امنیت و پشتیبانی'
+                          : selectedNotification.type === 'payment'
+                          ? 'پرداخت'
                           : 'اطلاع‌رسانی'}
                       </span>
                       <span>·</span>
@@ -1751,6 +1758,22 @@ export default function App() {
                     className="w-full h-11 rounded-xl bg-[#0F766E] hover:bg-[#0D625B] dark:bg-[#14B8A6] text-white text-xs font-bold cursor-pointer transition-colors"
                   >
                     مشاهده مرکز اعتماد و امنیت
+                  </button>
+                )}
+                {selectedNotification.type === 'payment' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      handleCloseNotifications();
+                      setBillingFocusOrderCode(
+                        extractOrderCodeFromReminderDescription(selectedNotification.description),
+                      );
+                      setDashboardTab('billing');
+                      navigate('dashboard');
+                    }}
+                    className="w-full h-11 rounded-xl bg-[#0F766E] hover:bg-[#0D625B] dark:bg-[#14B8A6] text-white text-xs font-bold cursor-pointer transition-colors"
+                  >
+                    پرداخت و تکمیل سفارش
                   </button>
                 )}
               </div>

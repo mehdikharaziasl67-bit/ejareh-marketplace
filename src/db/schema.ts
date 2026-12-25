@@ -267,7 +267,7 @@ export const notifications = pgTable('notifications', {
     .notNull(),
   title: text('title').notNull(),
   description: text('description').notNull(),
-  type: text('type').notNull().default('system'), // 'request' | 'message' | 'system' | 'safety'
+  type: text('type').notNull().default('system'), // 'request' | 'message' | 'system' | 'safety' | 'payment'
   read: boolean('read').notNull().default(false),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 }, (table) => [

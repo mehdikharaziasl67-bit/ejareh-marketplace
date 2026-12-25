@@ -8,7 +8,10 @@ import {
   processPendingSmsQueue,
   sendPreExpiryRenewalReminders,
 } from './src/db/promoAndSmsRepo.ts';
-import { expireStaleListings } from './src/db/trustAndRevenueRepo.ts';
+import {
+  expireStaleListings,
+  sendUnpaidPaymentReminders,
+} from './src/db/trustAndRevenueRepo.ts';
 import { startRateLimitCleanup } from './src/server/rateLimit.ts';
 import { registerAuthRoutes } from './src/server/routes/auth.ts';
 import { registerPublicRoutes } from './src/server/routes/public.ts';
@@ -144,6 +147,12 @@ async function startServer() {
         if (count > 0) console.log(`Expired ${count} stale listing(s).`);
       })
       .catch((err) => console.error('Expiry sweep error:', err));
+    // Nudge owners whose listing/promotion orders are still unpaid
+    sendUnpaidPaymentReminders()
+      .then((res) => {
+        if (res.reminded > 0) console.log(`Sent ${res.reminded} unpaid-payment reminder(s).`);
+      })
+      .catch((err) => console.error('Unpaid payment reminder sweep error:', err));
   };
   const initialExpiryTimer = setTimeout(runExpirySweep, 10_000);
   initialExpiryTimer.unref?.();
