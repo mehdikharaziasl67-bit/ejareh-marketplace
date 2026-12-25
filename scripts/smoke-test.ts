@@ -248,6 +248,64 @@ async function main() {
     check('OTP بدون تنظیم ملی‌پیامک → 503 (رفتار صحیح)', otp.status === 503, `status=${otp.status}`);
   }
 
+  // ---------- 5.5) گفتگو: ایندکس یکتا و شمارش واقعی خوانده‌نشده ----------
+  const convOpen1 = firstListing?.id
+    ? await send('POST', '/api/conversations', { listingId: Number(firstListing.id) }, renter.cookie)
+    : null;
+  const convOpen2 = firstListing?.id
+    ? await send('POST', '/api/conversations', { listingId: Number(firstListing.id) }, renter.cookie)
+    : null;
+  check(
+    'گفتگو: ساخت دوباره همان گفتگو (ایندکس یکتا، بدون خطای 500)',
+    convOpen1?.status === 200 &&
+      convOpen2?.status === 200 &&
+      convOpen1.body?.conversationId === convOpen2.body?.conversationId,
+    `conv=${convOpen1?.body?.conversationId}`
+  );
+
+  const meBefore = await get('/api/me', renter.cookie);
+  const seededThread = (meBefore.body?.conversations ?? []).find((c: any) => c.unreadCount >= 1);
+  check(
+    'گفتگو: شمارش خوانده‌نشده واقعی (پیام نمونه seed خوانده نشده است)',
+    Boolean(seededThread),
+    seededThread ? `unread=${seededThread.unreadCount}` : 'no unread thread found'
+  );
+
+  if (seededThread) {
+    const read = await send('POST', `/api/conversations/${seededThread.id}/read`, {}, renter.cookie);
+    check(
+      'گفتگو: ثبت خواندن پیام‌ها (POST /api/conversations/:id/read)',
+      read.status === 200 && read.body?.ok === true,
+      `marked=${read.body?.marked}`
+    );
+
+    const meAfterRead = await get('/api/me', renter.cookie);
+    const threadAfterRead = (meAfterRead.body?.conversations ?? []).find((c: any) => c.id === seededThread.id);
+    check(
+      'گفتگو: شمارش خوانده‌نشده پس از خواندن صفر می‌شود',
+      threadAfterRead?.unreadCount === 0,
+      `unread=${threadAfterRead?.unreadCount}`
+    );
+
+    const admin2 = await createSession('seed:owner-admin');
+    if (admin2) {
+      const sent2 = await send(
+        'POST',
+        `/api/conversations/${seededThread.id}/messages`,
+        { text: 'پیام آزمایشی تست دودی' },
+        admin2.cookie
+      );
+      const meAfterSend = await get('/api/me', renter.cookie);
+      const threadAfterSend = (meAfterSend.body?.conversations ?? []).find((c: any) => c.id === seededThread.id);
+      check(
+        'گفتگو: پیام جدید مالک، خوانده‌نشده مستأجر را زیاد می‌کند',
+        sent2.status === 201 && threadAfterSend?.unreadCount >= 1,
+        `status=${sent2.status} unread=${threadAfterSend?.unreadCount}`
+      );
+      await revokeSession(admin2.cookie);
+    }
+  }
+
   // ---------- 6) پاک‌سازی ----------
   await revokeSession(renter.cookie);
   const healthAfter = await get('/api/health?strict=1');

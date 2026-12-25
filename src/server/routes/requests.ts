@@ -8,6 +8,7 @@ import {
   getUserConversations,
   getUserNotifications,
   markAllNotificationsRead,
+  markConversationReadForUser,
   markNotificationReadAuthorized,
   updateRequestStatusAuthorized,
 } from '../../db/repository.ts';
@@ -196,7 +197,28 @@ export function registerRequestsRoutes(app: Express): void {
     }
   });
 
-  // Public Monetization Tariffs (safe non-secret pricing info)
+  app.post('/api/conversations/:id/read', requireAuth, async (req: AuthRequest, res) => {
+    const convId = Number(req.params.id);
+    if (!Number.isInteger(convId) || convId <= 0) {
+      res.status(400).json({ error: 'شناسه گفتگو نامعتبر است.' });
+      return;
+    }
+    try {
+      const user = await getOrCreateUser(req.user!.uid, req.user!.email ?? '', req.user!.name, req.user!.phone);
+      const marked = await markConversationReadForUser(convId, user.id);
+      if (marked === null) {
+        res.status(404).json({ error: 'گفتگو یافت نشد.' });
+        return;
+      }
+      res.json({ ok: true, marked });
+    } catch (error) {
+      if (error instanceof Error && error.message === 'FORBIDDEN') {
+        res.status(403).json({ error: 'دسترسی به این گفتگو ندارید.' });
+        return;
+      }
+      res.status(500).json({ error: getSafeClientErrorMessage(error, 'خطا در ثبت خواندن پیام‌ها') });
+    }
+  });
 
   // Layer 1: KYC Verification Submission
   app.post('/api/me/kyc', requireAuth, async (req: AuthRequest, res) => {

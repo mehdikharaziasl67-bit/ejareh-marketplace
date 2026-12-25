@@ -251,9 +251,13 @@ export const messages = pgTable('messages', {
   text: text('text'),
   imageUrl: text('image_url'),
   isRentalShortcut: boolean('is_rental_shortcut').notNull().default(false),
+  // Set when the OTHER participant opens the conversation (real unread
+  // counts). NULL = not yet seen by the recipient.
+  readAt: timestamp('read_at'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 }, (table) => [
   index('messages_conversation_created_idx').on(table.conversationId, table.createdAt),
+  index('messages_conversation_read_idx').on(table.conversationId, table.readAt),
 ]);
 
 export const notifications = pgTable('notifications', {

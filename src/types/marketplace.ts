@@ -189,6 +189,7 @@ export interface MessageItem {
   timestamp: string;
   isRentalShortcut?: boolean;
   rentalSummary?: string;
+  isRead?: boolean;
 }
 
 export interface MessageThread {

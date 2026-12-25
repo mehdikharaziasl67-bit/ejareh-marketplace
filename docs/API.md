@@ -90,6 +90,7 @@ API روی همان دامنه‌ای که فرانت‌اند را سرو می�
 | POST | `/api/requests/:id/renter-review` | لازم (مالک) | امتیاز اجاره‌گیرنده پس از پایان اجاره |
 | POST | `/api/conversations` | لازم | بازکردن/یافتن گفتگوی آگهی |
 | POST | `/api/conversations/:id/messages` | لازم (عضو گفتگو) | ارسال پیام (متن/عکس/میان‌بر اجاره) |
+| POST | `/api/conversations/:id/read` | لازم (عضو گفتگو) | علامت‌گذاری پیام‌های طرف مقابل به‌عنوان خوانده‌شده (شمارش واقعی خوانده‌نشده‌ها) |
 | GET | `/api/notifications` | لازم | اعلان‌های کاربر |
 | POST | `/api/notifications/read-all` | لازم | خوانده‌شدن همه اعلان‌ها |
 | PATCH | `/api/notifications/:id/read` | لازم | خوانده‌شدن یک اعلان |

@@ -428,6 +428,13 @@ export async function apiSendMessage(
   return res.json();
 }
 
+export async function apiMarkConversationRead(conversationId: string): Promise<void> {
+  const res = await smartAuthFetch(`/api/conversations/${conversationId}/read`, {
+    method: 'POST',
+  });
+  if (!res.ok) throw new Error('ثبت خواندن پیام‌ها ناموفق بود.');
+}
+
 export interface UserSafetyReport {
   id: string;
   reportType: 'listing' | 'user' | 'dispute';

@@ -1544,6 +1544,9 @@ export async function getOrCreateConversationRecord(userId: number, listingId: n
     if (existing.length > 0) return existing[0];
     if (item.status === 'deleted') return null;
 
+    // Race-safe insert: conversations_unique_idx (listingId, renterId,
+    // ownerId) arbitrates concurrent creates; on conflict we re-read the
+    // winner's row instead of failing with a unique-violation 500.
     const [created] = await db
       .insert(conversations)
       .values({
@@ -1551,9 +1554,25 @@ export async function getOrCreateConversationRecord(userId: number, listingId: n
         renterId: userId,
         ownerId: item.ownerId,
       })
+      .onConflictDoNothing({
+        target: [conversations.listingId, conversations.renterId, conversations.ownerId],
+      })
       .returning();
 
-    return created;
+    if (created) return created;
+
+    const [winner] = await db
+      .select()
+      .from(conversations)
+      .where(
+        and(
+          eq(conversations.listingId, listingId),
+          eq(conversations.renterId, userId),
+          eq(conversations.ownerId, item.ownerId)
+        )
+      )
+      .limit(1);
+    return winner ?? null;
   } catch (error) {
     handleDbError('getOrCreateConversationRecord', error);
   }
@@ -1605,10 +1624,18 @@ export async function getUserConversations(userId: number) {
     const listingMap = new Map(listingRows.map((l) => [l.id, l]));
 
     const messagesByConversation = new Map<number, typeof msgRows>();
+    const unreadByConversation = new Map<number, number>();
     for (const m of msgRows) {
       const bucket = messagesByConversation.get(m.conversationId) ?? [];
       bucket.push(m);
       messagesByConversation.set(m.conversationId, bucket);
+      // Real unread count: messages from the other party not yet read.
+      if (m.senderId !== userId && !m.readAt) {
+        unreadByConversation.set(
+          m.conversationId,
+          (unreadByConversation.get(m.conversationId) ?? 0) + 1
+        );
+      }
     }
 
     return convRows.map((c) => {
@@ -1621,6 +1648,7 @@ export async function getUserConversations(userId: number) {
           text: m.text ?? undefined,
           imageUrl: m.imageUrl ?? undefined,
           isRentalShortcut: m.isRentalShortcut,
+          isRead: Boolean(m.readAt),
           timestamp: m.createdAt.toLocaleTimeString('fa-IR', {
             hour: '2-digit',
             minute: '2-digit',
@@ -1639,7 +1667,7 @@ export async function getUserConversations(userId: number) {
         otherInitials: other?.avatarInitials ?? 'کا',
         otherVerified: other?.verified ?? false,
         otherOnline: true,
-        unreadCount: 0,
+        unreadCount: unreadByConversation.get(c.id) ?? 0,
         lastMessageAt: formatRelativeFa(c.lastMessageAt),
         messages: cMsgs,
       };
@@ -1711,6 +1739,42 @@ export async function addMessageRecord(
       throw error;
     }
     handleDbError('addMessageRecord', error);
+  }
+}
+
+
+/**
+ * Marks all messages sent by the other participant as read for this user.
+ * Returns the number of messages updated, or null when the conversation
+ * does not exist. Throws FORBIDDEN for non-participants.
+ */
+export async function markConversationReadForUser(conversationId: number, userId: number) {
+  try {
+    const [conv] = await db
+      .select()
+      .from(conversations)
+      .where(eq(conversations.id, conversationId))
+      .limit(1);
+    if (!conv) return null;
+    if (conv.renterId !== userId && conv.ownerId !== userId) {
+      throw new Error('FORBIDDEN');
+    }
+
+    const updated = await db
+      .update(messages)
+      .set({ readAt: new Date() })
+      .where(
+        and(
+          eq(messages.conversationId, conversationId),
+          ne(messages.senderId, userId),
+          isNull(messages.readAt)
+        )
+      )
+      .returning({ id: messages.id });
+    return updated.length;
+  } catch (error) {
+    if (error instanceof Error && error.message === 'FORBIDDEN') throw error;
+    handleDbError('markConversationReadForUser', error);
   }
 }
 

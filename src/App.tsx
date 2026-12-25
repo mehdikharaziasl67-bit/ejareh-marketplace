@@ -16,6 +16,7 @@ import {
   apiMarkNotificationsRead,
   apiOpenConversation,
   apiRequestExtension,
+  apiMarkConversationRead,
   apiSendMessage,
   apiToggleFavorite,
   apiUpdateListing,
@@ -686,8 +687,13 @@ export default function App() {
     if (authUser && /^\d+$/.test(listing.id)) {
       try {
         const data = await apiOpenConversation(listing.id);
-        setThreads(data.conversations);
+        setThreads(
+          data.conversations.map((th: MessageThread) =>
+            th.id === data.conversationId ? { ...th, unreadCount: 0 } : th
+          )
+        );
         setActiveThreadId(data.conversationId);
+        void apiMarkConversationRead(data.conversationId).catch(() => undefined);
         navigate('messages');
         return;
       } catch (err) {
@@ -698,6 +704,12 @@ export default function App() {
     const existing = threads.find((t) => t.listingId === listing.id);
     if (existing) {
       setActiveThreadId(existing.id);
+      setThreads((prev) =>
+        prev.map((th) => (th.id === existing.id ? { ...th, unreadCount: 0 } : th))
+      );
+      if (/^\d+$/.test(existing.id)) {
+        void apiMarkConversationRead(existing.id).catch(() => undefined);
+      }
       navigate('messages');
       return;
     }
@@ -1401,6 +1413,9 @@ export default function App() {
               setThreads((prev) =>
                 prev.map((t) => (t.id === id ? { ...t, unreadCount: 0 } : t))
               );
+              if (authUser && /^\d+$/.test(id)) {
+                void apiMarkConversationRead(id).catch(() => undefined);
+              }
             }}
             onSendMessage={handleSendMessage}
             onOpenListing={handleSelectListing}
