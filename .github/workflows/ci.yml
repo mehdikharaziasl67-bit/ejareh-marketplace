@@ -52,6 +52,12 @@ jobs:
 
     env:
       DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/ejareh_test
+      # drizzle-kit (db:push) reads SQL_* vars; keep them in sync with the service above
+      SQL_HOST: 127.0.0.1
+      SQL_PORT: '5432'
+      SQL_USER: postgres
+      SQL_PASSWORD: postgres
+      SQL_DB_NAME: ejareh_test
       # CI-only secret (never used anywhere else)
       JWT_SECRET: ci-only-secret-for-smoke-tests-0123456789
       PORT: '3000'
