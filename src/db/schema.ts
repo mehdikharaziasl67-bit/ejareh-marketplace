@@ -420,8 +420,15 @@ export const smsLogs = pgTable('sms_logs', {
   phone: text('phone').notNull(),
   eventType: text('event_type').notNull(), // 'listing_created' | 'listing_approved' | 'listing_rejected' | 'renew_reminder' | 'listing_expired' | 'promotion_applied' | 'manual_admin'
   message: text('message').notNull(),
-  status: text('status').notNull().default('queued_not_configured'), // 'sent' | 'failed' | 'queued_not_configured'
+  status: text('status').notNull().default('queued_not_configured'), // 'pending' | 'processing' | 'sent' | 'failed' | 'queued_not_configured'
   providerDetail: text('provider_detail'),
+  // SMS retry queue (phase 2): rows are persisted as 'pending' before sending
+  // and retried by processPendingSmsQueue with backoff; 'patternText'/'bodyEnv'
+  // hold the exact provider payload needed for a retry.
+  patternText: text('pattern_text'),
+  bodyEnv: text('body_env'),
+  attempts: integer('attempts').notNull().default(0),
+  nextAttemptAt: timestamp('next_attempt_at'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 }, (table) => [
   index('sms_logs_created_idx').on(table.createdAt),

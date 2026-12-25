@@ -61,6 +61,7 @@ import {
   getPublicPromoCodes,
   listAdminDiscountCodes,
   listAdminSmsLogs,
+  processPendingSmsQueue,
   sendEmergencySmsToPhone,
   sendPreExpiryRenewalReminders,
   toggleAdminDiscountCode,
@@ -2304,6 +2305,19 @@ async function startServer() {
   const periodicExpiryTimer = setInterval(runExpirySweep, 6 * 60 * 60_000);
   periodicExpiryTimer.unref?.();
 
+  // Retry queued SMS deliveries (crash/transient-failure recovery) every 5 minutes
+  const runSmsQueueSweep = () => {
+    processPendingSmsQueue()
+      .then((res) => {
+        if (res.processed > 0) console.log(`Processed ${res.processed} queued SMS (${res.sent} sent).`);
+      })
+      .catch((err) => console.error('SMS queue sweep error:', err));
+  };
+  const initialSmsTimer = setTimeout(runSmsQueueSweep, 15_000);
+  initialSmsTimer.unref?.();
+  const periodicSmsTimer = setInterval(runSmsQueueSweep, 5 * 60_000);
+  periodicSmsTimer.unref?.();
+
   // Graceful shutdown for Docker / PaaS / systemd restarts
   let shuttingDown = false;
   const shutdown = (signal: string) => {
@@ -2312,6 +2326,8 @@ async function startServer() {
     console.log(`Received ${signal}, shutting down gracefully...`);
     clearTimeout(initialExpiryTimer);
     clearInterval(periodicExpiryTimer);
+    clearTimeout(initialSmsTimer);
+    clearInterval(periodicSmsTimer);
     server.close(() => {
       process.exit(0);
     });

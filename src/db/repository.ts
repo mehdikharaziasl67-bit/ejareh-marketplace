@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gt, inArray, isNull, lt, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, isNull, lt, ne, or, sql } from 'drizzle-orm';
 import { db } from './index.ts';
 import {
   categories,
@@ -153,9 +153,8 @@ export async function updateUserProfile(
 
 export async function getMarketplaceData() {
   try {
-    const [catRows, ownerRows, listingRows, specRows, reviewRows] = await Promise.all([
+    const [catRows, listingRows] = await Promise.all([
       db.select().from(categories).orderBy(asc(categories.sortOrder)),
-      db.select().from(users),
       db
         .select()
         .from(listings)
@@ -164,9 +163,37 @@ export async function getMarketplaceData() {
           sql`CASE WHEN ${listings.pelleUntil} IS NOT NULL AND ${listings.pelleUntil} > NOW() THEN 0 ELSE 1 END ASC`,
           sql`COALESCE(${listings.ladderedAt}, ${listings.createdAt}) DESC`
         ),
-      db.select().from(listingSpecs).orderBy(asc(listingSpecs.sortOrder)),
-      db.select().from(reviews).orderBy(desc(reviews.createdAt)),
     ]);
+
+    // Scope the remaining queries to the active listings actually returned:
+    // specs/reviews only for those listings, and user rows only for their
+    // owners (plus the demo showcase user). Previously every user, spec and
+    // review row in the database was loaded on each public request.
+    const listingIds = listingRows.map((l) => l.id);
+    const ownerIds = Array.from(new Set(listingRows.map((l) => l.ownerId)));
+    const ownerRows = await db
+      .select()
+      .from(users)
+      .where(
+        ownerIds.length > 0
+          ? or(inArray(users.id, ownerIds), eq(users.uid, 'seed-demo-user'))
+          : eq(users.uid, 'seed-demo-user')
+      );
+    const [specRows, reviewRows] =
+      listingIds.length > 0
+        ? await Promise.all([
+            db
+              .select()
+              .from(listingSpecs)
+              .where(inArray(listingSpecs.listingId, listingIds))
+              .orderBy(asc(listingSpecs.sortOrder)),
+            db
+              .select()
+              .from(reviews)
+              .where(inArray(reviews.listingId, listingIds))
+              .orderBy(desc(reviews.createdAt)),
+          ])
+        : [[], []];
 
     const specsByListing = new Map<number, { label: string; value: string }[]>();
     for (const s of specRows) {
@@ -230,8 +257,15 @@ export async function getMarketplaceData() {
       }
     > = {};
 
+    const listingsByOwner = new Map<number, typeof listingRows>();
+    for (const l of listingRows) {
+      const owned = listingsByOwner.get(l.ownerId) ?? [];
+      owned.push(l);
+      listingsByOwner.set(l.ownerId, owned);
+    }
+
     for (const u of ownerRows) {
-      const ownerListings = listingRows.filter((l) => l.ownerId === u.id);
+      const ownerListings = listingsByOwner.get(u.id) ?? [];
       const activeCount = ownerListings.length;
       const ownerReviews = ownerListings.flatMap((l) => reviewsByListing.get(l.id) ?? []);
       const avgOwnerRating =
@@ -689,9 +723,19 @@ export async function updateListingForOwner(
 
 export async function deleteListingForOwner(listingId: number, ownerId: number) {
   try {
+    // Soft delete ('deleted' status): preserves rental requests,
+    // conversations/messages and reviews as dispute evidence instead of
+    // cascading hard deletes. Marketplace/admin/owner queries exclude it.
     const deleted = await db
-      .delete(listings)
-      .where(and(eq(listings.id, listingId), eq(listings.ownerId, ownerId)))
+      .update(listings)
+      .set({ status: 'deleted', updatedAt: new Date() })
+      .where(
+        and(
+          eq(listings.id, listingId),
+          eq(listings.ownerId, ownerId),
+          ne(listings.status, 'deleted')
+        )
+      )
       .returning();
     return deleted[0] ?? null;
   } catch (error) {
@@ -706,7 +750,7 @@ export async function createReviewRecord(
 ) {
   try {
     const [item] = await db.select().from(listings).where(eq(listings.id, listingId));
-    if (!item) return null;
+    if (!item || item.status === 'deleted') return null;
 
     const priorRental = await db
       .select({ id: rentalRequests.id })
@@ -828,7 +872,7 @@ export async function createRentalRequestRecord(
 ) {
   try {
     const [item] = await db.select().from(listings).where(eq(listings.id, input.listingId));
-    if (!item) return null;
+    if (!item || item.status === 'deleted') return null;
 
     // Prevent blacklisted users from creating rental requests
     const [renterRow] = await db.select().from(users).where(eq(users.id, renterId)).limit(1);
@@ -984,7 +1028,7 @@ export async function createRentalRequestRecord(
 
 export async function getUserRequestsAndNotifications(userId: number) {
   try {
-    const [reqRows, notifRows, userRows, listingRows, renterRevRows] = await Promise.all([
+    const [reqRows, notifRows] = await Promise.all([
       db
         .select()
         .from(rentalRequests)
@@ -995,9 +1039,49 @@ export async function getUserRequestsAndNotifications(userId: number) {
         .from(notifications)
         .where(eq(notifications.userId, userId))
         .orderBy(desc(notifications.createdAt)),
-      db.select().from(users),
-      db.select().from(listings),
-      db.select({ requestId: renterReviews.requestId }).from(renterReviews),
+    ]);
+
+    // Scope counterparty/listing lookups to this user's requests instead of
+    // loading every user and listing row in the database.
+    const listingIds = Array.from(new Set(reqRows.map((r) => r.listingId)));
+    const counterpartyIds = Array.from(
+      new Set(reqRows.map((r) => (r.ownerId === userId ? r.renterId : r.ownerId)))
+    );
+    const [userRows, listingRows, renterRevRows] = await Promise.all([
+      counterpartyIds.length > 0
+        ? db
+            .select({
+              id: users.id,
+              fullName: users.fullName,
+              verified: users.verified,
+              renterRating: users.renterRating,
+              renterReviewCount: users.renterReviewCount,
+            })
+            .from(users)
+            .where(inArray(users.id, counterpartyIds))
+        : [],
+      listingIds.length > 0
+        ? db
+            .select({
+              id: listings.id,
+              title: listings.title,
+              images: listings.images,
+              guaranteeType: listings.guaranteeType,
+            })
+            .from(listings)
+            .where(inArray(listings.id, listingIds))
+        : [],
+      reqRows.length > 0
+        ? db
+            .select({ requestId: renterReviews.requestId })
+            .from(renterReviews)
+            .where(
+              inArray(
+                renterReviews.requestId,
+                reqRows.map((r) => r.id)
+              )
+            )
+        : [],
     ]);
 
     const userMap = new Map(userRows.map((u) => [u.id, u]));
@@ -1203,6 +1287,7 @@ export async function getOrCreateConversationRecord(userId: number, listingId: n
       );
 
     if (existing.length > 0) return existing[0];
+    if (item.status === 'deleted') return null;
 
     const [created] = await db
       .insert(conversations)
@@ -1230,26 +1315,52 @@ export async function getUserConversations(userId: number) {
     if (convRows.length === 0) return [];
 
     const convIds = convRows.map((c) => c.id);
+    const listingIds = Array.from(new Set(convRows.map((c) => c.listingId)));
+    const otherIds = Array.from(
+      new Set(convRows.map((c) => (c.renterId === userId ? c.ownerId : c.renterId)))
+    );
     const [msgRows, userRows, listingRows] = await Promise.all([
       db
         .select()
         .from(messages)
         .where(inArray(messages.conversationId, convIds))
         .orderBy(asc(messages.createdAt)),
-      db.select().from(users),
-      db.select().from(listings),
+      db
+        .select({
+          id: users.id,
+          fullName: users.fullName,
+          avatarInitials: users.avatarInitials,
+          verified: users.verified,
+        })
+        .from(users)
+        .where(inArray(users.id, otherIds)),
+      db
+        .select({
+          id: listings.id,
+          title: listings.title,
+          priceDaily: listings.priceDaily,
+          images: listings.images,
+          artType: listings.artType,
+        })
+        .from(listings)
+        .where(inArray(listings.id, listingIds)),
     ]);
 
     const userMap = new Map(userRows.map((u) => [u.id, u]));
     const listingMap = new Map(listingRows.map((l) => [l.id, l]));
 
+    const messagesByConversation = new Map<number, typeof msgRows>();
+    for (const m of msgRows) {
+      const bucket = messagesByConversation.get(m.conversationId) ?? [];
+      bucket.push(m);
+      messagesByConversation.set(m.conversationId, bucket);
+    }
+
     return convRows.map((c) => {
       const l = listingMap.get(c.listingId);
       const otherId = c.renterId === userId ? c.ownerId : c.renterId;
       const other = userMap.get(otherId);
-      const cMsgs = msgRows
-        .filter((m) => m.conversationId === c.id)
-        .map((m) => ({
+      const cMsgs = (messagesByConversation.get(c.id) ?? []).map((m) => ({
           id: String(m.id),
           sender: m.senderId === userId ? 'me' : 'other',
           text: m.text ?? undefined,

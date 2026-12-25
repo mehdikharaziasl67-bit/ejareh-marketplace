@@ -801,6 +801,26 @@ export async function expireStaleListings(): Promise<number> {
 }
 
 export async function applyPaidOrderEffects(order: typeof paymentOrders.$inferSelect) {
+  // A deleted listing must never be resurrected by a late payment/promotion
+  // (e.g. renew would set status back to 'active').
+  if (order.listingId) {
+    const [listingRow] = await db
+      .select({ status: listings.status })
+      .from(listings)
+      .where(eq(listings.id, order.listingId))
+      .limit(1);
+    if (listingRow?.status === 'deleted') {
+      await db.insert(notifications).values({
+        userId: order.userId,
+        title: `سفارش ${order.orderCode} پرداخت شد اما آگهی حذف شده است`,
+        description:
+          'آگهی مرتبط با این سفارش پیش‌تر حذف شده است و انتشار یا ارتقای آن انجام نمی‌شود. برای پیگیری مبلغ پرداختی با پشتیبانی تماس بگیرید.',
+        type: 'system',
+      });
+      return;
+    }
+  }
+
   const settings = await getMonetizationSettingsRow();
   const validityDays = Math.max(7, settings.listingValidityDays || 30);
   const pelleDays = Math.max(1, settings.pelleDays || 3);
@@ -990,7 +1010,7 @@ export async function applyPaidOrderEffects(order: typeof paymentOrders.$inferSe
 }
 
 export async function getUserOrdersAndListings(userId: number) {
-  const [orderRows, myListingRows, userRow] = await Promise.all([
+  const [orderRows, myListingRows, userRow, listingTitleRows] = await Promise.all([
     db
       .select()
       .from(paymentOrders)
@@ -1017,12 +1037,17 @@ export async function getUserOrdersAndListings(userId: number) {
         reviewedAt: listings.reviewedAt,
       })
       .from(listings)
-      .where(eq(listings.ownerId, userId))
+      .where(and(eq(listings.ownerId, userId), ne(listings.status, 'deleted')))
       .orderBy(desc(listings.createdAt)),
     db.select().from(users).where(eq(users.id, userId)).limit(1),
+    // Titles for orders whose listing was soft-deleted (history stays readable).
+    db
+      .select({ id: listings.id, title: listings.title })
+      .from(listings)
+      .where(eq(listings.ownerId, userId)),
   ]);
 
-  const listingMap = new Map(myListingRows.map((l) => [l.id, l.title]));
+  const listingMap = new Map(listingTitleRows.map((l) => [l.id, l.title]));
   const u = userRow[0];
   const now = new Date();
 
@@ -1099,7 +1124,7 @@ export async function getAdminDashboardData() {
   ] = await Promise.all([
     getMonetizationSettingsRow(),
     db.select().from(users).orderBy(desc(users.createdAt)),
-    db.select().from(listings).orderBy(desc(listings.createdAt)),
+    db.select().from(listings).where(ne(listings.status, 'deleted')).orderBy(desc(listings.createdAt)),
     db.select().from(listingSpecs),
     db.select().from(paymentOrders).orderBy(desc(paymentOrders.createdAt)),
     db.select().from(rentalRequests).orderBy(desc(rentalRequests.createdAt)),
@@ -1412,11 +1437,15 @@ export async function adminReviewOrder(
 ) {
   const [order] = await db.select().from(paymentOrders).where(eq(paymentOrders.id, orderId));
   if (!order) return null;
-  const alreadySettled = order.status === 'paid' || order.status === 'waived';
 
   const now = new Date();
   const nextStatus = action === 'approve' ? 'paid' : action === 'waive' ? 'waived' : 'rejected';
 
+  // Atomic claim: transition only out of an unsettled status, mirroring
+  // settleGatewayOrderAtomically. Concurrent reviews (double-click / two
+  // admins) cannot both apply paid effects (e.g. double package credit).
+  // Settled orders (paid/waived) are intentionally immutable through this
+  // endpoint: reversing paid effects would need a dedicated reversal flow.
   const [updated] = await db
     .update(paymentOrders)
     .set({
@@ -1425,13 +1454,23 @@ export async function adminReviewOrder(
       adminNote: adminNote?.trim() || null,
       paidAt: action === 'reject' ? null : order.paidAt ?? now,
     })
-    .where(eq(paymentOrders.id, orderId))
+    .where(
+      and(
+        eq(paymentOrders.id, orderId),
+        inArray(paymentOrders.status, ['pending', 'awaiting_review', 'rejected'])
+      )
+    )
     .returning();
 
+  if (!updated) {
+    // Already settled or concurrently reviewed: return current state without
+    // re-applying effects or sending duplicate notifications.
+    const [current] = await db.select().from(paymentOrders).where(eq(paymentOrders.id, orderId));
+    return current ?? null;
+  }
+
   if (action === 'approve' || action === 'waive') {
-    if (!alreadySettled) {
-      await applyPaidOrderEffects(updated);
-    }
+    await applyPaidOrderEffects(updated);
     await db.insert(notifications).values({
       userId: order.userId,
       title: `تأیید پرداخت سفارش ${order.orderCode}`,
@@ -1719,7 +1758,13 @@ export async function adminReviewListing(
 }
 
 export async function adminDeleteListing(listingId: number) {
-  const [deleted] = await db.delete(listings).where(eq(listings.id, listingId)).returning();
+  // Soft delete: keep rental requests, conversations and reviews (evidence
+  // for disputes) instead of cascading hard deletes through the database.
+  const [deleted] = await db
+    .update(listings)
+    .set({ status: 'deleted', updatedAt: new Date() })
+    .where(and(eq(listings.id, listingId), ne(listings.status, 'deleted')))
+    .returning();
   return deleted ?? null;
 }
 

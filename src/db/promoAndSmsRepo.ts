@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, isNull, lt, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, isNull, lt, lte, or, sql } from 'drizzle-orm';
 import { normalizeIranPhone, sendMelipayamakPattern } from '../lib/melipayamak.ts';
 import { db } from './index.ts';
 import {
@@ -81,23 +81,147 @@ export async function dispatchSmsNotification(input: {
         ? input.patternArgs.map((s) => s.replace(/;/g, ' ').slice(0, 80)).join(';')
         : input.message.replace(/;/g, ' ').slice(0, 140);
 
+    // Persist first as 'pending' so a crash between enqueue and send is
+    // recovered by processPendingSmsQueue instead of losing the SMS.
+    const [logRow] = await db
+      .insert(smsLogs)
+      .values({
+        userId: user.id,
+        listingId: input.listingId ?? null,
+        phone: normalizedPhone,
+        eventType: input.eventType,
+        message: input.message.slice(0, 400),
+        status: 'pending',
+        patternText,
+        bodyEnv,
+        attempts: 0,
+        nextAttemptAt: new Date(),
+      })
+      .returning({ id: smsLogs.id });
+
     const delivery = await sendMelipayamakPattern(normalizedPhone, patternText, bodyEnv);
 
-    await db.insert(smsLogs).values({
-      userId: user.id,
-      listingId: input.listingId ?? null,
-      phone: normalizedPhone,
-      eventType: input.eventType,
-      message: input.message.slice(0, 400),
-      status: delivery.status,
-      providerDetail: delivery.detail.slice(0, 160),
-    });
+    if (delivery.status === 'sent' || delivery.status === 'queued_not_configured') {
+      await db
+        .update(smsLogs)
+        .set({ status: delivery.status, attempts: 1, providerDetail: delivery.detail.slice(0, 160) })
+        .where(eq(smsLogs.id, logRow.id));
+    } else {
+      // Transient provider failure: leave 'pending' for the retry worker.
+      await db
+        .update(smsLogs)
+        .set({
+          status: 'pending',
+          attempts: 1,
+          nextAttemptAt: new Date(Date.now() + 5 * 60_000),
+          providerDetail: delivery.detail.slice(0, 160),
+        })
+        .where(eq(smsLogs.id, logRow.id));
+    }
 
     return { skipped: false, status: delivery.status, detail: delivery.detail };
   } catch (err) {
     console.error('SMS notification dispatch error:', err instanceof Error ? err.message : err);
     return { skipped: true, reason: 'error' as const };
   }
+}
+
+const SMS_RETRY_BACKOFF_MS = [5 * 60_000, 15 * 60_000, 60 * 60_000, 4 * 60 * 60_000];
+const SMS_MAX_ATTEMPTS = 5;
+type MelipayamakBodyEnv =
+  | 'MELIPAYAMAK_PATTERN_BODY_ID'
+  | 'MELIPAYAMAK_LISTING_BODY_ID'
+  | 'MELIPAYAMAK_RENEW_BODY_ID';
+
+/**
+ * Retry worker for sms_logs rows left 'pending' (transient send failure or
+ * crash between enqueue and send). Rows are claimed with a lease
+ * (status -> 'processing', nextAttemptAt = now + 10min) guarded by the due
+ * time, so overlapping workers cannot double-send; a crashed worker's lease
+ * expires and the row is recovered. Gives up after SMS_MAX_ATTEMPTS and
+ * leaves the row 'failed' for admin visibility in the SMS logs.
+ */
+export async function processPendingSmsQueue(limit = 20): Promise<{ processed: number; sent: number }> {
+  const safeLimit = Math.max(1, Math.min(100, Math.trunc(limit) || 20));
+  const now = new Date();
+  const candidates = await db
+    .select()
+    .from(smsLogs)
+    .where(
+      and(
+        inArray(smsLogs.status, ['pending', 'processing']),
+        or(isNull(smsLogs.nextAttemptAt), lte(smsLogs.nextAttemptAt, now))
+      )
+    )
+    .orderBy(asc(smsLogs.createdAt))
+    .limit(safeLimit * 2);
+
+  let processed = 0;
+  let sent = 0;
+  for (const row of candidates) {
+    if (processed >= safeLimit) break;
+
+    const leaseUntil = new Date(Date.now() + 10 * 60_000);
+    const [claimed] = await db
+      .update(smsLogs)
+      .set({ status: 'processing', nextAttemptAt: leaseUntil })
+      .where(
+        and(
+          eq(smsLogs.id, row.id),
+          inArray(smsLogs.status, ['pending', 'processing']),
+          or(isNull(smsLogs.nextAttemptAt), lte(smsLogs.nextAttemptAt, now))
+        )
+      )
+      .returning({ id: smsLogs.id });
+    if (!claimed) continue;
+    processed += 1;
+
+    const attempts = (row.attempts ?? 0) + 1;
+    if (!row.patternText || !row.bodyEnv) {
+      await db
+        .update(smsLogs)
+        .set({ status: 'failed', attempts, providerDetail: 'missing retry payload' })
+        .where(eq(smsLogs.id, row.id));
+      continue;
+    }
+
+    const delivery = await sendMelipayamakPattern(
+      row.phone,
+      row.patternText,
+      row.bodyEnv as MelipayamakBodyEnv
+    );
+
+    if (delivery.status === 'sent') {
+      sent += 1;
+      await db
+        .update(smsLogs)
+        .set({ status: 'sent', attempts, providerDetail: delivery.detail.slice(0, 160) })
+        .where(eq(smsLogs.id, row.id));
+    } else if (delivery.status === 'queued_not_configured' || attempts >= SMS_MAX_ATTEMPTS) {
+      await db
+        .update(smsLogs)
+        .set({
+          status: delivery.status === 'queued_not_configured' ? 'queued_not_configured' : 'failed',
+          attempts,
+          providerDetail: delivery.detail.slice(0, 160),
+        })
+        .where(eq(smsLogs.id, row.id));
+    } else {
+      const backoff =
+        SMS_RETRY_BACKOFF_MS[Math.min(attempts - 1, SMS_RETRY_BACKOFF_MS.length - 1)] ??
+        SMS_RETRY_BACKOFF_MS[0];
+      await db
+        .update(smsLogs)
+        .set({
+          status: 'pending',
+          attempts,
+          nextAttemptAt: new Date(Date.now() + backoff),
+          providerDetail: delivery.detail.slice(0, 160),
+        })
+        .where(eq(smsLogs.id, row.id));
+    }
+  }
+  return { processed, sent };
 }
 
 export async function sendEmergencySmsToPhone(input: {
