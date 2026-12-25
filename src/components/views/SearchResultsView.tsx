@@ -308,38 +308,51 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
   );
 
   return (
-    <div className={`max-w-7xl mx-auto ${compactMobile ? 'px-4 py-4' : 'px-4 sm:px-6 lg:px-8 py-8'} space-y-6`}>
+    <div className={`max-w-7xl mx-auto ${compactMobile ? 'px-4 py-4' : 'px-4 sm:px-6 lg:px-8 py-5 sm:py-8'} space-y-4 sm:space-y-6`}>
       {/* Top Search & Controls */}
-      <div className="space-y-4">
-        <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center">
-          <div className="flex-1 flex items-center gap-2.5 px-4 h-12 rounded-2xl bg-white dark:bg-[#111827] border border-[#E2E8F0] dark:border-[#1E293B]">
-            <Search className="w-5 h-5 text-slate-400 shrink-0" />
+      <div className="space-y-3 sm:space-y-4">
+        <div className="flex items-center gap-2">
+          {/* Search field: one bounded control with the icon inside the field,
+              a clear affordance and a teal focus ring so the row reads as a
+              single, tappable input on phones. */}
+          <div
+            role="search"
+            className="group flex h-12 min-w-0 flex-1 items-center gap-2 rounded-2xl border border-[#E2E8F0] bg-white px-3 shadow-xs transition-colors focus-within:border-[#0F766E] focus-within:ring-2 focus-within:ring-[#0F766E]/15 dark:border-[#1E293B] dark:bg-[#111827] dark:focus-within:border-[#2DD4BF] dark:focus-within:ring-[#2DD4BF]/20"
+          >
+            <Search className="h-[18px] w-[18px] shrink-0 text-[#0F766E] dark:text-[#2DD4BF]" />
             <input
               type="text"
+              inputMode="search"
+              enterKeyHint="search"
+              autoComplete="off"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="جستجوی نام کالا، برند یا محله..."
-              className="flex-1 bg-transparent text-sm outline-none placeholder:text-slate-400"
+              placeholder="جستجو در آگهی‌ها…"
+              aria-label="جستجوی آگهی‌ها"
+              className="h-full w-full min-w-0 flex-1 bg-transparent text-sm font-medium text-[#111827] outline-none placeholder:font-normal placeholder:text-slate-400 dark:text-white dark:placeholder:text-slate-500"
             />
             {query && (
               <button
                 type="button"
                 onClick={() => setQuery('')}
-                className="text-slate-400 hover:text-slate-600 cursor-pointer"
+                className="shrink-0 rounded-full p-1 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-600 cursor-pointer dark:hover:bg-slate-800 dark:hover:text-slate-200"
                 aria-label="پاک کردن جستجو"
               >
-                <X className="w-4 h-4" />
+                <X className="h-4 w-4" />
               </button>
             )}
           </div>
 
+          {/* Filters: same height/radius as the field, label collapses to the
+              icon on the narrowest screens so the input keeps its width. */}
           <button
             type="button"
             onClick={() => setSheetOpen(true)}
-            className={`${compactMobile ? 'inline-flex' : 'inline-flex lg:hidden'} items-center justify-center gap-2 h-12 px-4 rounded-2xl bg-white dark:bg-[#111827] border border-[#E2E8F0] dark:border-[#1E293B] text-sm font-semibold whitespace-nowrap cursor-pointer`}
+            aria-label="فیلترها"
+            className={`${compactMobile ? 'inline-flex' : 'inline-flex lg:hidden'} h-12 shrink-0 items-center justify-center gap-2 rounded-2xl border border-[#E2E8F0] bg-white px-3 text-sm font-semibold whitespace-nowrap cursor-pointer transition-colors hover:border-[#14B8A6] sm:px-4 dark:border-[#1E293B] dark:bg-[#111827]`}
           >
-            <SlidersHorizontal className="w-4 h-4 text-[#0F766E] dark:text-[#2DD4BF]" />
-            <span>فیلترها</span>
+            <SlidersHorizontal className="h-4 w-4 text-[#0F766E] dark:text-[#2DD4BF]" />
+            <span className="hidden sm:inline">فیلترها</span>
           </button>
         </div>
 

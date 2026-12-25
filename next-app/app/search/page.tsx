@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { Search } from 'lucide-react';
 import { getMarketplaceData } from '@shared/db/repository.ts';
 import { CITIES } from '@shared/constants/marketplace.ts';
 import { ListingCard } from '../../components/listing-card';
@@ -73,18 +74,27 @@ async function SearchPageSsr({ searchParams }: { searchParams: SearchParams }) {
     <main className="mx-auto w-full max-w-7xl px-4 py-10 sm:px-6 lg:px-8">
       <h1 className="text-xl font-extrabold sm:text-2xl">جستجوی آگهی‌ها</h1>
 
-      <form action="/search" method="get" className="mt-6 grid gap-3 rounded-2xl border border-[var(--app-border)] bg-[var(--app-surface)] p-4 sm:grid-cols-[2fr_1fr_1fr_auto]">
-        <input
-          type="search"
-          name="q"
-          defaultValue={sp.q ?? ''}
-          placeholder="جستجو در آگهی‌ها…"
-          className="min-w-0 rounded-xl border border-[var(--app-border)] bg-white px-3 py-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-500 dark:bg-slate-900 dark:text-white"
-        />
+      <form
+        action="/search"
+        method="get"
+        className="mt-6 grid gap-3 rounded-2xl border border-[var(--app-border)] bg-[var(--app-surface)] p-4 sm:grid-cols-[2fr_1fr_1fr_auto]"
+      >
+        <div className="flex h-12 min-w-0 items-center gap-2 rounded-xl border border-[var(--app-border)] bg-white px-3 transition-colors focus-within:border-teal-600 focus-within:ring-2 focus-within:ring-teal-500/15 dark:bg-slate-900">
+          <Search className="h-[18px] w-[18px] shrink-0 text-teal-700 dark:text-teal-400" aria-hidden="true" />
+          <input
+            type="search"
+            name="q"
+            defaultValue={sp.q ?? ''}
+            placeholder="جستجو در آگهی‌ها…"
+            aria-label="جستجوی آگهی‌ها"
+            className="h-full w-full min-w-0 bg-transparent text-sm font-medium text-slate-900 outline-none placeholder:font-normal placeholder:text-slate-400 dark:text-white dark:placeholder:text-slate-500"
+          />
+        </div>
         <select
           name="cat"
           defaultValue={sp.cat ?? 'all'}
-          className="rounded-xl border border-[var(--app-border)] bg-white px-3 py-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-500 dark:bg-slate-900 dark:text-white"
+          aria-label="دسته‌بندی"
+          className="h-12 rounded-xl border border-[var(--app-border)] bg-white px-3 text-sm text-slate-900 outline-none focus:ring-2 focus:ring-teal-500 dark:bg-slate-900 dark:text-white"
         >
           <option value="all">همه دسته‌ها</option>
           {categories.map((c) => (
@@ -96,7 +106,8 @@ async function SearchPageSsr({ searchParams }: { searchParams: SearchParams }) {
         <select
           name="city"
           defaultValue={sp.city ?? 'همه شهرها'}
-          className="rounded-xl border border-[var(--app-border)] bg-white px-3 py-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-500 dark:bg-slate-900 dark:text-white"
+          aria-label="شهر"
+          className="h-12 rounded-xl border border-[var(--app-border)] bg-white px-3 text-sm text-slate-900 outline-none focus:ring-2 focus:ring-teal-500 dark:bg-slate-900 dark:text-white"
         >
           {CITIES.map((city) => (
             <option key={city} value={city}>
@@ -106,7 +117,7 @@ async function SearchPageSsr({ searchParams }: { searchParams: SearchParams }) {
         </select>
         <button
           type="submit"
-          className="rounded-xl bg-teal-600 px-5 py-2.5 text-sm font-bold text-white transition hover:bg-teal-700"
+          className="h-12 rounded-xl bg-teal-600 px-5 text-sm font-bold text-white transition hover:bg-teal-700"
         >
           اعمال فیلتر
         </button>
