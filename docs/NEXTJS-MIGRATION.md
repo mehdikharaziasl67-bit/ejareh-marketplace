@@ -35,13 +35,18 @@ repositoryهای Drizzle به‌صورت مشترک.
 - مقاوم‌سازی چند نقطه تایپی در کد مشترک (`src/db/repository.ts` و
   `src/db/trustAndRevenueRepo.ts`) تا زیر تحمیل `esModuleInterop` توسط Next هم سالم بمانند
 
-### فاز ۲ — API عمومی و احراز هویت
+### فاز ۲ — API عمومی و احراز هویت (انجام‌شده)
 
-- لایه auth سمت سرور در Next (استخراج از `src/middleware/auth.ts`):
-  بررسی کوکی سشن/JWT بدون وابستگی به Express
+- لایه auth سمت سرور در Next (`next-app/lib/auth.ts`، پورت
+  `src/middleware/auth.ts` و `src/lib/session.ts`): Bearer (توکن opaque
+  موبایل و Firebase ID token) و کوکی سشن با CSRF، با همان ترتیب،
+ وضعیت‌ها و کدهای پاسخ و پیام‌های فارسی Express
 - پورت اندپوینت‌های عمومی JSON: مارکت‌پلیس، جزئیات آگهی، CMS،
   پروموها و تنظیمات تعرفه (از `src/server/routes/public.ts`)
-- پورت روت‌های auth: ‏OTP و نشست‌ها (از `auth.ts`) با همان limiterهای دیتابیسی
+- پورت روت‌های auth: ‏OTP و نشست‌ها (از `auth.ts`) با همان limiterهای
+  دیتابیسی (`next-app/lib/rate-limit.ts`)، شامل `GET/PATCH /api/me`
+- گارد CI: جاب `next-build` سرور Next را هم بدون دیتابیس بالا می‌آورد و
+  health، گارد ۴۰۱ و ولیدیشن OTP را چک می‌کند
 
 ### فاز ۳ — صفحات لاگینی
 
@@ -55,8 +60,8 @@ repositoryهای Drizzle به‌صورت مشترک.
 
 | ماژول Express | اندپوینت | وضعیت |
 |---|---|---|
-| `public.ts` | ۸ | health و سئو انجام؛ ۵ اندپوینت JSON باقی |
-| `auth.ts` | ۶ | در انتظار فاز ۲ |
+| `public.ts` | ۸ | انجام (health، سئو، هر ۵ اندپوینت JSON) |
+| `auth.ts` | ۶ | انجام (OTP، خروج، خروج کامل، `GET/PATCH /api/me`) |
 | `listings.ts` | ۷ | در انتظار فاز ۴ |
 | `requests.ts` | ۱۴ | در انتظار فاز ۴ |
 | `billing.ts` | ۶ | در انتظار فاز ۴ (شامل callback درگاه‌ها) |

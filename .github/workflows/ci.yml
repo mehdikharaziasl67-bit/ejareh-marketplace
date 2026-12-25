@@ -57,6 +57,23 @@ jobs:
       - name: Build Next app
         run: npm --prefix next-app run build
 
+      # Boot smoke without a database: health, auth guards and OTP input
+      # validation must behave exactly like the Express app.
+      - name: Smoke Next server (no database)
+        run: |
+          nohup npm --prefix next-app run start > next.log 2>&1 &
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:3100/api/health > /dev/null 2>&1; then
+              echo "Next server is up"
+              break
+            fi
+            sleep 2
+          done
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3100/api/me)" = "401"
+          test "$(curl -s -o /dev/null -w '%{http_code}' 'http://127.0.0.1:3100/api/health?strict=1')" = "503"
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"phone":"123"}' http://127.0.0.1:3100/api/auth/otp/request)" = "400"
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{}' http://127.0.0.1:3100/api/auth/logout)" = "200"
+
   smoke:
     name: Integration smoke test (PostgreSQL)
     needs: check

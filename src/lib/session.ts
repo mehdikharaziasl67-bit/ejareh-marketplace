@@ -42,7 +42,7 @@ export function getSessionTokenFromRequest(req: Request): string | null {
   return token;
 }
 
-function sessionCookieAttributes(): string[] {
+export function sessionCookieAttributes(): string[] {
   const isProduction = process.env['NODE_ENV'] === 'production';
   return [
     'Path=/',
