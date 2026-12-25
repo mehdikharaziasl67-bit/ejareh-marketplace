@@ -98,6 +98,9 @@ interface DashboardViewProps {
     role?: UserRole;
     smsOptIn?: boolean;
   }) => Promise<void> | void;
+  billingFocusOrderCode?: string | null;
+  billingFallbackReason?: string | null;
+  onClearBillingFallback?: () => void;
 }
 
 export type DashTab =
@@ -143,6 +146,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onTabChange,
   onLogoutAll,
   onUpdateProfile,
+  billingFocusOrderCode = null,
+  billingFallbackReason = null,
+  onClearBillingFallback,
 }) => {
   const [internalTab, setInternalTab] = useState<DashTab>('overview');
   const tab = activeTab ?? internalTab;
@@ -1568,6 +1574,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           authUser={authUser}
           onShowToast={notify}
           onChanged={onRefreshUserData}
+          focusOrderCode={billingFocusOrderCode}
+          fallbackReason={billingFallbackReason}
+          onClearFallback={onClearBillingFallback}
         />
       )}
 

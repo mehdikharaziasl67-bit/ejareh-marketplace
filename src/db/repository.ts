@@ -506,16 +506,19 @@ export async function createListingRecord(
 
     // Create revenue ledger invoice record
     const orderCode = `INV-${Date.now().toString().slice(-5)}-${Math.floor(1000 + Math.random() * 9000)}`;
-    await db.insert(paymentOrders).values({
-      orderCode,
-      userId: ownerId,
-      listingId: created.id,
-      orderType: 'listing_fee',
-      amount: eligibleFirstFree || hasCredit ? 0 : feeAmount,
-      status: eligibleFirstFree || hasCredit ? 'waived' : needsPayment ? 'pending' : 'waived',
-      paymentMethod: eligibleFirstFree || hasCredit ? 'free_quota' : needsPayment ? 'manual_card' : 'admin_waived',
-      paidAt: needsPayment ? null : now,
-    });
+    const [createdOrder] = await db
+      .insert(paymentOrders)
+      .values({
+        orderCode,
+        userId: ownerId,
+        listingId: created.id,
+        orderType: 'listing_fee',
+        amount: eligibleFirstFree || hasCredit ? 0 : feeAmount,
+        status: eligibleFirstFree || hasCredit ? 'waived' : needsPayment ? 'pending' : 'waived',
+        paymentMethod: eligibleFirstFree || hasCredit ? 'free_quota' : needsPayment ? 'manual_card' : 'admin_waived',
+        paidAt: needsPayment ? null : now,
+      })
+      .returning();
 
     await db.insert(notifications).values({
       userId: ownerId,
@@ -565,7 +568,17 @@ export async function createListingRecord(
       ],
     });
 
-    return created;
+    return {
+      ...created,
+      order: createdOrder
+        ? {
+            id: String(createdOrder.id),
+            orderCode: createdOrder.orderCode,
+            amount: Number(createdOrder.amount),
+            status: createdOrder.status,
+          }
+        : null,
+    };
   } catch (error) {
     if (error instanceof Error && (error.message === 'BLACKLISTED' || error.message === 'USER_NOT_FOUND')) {
       throw error;

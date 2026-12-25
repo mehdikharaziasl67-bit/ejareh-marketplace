@@ -9,6 +9,7 @@ import {
   apiDeleteListing,
   apiFetchCms,
   apiFetchMonetizationSettings,
+  apiInitiateGatewayPayment,
   apiLogout,
   apiLogoutAll,
   apiMarkNotificationRead,
@@ -184,6 +185,8 @@ function buildPathForState(state: {
 export default function App() {
   const [currentView, setCurrentView] = useState<AppView>('home');
   const [dashboardTab, setDashboardTab] = useState<DashTab>('overview');
+  const [billingFocusOrderCode, setBillingFocusOrderCode] = useState<string | null>(null);
+  const [billingFallbackReason, setBillingFallbackReason] = useState<string | null>(null);
   const [concept, setConcept] = useState<DesignConcept>('hybrid');
   const [darkMode, setDarkMode] = useState(false);
   const [role, setRole] = useState<UserRole>('renter');
@@ -574,9 +577,19 @@ export default function App() {
     if (paymentStatus === 'success') {
       showToast(`پرداخت سفارش ${orderCode} با موفقیت تأیید و فعال شد.`);
     } else if (paymentStatus === 'cancelled') {
-      showToast(`پرداخت سفارش ${orderCode} لغو شد.`);
+      setDashboardTab('billing');
+      if (orderCode) setBillingFocusOrderCode(orderCode);
+      setBillingFallbackReason(
+        `پرداخت آنلاین سفارش ${orderCode || ''} ناتمام ماند یا لغو شد. در صورت بروز مشکل در درگاه، می‌توانید هزینه را از طریق کارت‌به‌کارت در زیر پرداخت و رسید واریز را ثبت کنید.`
+      );
+      showToast(`پرداخت سفارش ${orderCode} لغو شد؛ امکان پرداخت کارت‌به‌کارت فعال است.`);
     } else if (paymentStatus === 'failed') {
-      showToast(`پرداخت سفارش ${orderCode} تأیید نشد؛ دوباره تلاش کنید.`);
+      setDashboardTab('billing');
+      if (orderCode) setBillingFocusOrderCode(orderCode);
+      setBillingFallbackReason(
+        `تأیید پرداخت آنلاین سفارش ${orderCode || ''} در درگاه بانکی ناموفق بود. می‌توانید مجدداً با درگاه تلاش کنید یا از روش جایگزین کارت‌به‌کارت در زیر استفاده نمایید.`
+      );
+      showToast(`پرداخت سفارش ${orderCode} تأیید نشد؛ روش کارت‌به‌کارت در دسترس است.`);
     }
     setCurrentView(parsed.view);
   }, []);
@@ -897,13 +910,57 @@ export default function App() {
           specs: newListing.specs,
         });
         await refreshUserData();
-        if (res.status === 'pending_payment') {
-          showToast('آگهی ثبت شد. پس از پرداخت هزینه ثبت، برای بررسی ۱ تا ۲۴ ساعته ارسال می‌شود.');
+        const listingStatus = res.status || res.listing?.status;
+        if (listingStatus === 'pending_payment') {
+          const createdOrderId = res.order?.id ? String(res.order.id) : null;
+          const createdOrderCode = res.order?.orderCode ? String(res.order.orderCode) : null;
+          const activeOnlineGateway =
+            monetizationSettings?.gatewayMode === 'zarinpal' &&
+            monetizationSettings.configuredGateways?.zarinpal
+              ? 'zarinpal'
+              : monetizationSettings?.gatewayMode === 'zibal' &&
+                monetizationSettings.configuredGateways?.zibal
+              ? 'zibal'
+              : null;
+
+          if (activeOnlineGateway && createdOrderId && Number(res.order?.amount ?? 0) > 0) {
+            try {
+              const init = await apiInitiateGatewayPayment(createdOrderId, activeOnlineGateway);
+              const parsedUrl = new URL(init.redirectUrl);
+              const allowedHosts = new Set([
+                'payment.zarinpal.com',
+                'sandbox.zarinpal.com',
+                'gateway.zibal.ir',
+              ]);
+              if (parsedUrl.protocol === 'https:' && allowedHosts.has(parsedUrl.hostname)) {
+                window.location.assign(init.redirectUrl);
+                return;
+              }
+              throw new Error('نشانی درگاه پرداخت معتبر نیست.');
+            } catch (gatewayErr) {
+              const reason =
+                gatewayErr instanceof Error ? gatewayErr.message : 'درگاه پرداخت در دسترس نبود.';
+              setBillingFocusOrderCode(createdOrderCode);
+              setBillingFallbackReason(
+                `آگهی شما با موفقیت ذخیره شد اما اتصال به درگاه پرداخت آنلاین با مشکل مواجه شد (${reason}). برای انتشار آگهی، هزینه را به شماره کارت رسمی سایت واریز و مشخصات فیش را در فاکتور ${createdOrderCode ?? ''} ثبت کنید.`
+              );
+              showToast('درگاه آنلاین در دسترس نبود؛ به بخش پرداخت کارت‌به‌کارت هدایت شدید.');
+              setDashboardTab('billing');
+              navigate('dashboard');
+              return;
+            }
+          }
+
+          setBillingFocusOrderCode(createdOrderCode);
+          setBillingFallbackReason(
+            `آگهی شما ذخیره شد و آماده انتشار است. از آنجا که درگاه پرداخت آنلاین فعلاً غیرفعال است، لطفاً هزینه ثبت آگهی را به روش کارت‌به‌کارت واریز کرده و مشخصات رسید را برای فاکتور ${createdOrderCode ?? ''} ثبت کنید تا پس از تطبیق بانکی به صف بررسی ارسال شود.`
+          );
+          showToast('آگهی ثبت شد. لطفاً هزینه ثبت را در بخش کارت‌به‌کارت تسویه کنید.');
           setDashboardTab('billing');
           navigate('dashboard');
           return;
         }
-        if (res.status === 'pending_review') {
+        if (listingStatus === 'pending_review') {
           showToast('آگهی ثبت شد و طی ۱ تا ۲۴ ساعت آینده برای تطابق با قوانین پلتفرم بررسی و منتشر می‌شود.');
           setDashboardTab('listings');
           navigate('dashboard');
@@ -1230,6 +1287,12 @@ export default function App() {
             onTabChange={setDashboardTab}
             onLogoutAll={handleLogoutAll}
             onUpdateProfile={handleUpdateProfile}
+            billingFocusOrderCode={billingFocusOrderCode}
+            billingFallbackReason={billingFallbackReason}
+            onClearBillingFallback={() => {
+              setBillingFallbackReason(null);
+              setBillingFocusOrderCode(null);
+            }}
           />
         );
       case 'messages':

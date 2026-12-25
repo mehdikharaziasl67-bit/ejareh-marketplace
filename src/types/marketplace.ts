@@ -291,6 +291,11 @@ export interface PaymentOrder {
   status: 'pending' | 'awaiting_review' | 'paid' | 'rejected' | 'waived';
   paymentMethod: 'manual_card' | 'free_quota' | 'gateway_pending' | 'admin_waived';
   trackingRef?: string;
+  payerCardLast4?: string;
+  payerName?: string;
+  receiptImageUrl?: string;
+  trackingAttempts?: number;
+  userRejectedOrdersCount?: number;
   adminNote?: string;
   paidAt?: string;
   paidAtIso?: string;

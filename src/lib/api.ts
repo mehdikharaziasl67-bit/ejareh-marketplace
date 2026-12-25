@@ -518,13 +518,21 @@ export async function apiCreateOrder(payload: {
   return data;
 }
 
-export async function apiSubmitOrderTracking(orderId: string, trackingRef: string) {
+export async function apiSubmitOrderTracking(
+  orderId: string,
+  payload: {
+    trackingRef: string;
+    payerCardLast4: string;
+    payerName: string;
+    receiptImageUrl?: string | null;
+  }
+) {
   const res = await smartAuthFetch(`/api/orders/${orderId}/tracking`, {
     method: 'POST',
-    body: JSON.stringify({ trackingRef }),
+    body: JSON.stringify(payload),
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || 'ثبت کد پیگیری ناموفق بود.');
+  if (!res.ok) throw new Error(data.error || 'ثبت مشخصات واریز ناموفق بود.');
   return data;
 }
 

@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, lt, or, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, lt, ne, or, sql } from 'drizzle-orm';
 import { db } from './index.ts';
 import {
   dispatchSmsNotification,
@@ -7,6 +7,11 @@ import {
 } from './promoAndSmsRepo.ts';
 import { addDays, formatJalaliFull, parseJalaliLabel } from '../utils/jalali.ts';
 import { evaluateListingModeration } from '../lib/autoModeration.ts';
+import {
+  MAX_CARD_TRACKING_ATTEMPTS,
+  normalizeTrackingCode,
+  validateCardTransferSubmission,
+} from '../lib/paymentVerification.ts';
 import {
   blacklistEntries,
   discountCodes,
@@ -490,6 +495,26 @@ export async function createPromotionOrPackageOrder(
       .where(and(eq(listings.id, input.listingId), eq(listings.ownerId, userId)));
     if (!found) throw new Error('LISTING_NOT_FOUND');
     listingRow = found;
+
+    // Avoid creating duplicate unpaid listing_fee invoices for the same listing when no coupon is applied
+    if (input.orderType === 'listing_fee' && !(input.couponCode && input.couponCode.trim())) {
+      const [existingPending] = await db
+        .select()
+        .from(paymentOrders)
+        .where(
+          and(
+            eq(paymentOrders.userId, userId),
+            eq(paymentOrders.listingId, found.id),
+            eq(paymentOrders.orderType, 'listing_fee'),
+            inArray(paymentOrders.status, ['pending', 'awaiting_review'])
+          )
+        )
+        .orderBy(desc(paymentOrders.createdAt))
+        .limit(1);
+      if (existingPending) {
+        return existingPending;
+      }
+    }
   }
 
   let baseAmount = 0;
@@ -576,7 +601,12 @@ export async function createPromotionOrPackageOrder(
 export async function submitOrderTrackingRef(
   orderId: number,
   userId: number,
-  trackingRef: string
+  payload: {
+    trackingRef: string;
+    payerCardLast4: string;
+    payerName: string;
+    receiptImageUrl?: string | null;
+  }
 ) {
   const [order] = await db
     .select()
@@ -586,10 +616,57 @@ export async function submitOrderTrackingRef(
   if (order.status === 'paid' || order.status === 'waived') {
     throw new Error('ALREADY_SETTLED');
   }
+  if ((order.trackingAttempts ?? 0) >= MAX_CARD_TRACKING_ATTEMPTS) {
+    throw new Error('MAX_ATTEMPTS_EXCEEDED');
+  }
+
+  const check = validateCardTransferSubmission(payload);
+  if (!check.valid) {
+    throw new Error(`VALIDATION:${check.error}`);
+  }
+
+  // Prevent reusing any tracking code already attached to another paid/waived/awaiting_review order
+  // or previously rejected for the same user
+  const otherOrders = await db
+    .select({
+      id: paymentOrders.id,
+      userId: paymentOrders.userId,
+      status: paymentOrders.status,
+      trackingRef: paymentOrders.trackingRef,
+    })
+    .from(paymentOrders)
+    .where(
+      and(
+        ne(paymentOrders.id, orderId),
+        sql`${paymentOrders.trackingRef} IS NOT NULL`
+      )
+    );
+
+  const duplicate = otherOrders.find((other) => {
+    if (!other.trackingRef) return false;
+    const normalizedOther = normalizeTrackingCode(other.trackingRef);
+    if (!normalizedOther || normalizedOther !== check.trackingRef) return false;
+    if (other.status === 'paid' || other.status === 'waived' || other.status === 'awaiting_review') {
+      return true;
+    }
+    if (other.status === 'rejected' && other.userId === userId) {
+      return true;
+    }
+    return false;
+  });
+
+  if (duplicate) {
+    throw new Error('DUPLICATE_TRACKING_REF');
+  }
+
   const [updated] = await db
     .update(paymentOrders)
     .set({
-      trackingRef: trackingRef.trim().slice(0, 80),
+      trackingRef: check.trackingRef,
+      payerCardLast4: check.payerCardLast4,
+      payerName: check.payerName,
+      receiptImageUrl: check.receiptImageUrl,
+      trackingAttempts: (order.trackingAttempts ?? 0) + 1,
       status: 'awaiting_review',
       paymentMethod: 'manual_card',
     })
@@ -598,10 +675,22 @@ export async function submitOrderTrackingRef(
 
   await db.insert(notifications).values({
     userId,
-    title: `کد پیگیری برای ${order.orderCode} ثبت شد`,
-    description: 'پس از بررسی و تأیید مدیر سایت، آگهی یا بسته شما فوراً فعال می‌شود.',
+    title: `رسید کارت‌به‌کارت ${order.orderCode} ثبت شد`,
+    description: `کد پیگیری ${check.trackingRef} (کارت ****${check.payerCardLast4}) ثبت شد. پس از تطبیق با گردش حساب بانکی توسط مدیر، سفارش شما فعال می‌شود.`,
     type: 'system',
   });
+
+  const admins = await db.select({ id: users.id }).from(users).where(eq(users.isAdmin, true));
+  for (const admin of admins) {
+    if (admin.id === userId) continue;
+    await db.insert(notifications).values({
+      userId: admin.id,
+      title: `واریز کارت‌به‌کارت جدید در انتظار تطبیق (${order.orderCode})`,
+      description: `مبلغ ${Number(order.amount).toLocaleString('fa-IR')} تومان · کد پیگیری ${check.trackingRef} · کارت ****${check.payerCardLast4} (${check.payerName})`,
+      type: 'safety',
+    });
+  }
+
   return updated;
 }
 
@@ -962,6 +1051,10 @@ export async function getUserOrdersAndListings(userId: number) {
       status: o.status as 'pending' | 'awaiting_review' | 'paid' | 'rejected' | 'waived',
       paymentMethod: o.paymentMethod as 'manual_card' | 'free_quota' | 'gateway_pending' | 'admin_waived',
       trackingRef: o.trackingRef ?? undefined,
+      payerCardLast4: o.payerCardLast4 ?? undefined,
+      payerName: o.payerName ?? undefined,
+      receiptImageUrl: o.receiptImageUrl ?? undefined,
+      trackingAttempts: o.trackingAttempts ?? 0,
       adminNote: o.adminNote ?? undefined,
       paidAt: o.paidAt ? o.paidAt.toISOString() : undefined,
       createdAt: o.createdAt.toLocaleDateString('fa-IR'),
@@ -1119,27 +1212,37 @@ export async function getAdminDashboardData() {
       smsSentCount: recentSms.length,
       totalRentalRequestsCount: allRequests.length,
     },
-    orders: allOrders.map((o) => ({
-      id: String(o.id),
-      orderCode: o.orderCode,
-      userId: String(o.userId),
-      userName: userMap.get(o.userId)?.fullName ?? 'کاربر',
-      userPhone: userMap.get(o.userId)?.phone ?? undefined,
-      listingId: o.listingId ? String(o.listingId) : undefined,
-      listingTitle: o.listingId ? listingMap.get(o.listingId)?.title : undefined,
-      orderType: o.orderType,
-      amount: Number(o.amount),
-      discountAmount: Number(o.discountAmount ?? 0),
-      couponCode: o.couponCode ?? undefined,
-      status: o.status,
-      paymentMethod: o.paymentMethod,
-      trackingRef: o.trackingRef ?? undefined,
-      adminNote: o.adminNote ?? undefined,
-      paidAt: o.paidAt ? o.paidAt.toLocaleDateString('fa-IR') : undefined,
-      paidAtIso: o.paidAt ? o.paidAt.toISOString() : undefined,
-      createdAt: o.createdAt.toLocaleDateString('fa-IR'),
-      createdAtIso: o.createdAt.toISOString(),
-    })),
+    orders: allOrders.map((o) => {
+      const userRejectedOrdersCount = allOrders.filter(
+        (other) => other.userId === o.userId && other.status === 'rejected' && other.paymentMethod === 'manual_card'
+      ).length;
+      return {
+        id: String(o.id),
+        orderCode: o.orderCode,
+        userId: String(o.userId),
+        userName: userMap.get(o.userId)?.fullName ?? 'کاربر',
+        userPhone: userMap.get(o.userId)?.phone ?? undefined,
+        listingId: o.listingId ? String(o.listingId) : undefined,
+        listingTitle: o.listingId ? listingMap.get(o.listingId)?.title : undefined,
+        orderType: o.orderType,
+        amount: Number(o.amount),
+        discountAmount: Number(o.discountAmount ?? 0),
+        couponCode: o.couponCode ?? undefined,
+        status: o.status,
+        paymentMethod: o.paymentMethod,
+        trackingRef: o.trackingRef ?? undefined,
+        payerCardLast4: o.payerCardLast4 ?? undefined,
+        payerName: o.payerName ?? undefined,
+        receiptImageUrl: o.receiptImageUrl ?? undefined,
+        trackingAttempts: o.trackingAttempts ?? 0,
+        userRejectedOrdersCount,
+        adminNote: o.adminNote ?? undefined,
+        paidAt: o.paidAt ? o.paidAt.toLocaleDateString('fa-IR') : undefined,
+        paidAtIso: o.paidAt ? o.paidAt.toISOString() : undefined,
+        createdAt: o.createdAt.toLocaleDateString('fa-IR'),
+        createdAtIso: o.createdAt.toISOString(),
+      };
+    }),
     listings: allListings.map((l) => {
       const owner = userMap.get(l.ownerId);
       const st = listingStats.get(l.id) ?? { requests: 0, reviews: 0, favorites: 0 };

@@ -1,15 +1,19 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowUpCircle,
   Building2,
   CheckCircle2,
   Copy,
   CreditCard,
   Flame,
+  ImagePlus,
   Layers,
   PackageCheck,
   RefreshCw,
+  ShieldAlert,
   Tag,
+  X,
 } from 'lucide-react';
 import {
   apiCreateOrder,
@@ -20,6 +24,12 @@ import {
   apiValidateCoupon,
   type UserBillingPayload,
 } from '../../lib/api';
+import {
+  MAX_CARD_TRACKING_ATTEMPTS,
+  normalizeCardLast4,
+  normalizeTrackingCode,
+  validateCardTransferSubmission,
+} from '../../lib/paymentVerification';
 import type { DiscountCodeItem, MonetizationSettings, PaymentOrder } from '../../types/marketplace';
 import { formatToman, toPersianDigits } from '../../utils/format';
 
@@ -28,6 +38,16 @@ interface BillingAndPromotionPanelProps {
   authUser: { id?: string; fullName: string } | null;
   onShowToast: (msg: string) => void;
   onChanged?: () => Promise<void> | void;
+  focusOrderCode?: string | null;
+  fallbackReason?: string | null;
+  onClearFallback?: () => void;
+}
+
+interface CardTransferFormState {
+  trackingRef: string;
+  payerCardLast4: string;
+  payerName: string;
+  receiptImageUrl: string;
 }
 
 const ORDER_TYPE_LABEL: Record<PaymentOrder['orderType'], string> = {
@@ -42,7 +62,7 @@ const ORDER_TYPE_LABEL: Record<PaymentOrder['orderType'], string> = {
 
 const ORDER_STATUS_LABEL: Record<PaymentOrder['status'], { text: string; cls: string }> = {
   pending: { text: 'در انتظار پرداخت', cls: 'text-amber-700 dark:text-amber-400' },
-  awaiting_review: { text: 'در حال بررسی مدیر', cls: 'text-sky-700 dark:text-sky-400' },
+  awaiting_review: { text: 'در حال تطبیق بانکی توسط مدیر', cls: 'text-sky-700 dark:text-sky-400' },
   paid: { text: 'تأیید و پرداخت شده', cls: 'text-emerald-700 dark:text-emerald-400' },
   waived: { text: 'اعمال‌شده (رایگان/اعتبار)', cls: 'text-[#0F766E] dark:text-[#2DD4BF]' },
   rejected: { text: 'رد شده', cls: 'text-rose-700 dark:text-rose-400' },
@@ -54,17 +74,69 @@ const PLAN_LABEL: Record<string, string> = {
   agency: 'املاک و فروشگاه (۳۵ آگهی)',
 };
 
+async function compressReceiptFile(file: File): Promise<string> {
+  if (!file.type.startsWith('image/')) {
+    throw new Error('فقط فایل تصویری (JPG، PNG یا WebP) برای فیش واریزی مجاز است.');
+  }
+  const dataUrl = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(new Error('خواندن فایل تصویر ناموفق بود.'));
+    reader.readAsDataURL(file);
+  });
+
+  const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+    const image = new Image();
+    image.onload = () => resolve(image);
+    image.onerror = () => reject(new Error('تصویر انتخاب‌شده معتبر نیست.'));
+    image.src = dataUrl;
+  });
+
+  const maxDim = 1100;
+  let width = img.width;
+  let height = img.height;
+  if (width > maxDim || height > maxDim) {
+    const scale = maxDim / Math.max(width, height);
+    width = Math.round(width * scale);
+    height = Math.round(height * scale);
+  }
+
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('پردازش تصویر در مرورگر ممکن نیست.');
+  ctx.drawImage(img, 0, 0, width, height);
+
+  let quality = 0.78;
+  let compressed = canvas.toDataURL('image/jpeg', quality);
+  while (compressed.length > 480_000 && quality > 0.35) {
+    quality -= 0.12;
+    compressed = canvas.toDataURL('image/jpeg', quality);
+  }
+  if (compressed.length > 520_000) {
+    throw new Error('حجم تصویر فیش حتی پس از فشرده‌سازی زیاد است؛ لطفاً اسکرین‌شات سبک‌تری انتخاب کنید.');
+  }
+  return compressed;
+}
+
 export const BillingAndPromotionPanel: React.FC<BillingAndPromotionPanelProps> = ({
   settings,
   authUser,
   onShowToast,
   onChanged,
+  focusOrderCode,
+  fallbackReason,
+  onClearFallback,
 }) => {
   const [billing, setBilling] = useState<UserBillingPayload | null>(null);
   const [loading, setLoading] = useState(false);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [error, setError] = useState('');
-  const [trackingInputs, setTrackingInputs] = useState<Record<string, string>>({});
+  const [cardForms, setCardForms] = useState<Record<string, CardTransferFormState>>({});
+  const [expandedCardOrders, setExpandedCardOrders] = useState<Record<string, boolean>>({});
+  const [localFallbackNote, setLocalFallbackNote] = useState<string | null>(null);
+  const [activeFocusCode, setActiveFocusCode] = useState<string | null>(focusOrderCode ?? null);
   const [promos, setPromos] = useState<DiscountCodeItem[]>([]);
   const [couponInput, setCouponInput] = useState('');
   const [couponStatus, setCouponStatus] = useState<{
@@ -75,6 +147,11 @@ export const BillingAndPromotionPanel: React.FC<BillingAndPromotionPanelProps> =
     finalAmount: number;
   } | null>(null);
   const [couponError, setCouponError] = useState('');
+  const ordersSectionRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (focusOrderCode) setActiveFocusCode(focusOrderCode);
+  }, [focusOrderCode]);
 
   const loadBilling = useCallback(async () => {
     if (!authUser) return;
@@ -98,7 +175,32 @@ export const BillingAndPromotionPanel: React.FC<BillingAndPromotionPanelProps> =
     void loadBilling();
   }, [loadBilling]);
 
-  const handleCheckCoupon = async (overrideCode?: string, previewType: PaymentOrder['orderType'] = 'pelle') => {
+  const getFormForOrder = (orderId: string): CardTransferFormState =>
+    cardForms[orderId] ?? {
+      trackingRef: '',
+      payerCardLast4: '',
+      payerName: authUser?.fullName && !authUser.fullName.startsWith('کاربر ') ? authUser.fullName : '',
+      receiptImageUrl: '',
+    };
+
+  const updateFormField = (
+    orderId: string,
+    field: keyof CardTransferFormState,
+    value: string
+  ) => {
+    setCardForms((prev) => ({
+      ...prev,
+      [orderId]: {
+        ...getFormForOrder(orderId),
+        [field]: value,
+      },
+    }));
+  };
+
+  const handleCheckCoupon = async (
+    overrideCode?: string,
+    previewType: PaymentOrder['orderType'] = 'pelle'
+  ) => {
     const code = (overrideCode ?? couponInput).trim().toUpperCase();
     if (overrideCode) setCouponInput(code);
     if (code.length < 3) {
@@ -120,11 +222,35 @@ export const BillingAndPromotionPanel: React.FC<BillingAndPromotionPanelProps> =
     }
   };
 
+  const activeOnlineGateway =
+    settings?.gatewayMode === 'zarinpal' && settings.configuredGateways?.zarinpal
+      ? 'zarinpal'
+      : settings?.gatewayMode === 'zibal' && settings.configuredGateways?.zibal
+      ? 'zibal'
+      : null;
+
   const handleOrder = async (
     orderType: PaymentOrder['orderType'],
     listingId?: string,
     key?: string
   ) => {
+    // If listing_fee invoice already exists for this listing (and no new coupon), focus it directly
+    if (orderType === 'listing_fee' && listingId && !couponInput.trim() && billing) {
+      const existing = billing.orders.find(
+        (o) =>
+          o.listingId === listingId &&
+          o.orderType === 'listing_fee' &&
+          (o.status === 'pending' || o.status === 'awaiting_review')
+      );
+      if (existing) {
+        setActiveFocusCode(existing.orderCode);
+        setExpandedCardOrders((prev) => ({ ...prev, [existing.id]: true }));
+        ordersSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        onShowToast(`فاکتور ${existing.orderCode} آماده پرداخت است.`);
+        return;
+      }
+    }
+
     setBusyKey(key || orderType);
     setError('');
     try {
@@ -145,7 +271,13 @@ export const BillingAndPromotionPanel: React.FC<BillingAndPromotionPanelProps> =
             : 'سفارش با موفقیت اعمال شد.'
         );
       } else {
-        onShowToast('فاکتور صادر شد. کد پیگیری کارت‌به‌کارت را در جدول پایین ثبت کنید.');
+        const newCode = res.order?.orderCode ? String(res.order.orderCode) : null;
+        if (newCode) setActiveFocusCode(newCode);
+        if (res.order?.id) {
+          setExpandedCardOrders((prev) => ({ ...prev, [String(res.order.id)]: true }));
+        }
+        onShowToast('فاکتور صادر شد. از بخش پرداخت آنلاین یا کارت‌به‌کارت تسویه کنید.');
+        ordersSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'ثبت سفارش ناموفق بود.');
@@ -154,39 +286,74 @@ export const BillingAndPromotionPanel: React.FC<BillingAndPromotionPanelProps> =
     }
   };
 
+  const handleReceiptFileChange = async (
+    orderId: string,
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setError('');
+    try {
+      const compressed = await compressReceiptFile(file);
+      updateFormField(orderId, 'receiptImageUrl', compressed);
+      onShowToast('تصویر فیش واریزی بارگذاری و آماده ارسال شد.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'خطا در خواندن تصویر فیش واریزی.');
+    }
+  };
+
   const handleSubmitTracking = async (orderId: string) => {
-    const ref = (trackingInputs[orderId] || '').trim();
-    if (ref.length < 4) {
-      setError('لطفاً کد پیگیری یا ۴ رقم آخر کارت واریزی را وارد کنید (حداقل ۴ کاراکتر).');
+    const form = getFormForOrder(orderId);
+    const check = validateCardTransferSubmission({
+      trackingRef: form.trackingRef,
+      payerCardLast4: form.payerCardLast4,
+      payerName: form.payerName,
+      receiptImageUrl: form.receiptImageUrl || null,
+    });
+    if (!check.valid) {
+      setError(check.error);
       return;
     }
+
     setBusyKey(`track-${orderId}`);
     setError('');
     try {
-      await apiSubmitOrderTracking(orderId, ref);
-      setTrackingInputs((prev) => ({ ...prev, [orderId]: '' }));
+      await apiSubmitOrderTracking(orderId, {
+        trackingRef: check.trackingRef,
+        payerCardLast4: check.payerCardLast4,
+        payerName: check.payerName,
+        receiptImageUrl: check.receiptImageUrl,
+      });
+      setCardForms((prev) => {
+        const next = { ...prev };
+        delete next[orderId];
+        return next;
+      });
+      setLocalFallbackNote(null);
+      onClearFallback?.();
       await loadBilling();
-      onShowToast('کد پیگیری ثبت شد و برای تأیید به مدیر سایت ارسال گردید.');
+      onShowToast('مشخصات واریز ثبت شد. پس از تطبیق بانکی توسط مدیر، آگهی/سفارش شما فعال می‌شود.');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'ثبت کد پیگیری ناموفق بود.');
+      setError(err instanceof Error ? err.message : 'ثبت مشخصات واریز ناموفق بود.');
     } finally {
       setBusyKey(null);
     }
   };
 
-  const activeOnlineGateway =
-    settings?.gatewayMode === 'zarinpal' && settings.configuredGateways?.zarinpal
-      ? 'zarinpal'
-      : settings?.gatewayMode === 'zibal' && settings.configuredGateways?.zibal
-      ? 'zibal'
-      : null;
-
-  const handlePayOnline = async (orderId: string) => {
-    if (!activeOnlineGateway) return;
-    setBusyKey(`pay-${orderId}`);
+  const handlePayOnline = async (order: PaymentOrder) => {
+    if (!activeOnlineGateway) {
+      setLocalFallbackNote(
+        'درگاه پرداخت آنلاین در حال حاضر فعال نیست؛ لطفاً هزینه را به‌صورت کارت‌به‌کارت واریز کرده و مشخصات رسید را ثبت کنید.'
+      );
+      setActiveFocusCode(order.orderCode);
+      setExpandedCardOrders((prev) => ({ ...prev, [order.id]: true }));
+      return;
+    }
+    setBusyKey(`pay-${order.id}`);
     setError('');
     try {
-      const res = await apiInitiateGatewayPayment(orderId, activeOnlineGateway);
+      const res = await apiInitiateGatewayPayment(order.id, activeOnlineGateway);
       const parsed = new URL(res.redirectUrl);
       const allowedHosts = new Set([
         'payment.zarinpal.com',
@@ -198,7 +365,12 @@ export const BillingAndPromotionPanel: React.FC<BillingAndPromotionPanelProps> =
       }
       window.location.assign(res.redirectUrl);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'اتصال به درگاه پرداخت ناموفق بود.');
+      const msg = err instanceof Error ? err.message : 'اتصال به درگاه پرداخت ناموفق بود.';
+      setLocalFallbackNote(
+        `اتصال به درگاه آنلاین با مشکل مواجه شد (${msg}). برای جلوگیری از معطلی، می‌توانید پرداخت سفارش ${order.orderCode} را به‌صورت کارت‌به‌کارت در بخش زیر انجام دهید.`
+      );
+      setActiveFocusCode(order.orderCode);
+      setExpandedCardOrders((prev) => ({ ...prev, [order.id]: true }));
       setBusyKey(null);
     }
   };
@@ -221,11 +393,312 @@ export const BillingAndPromotionPanel: React.FC<BillingAndPromotionPanelProps> =
     );
   }
 
+  const effectiveFallbackBanner = localFallbackNote || fallbackReason || null;
+  const hasActionableOrders = Boolean(
+    billing?.orders.some((o) => o.status === 'pending' || o.status === 'rejected' || o.status === 'awaiting_review')
+  );
+  const sortedOrders = [...(billing?.orders ?? [])].sort((a, b) => {
+    if (activeFocusCode) {
+      if (a.orderCode === activeFocusCode) return -1;
+      if (b.orderCode === activeFocusCode) return 1;
+    }
+    const prio = (s: PaymentOrder['status']) =>
+      s === 'pending' ? 0 : s === 'rejected' ? 1 : s === 'awaiting_review' ? 2 : 3;
+    return prio(a.status) - prio(b.status);
+  });
+
+  const renderOrdersSection = () => (
+    <div ref={ordersSectionRef} className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="font-bold text-base">فاکتورها، پرداخت آنلاین و ثبت رسید کارت‌به‌کارت</h3>
+        {hasActionableOrders && (
+          <span className="text-[11px] font-semibold text-amber-700 dark:text-amber-300">
+            فاکتورهای در انتظار تسویه در بالای لیست نمایش داده شده‌اند
+          </span>
+        )}
+      </div>
+      {!billing || sortedOrders.length === 0 ? (
+        <div className="rounded-2xl border border-[#E2E8F0] dark:border-[#1E293B] bg-white dark:bg-[#111827] p-6 text-center text-xs text-slate-500">
+          هنوز فاکتور یا سفارش پرداختی ثبت نشده است.
+        </div>
+      ) : (
+        <div className="space-y-3">
+          {sortedOrders.map((order) => {
+            const st = ORDER_STATUS_LABEL[order.status] || ORDER_STATUS_LABEL.pending;
+            const isFocused = Boolean(activeFocusCode && order.orderCode === activeFocusCode);
+            const isPayable = order.status === 'pending' || order.status === 'rejected';
+            const attemptsUsed = order.trackingAttempts ?? 0;
+            const attemptsLeft = Math.max(0, MAX_CARD_TRACKING_ATTEMPTS - attemptsUsed);
+            const showCardForm =
+              isPayable &&
+              (!activeOnlineGateway ||
+                isFocused ||
+                Boolean(effectiveFallbackBanner) ||
+                Boolean(expandedCardOrders[order.id]) ||
+                order.status === 'rejected');
+            const form = getFormForOrder(order.id);
+
+            return (
+              <div
+                key={order.id}
+                className={`rounded-2xl border bg-white dark:bg-[#111827] p-4 space-y-3 text-xs transition-all ${
+                  isFocused
+                    ? 'border-[#0F766E] dark:border-[#2DD4BF] ring-2 ring-[#14B8A6]/25'
+                    : 'border-[#E2E8F0] dark:border-[#1E293B]'
+                }`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="space-y-0.5">
+                    <div className="font-bold text-sm flex flex-wrap items-center gap-2">
+                      <span>
+                        {ORDER_TYPE_LABEL[order.orderType]}
+                        {order.listingTitle ? ` — ${order.listingTitle}` : ''}
+                      </span>
+                      {isFocused && (
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-teal-50 dark:bg-teal-950/60 text-[#0F766E] dark:text-[#2DD4BF] border border-teal-200 dark:border-teal-800">
+                          فاکتور فعلی
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-slate-500 tabular-nums">
+                      کد سفارش: <strong dir="ltr">{order.orderCode}</strong> · {order.createdAt}
+                      {order.couponCode ? ` · کد تخفیف: ${order.couponCode}` : ''}
+                    </div>
+                  </div>
+                  <div className="text-left">
+                    <div className="font-extrabold text-sm tabular-nums">{formatToman(order.amount)}</div>
+                    {(order.discountAmount ?? 0) > 0 && (
+                      <div className="text-[11px] text-emerald-700 dark:text-emerald-400 tabular-nums">
+                        تخفیف: {formatToman(order.discountAmount ?? 0)}
+                      </div>
+                    )}
+                    <div className={`font-semibold ${st.cls}`}>{st.text}</div>
+                  </div>
+                </div>
+
+                {order.trackingRef && (
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-slate-600 dark:text-slate-300 bg-slate-50 dark:bg-slate-900/60 rounded-xl px-3 py-2">
+                    <span>
+                      کد پیگیری: <strong dir="ltr" className="tabular-nums">{order.trackingRef}</strong>
+                    </span>
+                    {order.payerCardLast4 && (
+                      <span>
+                        کارت مبدأ: <strong dir="ltr" className="tabular-nums">****{order.payerCardLast4}</strong>
+                      </span>
+                    )}
+                    {order.payerName && <span>واریزکننده: <strong>{order.payerName}</strong></span>}
+                    {order.receiptImageUrl && (
+                      <span className="text-emerald-700 dark:text-emerald-400 font-semibold">
+                        فیش تصویری ضمیمه شده ✓
+                      </span>
+                    )}
+                  </div>
+                )}
+
+                {order.adminNote && (
+                  <div className="p-2.5 rounded-xl bg-rose-50/70 dark:bg-rose-950/30 border border-rose-200/80 dark:border-rose-900/60 text-slate-700 dark:text-slate-200">
+                    <strong>یادداشت مدیر:</strong> {order.adminNote}
+                  </div>
+                )}
+
+                {isPayable && (
+                  <div className="space-y-3 pt-2 border-t border-slate-100 dark:border-slate-800">
+                    <div className="flex flex-wrap items-center gap-2">
+                      {activeOnlineGateway && order.amount > 0 && (
+                        <button
+                          type="button"
+                          disabled={busyKey === `pay-${order.id}`}
+                          onClick={() => void handlePayOnline(order)}
+                          className="h-9 px-4 rounded-lg bg-[#0F766E] hover:bg-[#0D625B] dark:bg-[#14B8A6] text-white font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                        >
+                          <CreditCard className="w-4 h-4" />
+                          <span>
+                            {busyKey === `pay-${order.id}`
+                              ? 'در حال انتقال به درگاه...'
+                              : `پرداخت آنلاین با ${activeOnlineGateway === 'zarinpal' ? 'زرین‌پال' : 'زیبال'}`}
+                          </span>
+                        </button>
+                      )}
+
+                      {activeOnlineGateway && !showCardForm && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setExpandedCardOrders((prev) => ({ ...prev, [order.id]: true }))
+                          }
+                          className="h-9 px-3.5 rounded-lg border border-amber-300 dark:border-amber-800 bg-amber-50/70 dark:bg-amber-950/30 text-amber-900 dark:text-amber-300 font-semibold cursor-pointer"
+                        >
+                          درگاه مشکل دارد؟ پرداخت کارت‌به‌کارت
+                        </button>
+                      )}
+                    </div>
+
+                    {showCardForm && (
+                      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-900/50 p-3.5 space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="font-bold text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
+                            <ShieldAlert className="w-4 h-4 text-[#0F766E] dark:text-[#2DD4BF]" />
+                            <span>ثبت مشخصات واریز کارت‌به‌کارت (بررسی ضدتقلب)</span>
+                          </div>
+                          <span className="text-[11px] text-slate-500 tabular-nums">
+                            تلاش باقی‌مانده: {toPersianDigits(attemptsLeft)} از {toPersianDigits(MAX_CARD_TRACKING_ATTEMPTS)}
+                          </span>
+                        </div>
+
+                        {attemptsLeft <= 0 ? (
+                          <div className="p-3 rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 text-rose-700 dark:text-rose-300 leading-relaxed">
+                            حداکثر تعداد تلاش ثبت کد پیگیری ({toPersianDigits(MAX_CARD_TRACKING_ATTEMPTS)} بار) برای این فاکتور تکمیل شده است. لطفاً از درگاه پرداخت آنلاین استفاده کنید یا با پشتیبانی تماس بگیرید.
+                          </div>
+                        ) : (
+                          <>
+                            <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">
+                              مبلغ دقیق <strong className="text-slate-900 dark:text-slate-100">{formatToman(order.amount)}</strong> را به شماره کارت اعلام‌شده واریز کنید. کد پیگیری تکراری یا نامعتبر به‌صورت خودکار مسدود می‌شود و تأیید نهایی تنها پس از تطبیق با گردش حساب بانکی انجام خواهد شد.
+                            </p>
+
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                              <div className="space-y-1">
+                                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                                  کد پیگیری / شماره مرجع بانکی *
+                                </label>
+                                <input
+                                  type="text"
+                                  inputMode="numeric"
+                                  dir="ltr"
+                                  value={form.trackingRef}
+                                  onChange={(e) =>
+                                    updateFormField(
+                                      order.id,
+                                      'trackingRef',
+                                      normalizeTrackingCode(e.target.value).slice(0, 24)
+                                    )
+                                  }
+                                  placeholder="۶ تا ۲۴ رقم واقعی"
+                                  className="w-full h-9 px-3 rounded-lg bg-white dark:bg-slate-950 border border-[#CBD5E1] dark:border-slate-700 outline-none focus:border-[#14B8A6] tabular-nums"
+                                />
+                              </div>
+
+                              <div className="space-y-1">
+                                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                                  ۴ رقم آخر کارت مبدأ *
+                                </label>
+                                <input
+                                  type="text"
+                                  inputMode="numeric"
+                                  dir="ltr"
+                                  maxLength={4}
+                                  value={form.payerCardLast4}
+                                  onChange={(e) =>
+                                    updateFormField(
+                                      order.id,
+                                      'payerCardLast4',
+                                      normalizeCardLast4(e.target.value)
+                                    )
+                                  }
+                                  placeholder="مثلاً 4821"
+                                  className="w-full h-9 px-3 rounded-lg bg-white dark:bg-slate-950 border border-[#CBD5E1] dark:border-slate-700 outline-none focus:border-[#14B8A6] tabular-nums"
+                                />
+                              </div>
+
+                              <div className="space-y-1">
+                                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                                  نام صاحب کارت واریزکننده *
+                                </label>
+                                <input
+                                  type="text"
+                                  value={form.payerName}
+                                  onChange={(e) => updateFormField(order.id, 'payerName', e.target.value)}
+                                  placeholder="مثلاً علی رضایی"
+                                  className="w-full h-9 px-3 rounded-lg bg-white dark:bg-slate-950 border border-[#CBD5E1] dark:border-slate-700 outline-none focus:border-[#14B8A6]"
+                                />
+                              </div>
+                            </div>
+
+                            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <label className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-dashed border-slate-400 dark:border-slate-600 bg-white dark:bg-slate-950 hover:border-[#14B8A6] text-slate-700 dark:text-slate-200 font-semibold cursor-pointer">
+                                  <ImagePlus className="w-4 h-4 text-[#0F766E] dark:text-[#2DD4BF]" />
+                                  <span>
+                                    {form.receiptImageUrl ? 'تغییر تصویر فیش' : 'پیوست اسکرین‌شات فیش (توصیه‌شده)'}
+                                  </span>
+                                  <input
+                                    type="file"
+                                    accept="image/jpeg,image/png,image/webp"
+                                    onChange={(e) => void handleReceiptFileChange(order.id, e)}
+                                    className="hidden"
+                                  />
+                                </label>
+
+                                {form.receiptImageUrl && (
+                                  <div className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300">
+                                    <img
+                                      src={form.receiptImageUrl}
+                                      alt="فیش واریزی"
+                                      className="w-7 h-7 rounded object-cover border border-emerald-300"
+                                    />
+                                    <span>ضمیمه شد</span>
+                                    <button
+                                      type="button"
+                                      onClick={() => updateFormField(order.id, 'receiptImageUrl', '')}
+                                      className="p-0.5 hover:text-rose-600 cursor-pointer"
+                                      aria-label="حذف تصویر فیش"
+                                    >
+                                      <X className="w-3.5 h-3.5" />
+                                    </button>
+                                  </div>
+                                )}
+                              </div>
+
+                              <button
+                                type="button"
+                                disabled={busyKey === `track-${order.id}`}
+                                onClick={() => void handleSubmitTracking(order.id)}
+                                className="h-9 px-5 rounded-lg bg-[#0F766E] hover:bg-[#0D625B] dark:bg-[#14B8A6] text-white font-bold cursor-pointer disabled:opacity-50"
+                              >
+                                {busyKey === `track-${order.id}` ? 'در حال ثبت و اعتبارسنجی...' : 'ثبت رسید واریز برای تأیید مدیر'}
+                              </button>
+                            </div>
+                          </>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+
   return (
     <div className="space-y-6 text-sm">
       {error && (
         <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 text-xs text-rose-700 dark:text-rose-300">
           {error}
+        </div>
+      )}
+
+      {effectiveFallbackBanner && (
+        <div className="rounded-2xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 p-4 flex items-start justify-between gap-3 text-xs text-amber-950 dark:text-amber-200">
+          <div className="flex items-start gap-2.5 leading-relaxed">
+            <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+            <div className="space-y-1">
+              <div className="font-bold">هدایت به روش پرداخت کارت‌به‌کارت</div>
+              <p>{effectiveFallbackBanner}</p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setLocalFallbackNote(null);
+              onClearFallback?.();
+            }}
+            className="p-1 rounded-lg hover:bg-amber-200/50 dark:hover:bg-amber-900/40 cursor-pointer shrink-0"
+            aria-label="بستن پیام"
+          >
+            <X className="w-4 h-4" />
+          </button>
         </div>
       )}
 
@@ -255,23 +728,23 @@ export const BillingAndPromotionPanel: React.FC<BillingAndPromotionPanelProps> =
         </div>
       </div>
 
-      {/* Payment Mode Notice (Gateway-free ready) */}
+      {/* Payment Mode Notice (Gateway + Card-to-Card Fallback Ready) */}
       <div className="rounded-2xl border border-teal-200/80 dark:border-teal-900/70 bg-teal-50/70 dark:bg-teal-950/30 p-5 space-y-2.5 text-xs">
         <div className="flex items-center gap-2 font-bold text-[#0F766E] dark:text-[#2DD4BF]">
           <CreditCard className="w-4 h-4 shrink-0" />
           <span>
             {activeOnlineGateway
-              ? `روش تسویه فعال: پرداخت آنلاین امن از طریق درگاه ${activeOnlineGateway === 'zarinpal' ? 'زرین‌پال' : 'زیبال'}`
+              ? `روش تسویه فعال: پرداخت آنلاین امن از طریق درگاه ${activeOnlineGateway === 'zarinpal' ? 'زرین‌پال' : 'زیبال'} (با پشتیبان کارت‌به‌کارت در صورت اختلال درگاه)`
               : settings?.requirePaymentBeforePublish
-              ? 'روش تسویه فعلی: کارت‌به‌کارت / تأیید دستی مدیر'
+              ? 'روش تسویه فعلی: کارت‌به‌کارت با تطبیق بانکی مدیر'
               : 'حالت راه‌اندازی اولیه: ثبت آگهی و ارتقا تا فعال‌سازی الزام پرداخت یا درگاه آنلاین در دسترس است'}
           </span>
         </div>
         {settings?.manualCardNumber ? (
           <div className="flex flex-wrap items-center gap-3 pt-1">
             <span className="text-slate-700 dark:text-slate-200">
-              شماره کارت: <strong dir="ltr" className="tabular-nums">{settings.manualCardNumber}</strong>
-              {settings.manualAccountOwner ? ` (${settings.manualAccountOwner})` : ''}
+              شماره کارت رسمی سایت: <strong dir="ltr" className="tabular-nums">{settings.manualCardNumber}</strong>
+              {settings.manualAccountOwner ? ` (به نام ${settings.manualAccountOwner})` : ''}
             </span>
             <button
               type="button"
@@ -279,15 +752,18 @@ export const BillingAndPromotionPanel: React.FC<BillingAndPromotionPanelProps> =
               className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-[#CBD5E1] dark:border-slate-700 font-semibold cursor-pointer"
             >
               <Copy className="w-3.5 h-3.5" />
-              <span>کپی شماره</span>
+              <span>کپی شماره کارت</span>
             </button>
           </div>
         ) : (
           <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
-            هنوز درگاه پرداخت بانکی متصل نشده است. مدیر سایت می‌تواند از «پنل مدیر» شماره کارت، تعرفه‌ها و الزام پرداخت پیش از انتشار را هر زمان فعال کند.
+            شماره کارت واریز هنوز در پنل مدیریت ثبت نشده است. مدیر سایت می‌تواند از بخش «تنظیمات و تعرفه‌ها» شماره کارت و درگاه پرداخت آنلاین را تنظیم کند.
           </p>
         )}
       </div>
+
+      {/* Show unpaid/focused invoices FIRST so users redirected from listing submission see them immediately */}
+      {hasActionableOrders && renderOrdersSection()}
 
       {/* Divar-Style Packages */}
       <div className="space-y-3">
@@ -361,7 +837,12 @@ export const BillingAndPromotionPanel: React.FC<BillingAndPromotionPanelProps> =
               <button
                 key={p.id}
                 type="button"
-                onClick={() => void handleCheckCoupon(p.code, p.appliesTo === 'all' ? 'pelle' : (p.appliesTo as PaymentOrder['orderType']))}
+                onClick={() =>
+                  void handleCheckCoupon(
+                    p.code,
+                    p.appliesTo === 'all' ? 'pelle' : (p.appliesTo as PaymentOrder['orderType'])
+                  )
+                }
                 className="text-right rounded-xl border border-amber-200 dark:border-amber-800 bg-white dark:bg-[#111827] p-3 hover:border-[#14B8A6] transition-colors space-y-1 cursor-pointer"
               >
                 <div className="flex items-center justify-between gap-2">
@@ -553,99 +1034,8 @@ export const BillingAndPromotionPanel: React.FC<BillingAndPromotionPanelProps> =
         )}
       </div>
 
-      {/* Invoices & Tracking Reference Ledger */}
-      <div className="space-y-3">
-        <h3 className="font-bold text-base">سوابق سفارش‌ها و ثبت کد پیگیری</h3>
-        {!billing || billing.orders.length === 0 ? (
-          <div className="rounded-2xl border border-[#E2E8F0] dark:border-[#1E293B] bg-white dark:bg-[#111827] p-6 text-center text-xs text-slate-500">
-            هنوز فاکتور یا سفارش پرداختی ثبت نشده است.
-          </div>
-        ) : (
-          <div className="space-y-3">
-            {billing.orders.map((order) => {
-              const st = ORDER_STATUS_LABEL[order.status] || ORDER_STATUS_LABEL.pending;
-              return (
-                <div
-                  key={order.id}
-                  className="rounded-2xl border border-[#E2E8F0] dark:border-[#1E293B] bg-white dark:bg-[#111827] p-4 space-y-3 text-xs"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="space-y-0.5">
-                      <div className="font-bold text-sm">
-                        {ORDER_TYPE_LABEL[order.orderType]}
-                        {order.listingTitle ? ` — ${order.listingTitle}` : ''}
-                      </div>
-                      <div className="text-slate-500 tabular-nums">
-                        کد سفارش: {order.orderCode} · {order.createdAt}
-                        {order.couponCode ? ` · کد تخفیف: ${order.couponCode}` : ''}
-                      </div>
-                    </div>
-                    <div className="text-left">
-                      <div className="font-extrabold text-sm tabular-nums">{formatToman(order.amount)}</div>
-                      {(order.discountAmount ?? 0) > 0 && (
-                        <div className="text-[11px] text-emerald-700 dark:text-emerald-400 tabular-nums">
-                          تخفیف: {formatToman(order.discountAmount ?? 0)}
-                        </div>
-                      )}
-                      <div className={`font-semibold ${st.cls}`}>{st.text}</div>
-                    </div>
-                  </div>
-
-                  {order.trackingRef && (
-                    <div className="text-slate-500">
-                      کد پیگیری ثبت‌شده: <strong dir="ltr" className="tabular-nums">{order.trackingRef}</strong>
-                    </div>
-                  )}
-                  {order.adminNote && (
-                    <div className="text-slate-600 dark:text-slate-300">
-                      یادداشت مدیر: {order.adminNote}
-                    </div>
-                  )}
-
-                  {(order.status === 'pending' || order.status === 'rejected') && (
-                    <div className="space-y-2 pt-2 border-t border-slate-100 dark:border-slate-800">
-                      {activeOnlineGateway && order.amount > 0 && (
-                        <button
-                          type="button"
-                          disabled={busyKey === `pay-${order.id}`}
-                          onClick={() => void handlePayOnline(order.id)}
-                          className="w-full sm:w-auto h-9 px-4 rounded-lg bg-[#0F766E] hover:bg-[#0D625B] dark:bg-[#14B8A6] text-white font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
-                        >
-                          <CreditCard className="w-4 h-4" />
-                          <span>
-                            {busyKey === `pay-${order.id}`
-                              ? 'در حال انتقال به درگاه...'
-                              : `پرداخت آنلاین با ${activeOnlineGateway === 'zarinpal' ? 'زرین‌پال' : 'زیبال'}`}
-                          </span>
-                        </button>
-                      )}
-                      <div className="flex flex-wrap items-center gap-2">
-                        <input
-                          type="text"
-                          value={trackingInputs[order.id] ?? ''}
-                          onChange={(e) =>
-                            setTrackingInputs((prev) => ({ ...prev, [order.id]: e.target.value }))
-                          }
-                          placeholder="کد پیگیری یا ۴ رقم آخر کارت واریزی"
-                          className="flex-1 min-w-[200px] h-9 px-3 rounded-lg bg-slate-50 dark:bg-slate-900 border border-[#E2E8F0] dark:border-[#1E293B] outline-none tabular-nums"
-                        />
-                        <button
-                          type="button"
-                          disabled={busyKey === `track-${order.id}`}
-                          onClick={() => void handleSubmitTracking(order.id)}
-                          className="h-9 px-4 rounded-lg border border-[#0F766E] text-[#0F766E] dark:border-[#2DD4BF] dark:text-[#2DD4BF] font-bold cursor-pointer disabled:opacity-50"
-                        >
-                          ارسال کد پیگیری دستی
-                        </button>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </div>
+      {/* If no pending/actionable invoices exist, show historical ledger at the bottom */}
+      {!hasActionableOrders && renderOrdersSection()}
     </div>
   );
 };

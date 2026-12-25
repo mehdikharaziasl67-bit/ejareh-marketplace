@@ -149,6 +149,7 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
 
   // Two-click delete confirmations (never window.confirm)
   const [confirmDeleteOrderId, setConfirmDeleteOrderId] = useState<string | null>(null);
+  const [receiptPreviewUrl, setReceiptPreviewUrl] = useState<string | null>(null);
 
   // Blacklist form state
   const [banPhone, setBanPhone] = useState('');
@@ -202,18 +203,23 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
     }
   };
 
-  const handleOrderAction = async (orderId: string, action: 'approve' | 'reject' | 'waive') => {
+  const handleOrderAction = async (
+    orderId: string,
+    action: 'approve' | 'reject' | 'waive',
+    overrideNote?: string
+  ) => {
     setBusyKey(`ord-${orderId}-${action}`);
     setError('');
     try {
-      await apiAdminReviewOrder(orderId, action, orderNotes[orderId]?.trim() || undefined);
+      const note = overrideNote ?? (orderNotes[orderId]?.trim() || undefined);
+      await apiAdminReviewOrder(orderId, action, note);
       await loadOverview();
       onShowToast(
         action === 'approve'
           ? 'پرداخت تأیید و خدمات فعال شد.'
           : action === 'waive'
           ? 'سفارش به‌صورت معاف/رایگان فعال شد.'
-          : 'سفارش رد شد.'
+          : 'سفارش رد شد و به کاربر اطلاع داده شد.'
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'بررسی سفارش ناموفق بود.');
@@ -1170,20 +1176,80 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                     className="rounded-2xl border border-[#E2E8F0] dark:border-[#1E293B] bg-white dark:bg-[#111827] p-4 space-y-3 text-xs"
                   >
                     <div className="flex flex-wrap items-start justify-between gap-3">
-                      <div className="space-y-1">
-                        <div className="font-bold text-sm">
-                          {ORDER_TYPE_LABEL[order.orderType]}
-                          {order.listingTitle ? ` — ${order.listingTitle}` : ''}
+                      <div className="space-y-1.5 min-w-0 flex-1">
+                        <div className="font-bold text-sm flex flex-wrap items-center gap-2">
+                          <span>
+                            {ORDER_TYPE_LABEL[order.orderType]}
+                            {order.listingTitle ? ` — ${order.listingTitle}` : ''}
+                          </span>
+                          {(order.userRejectedOrdersCount ?? 0) > 0 && (
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 dark:bg-rose-950/70 text-rose-700 dark:text-rose-300 border border-rose-300 dark:border-rose-800">
+                              هشدار: {toPersianDigits(order.userRejectedOrdersCount ?? 0)} فیش ردشده قبلی
+                            </span>
+                          )}
                         </div>
                         <div className="text-slate-500 tabular-nums">
                           کاربر: {order.userName || 'نامشخص'} {order.userPhone ? `(${order.userPhone})` : ''} · کد {order.orderCode}
                           {order.couponCode ? ` · کد تخفیف: ${order.couponCode}` : ''}
                         </div>
-                        {order.trackingRef && (
-                          <div className="text-sky-700 dark:text-sky-400 font-semibold">
-                            کد پیگیری واریز: <span dir="ltr" className="tabular-nums">{order.trackingRef}</span>
+                        {order.trackingRef ? (
+                          <div className="rounded-xl bg-sky-50/80 dark:bg-sky-950/30 border border-sky-200/80 dark:border-sky-900/60 p-2.5 space-y-1.5">
+                            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sky-900 dark:text-sky-200 font-semibold">
+                              <span>
+                                کد پیگیری:{' '}
+                                <strong dir="ltr" className="tabular-nums font-mono select-all">
+                                  {order.trackingRef}
+                                </strong>
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  void navigator.clipboard?.writeText(order.trackingRef || '');
+                                  onShowToast('کد پیگیری کپی شد.');
+                                }}
+                                className="px-2 py-0.5 rounded bg-white dark:bg-slate-900 border border-sky-300 dark:border-sky-800 text-[11px] cursor-pointer"
+                              >
+                                کپی کد
+                              </button>
+                              {order.payerCardLast4 && (
+                                <span>
+                                  کارت مبدأ: <strong dir="ltr" className="tabular-nums">****{order.payerCardLast4}</strong>
+                                </span>
+                              )}
+                              {order.payerName && <span>صاحب کارت: <strong>{order.payerName}</strong></span>}
+                              {(order.trackingAttempts ?? 0) > 0 && (
+                                <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                                  (تلاش {toPersianDigits(order.trackingAttempts ?? 0)} از ۳)
+                                </span>
+                              )}
+                            </div>
+                            {order.receiptImageUrl && (
+                              <div className="flex items-center gap-2 pt-1">
+                                <button
+                                  type="button"
+                                  onClick={() => setReceiptPreviewUrl(order.receiptImageUrl || null)}
+                                  className="inline-flex items-center gap-2 px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-sky-300 dark:border-sky-800 text-sky-800 dark:text-sky-300 font-semibold cursor-pointer"
+                                >
+                                  <img
+                                    src={order.receiptImageUrl}
+                                    alt="فیش واریزی"
+                                    className="w-7 h-7 rounded object-cover"
+                                  />
+                                  <span>مشاهده بزرگ تصویر فیش واریزی</span>
+                                </button>
+                              </div>
+                            )}
+                            {order.status === 'awaiting_review' && (
+                              <div className="text-[11px] text-amber-800 dark:text-amber-300">
+                                پیش از تأیید، مبلغ دقیق ({formatToman(order.amount)})، کد پیگیری و ۴ رقم آخر کارت را با پیامک یا گردش حساب بانکی خود تطبیق دهید.
+                              </div>
+                            )}
                           </div>
-                        )}
+                        ) : order.status === 'pending' ? (
+                          <div className="text-[11px] text-amber-700 dark:text-amber-400">
+                            هنوز کد پیگیری واریز توسط کاربر ثبت نشده است.
+                          </div>
+                        ) : null}
                       </div>
                       <div className="text-left space-y-1">
                         <div className="text-sm font-extrabold tabular-nums">{formatToman(order.amount)}</div>
@@ -1207,7 +1273,7 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                             onChange={(e) =>
                               setOrderNotes((prev) => ({ ...prev, [order.id]: e.target.value }))
                             }
-                            placeholder="یادداشت مدیر (اختیاری)"
+                            placeholder="یادداشت مدیر (مثلاً دلیل رد فیش)"
                             className="flex-1 min-w-[180px] h-9 px-3 rounded-lg bg-slate-50 dark:bg-slate-900 border border-[#E2E8F0] dark:border-[#1E293B] outline-none"
                           />
                           <button
@@ -1217,7 +1283,7 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                             className="h-9 px-3.5 rounded-lg bg-[#0F766E] text-white font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
                           >
                             <CheckCircle2 className="w-3.5 h-3.5" />
-                            <span>تأیید پرداخت</span>
+                            <span>تأیید واریز بانکی</span>
                           </button>
                           <button
                             type="button"
@@ -1227,6 +1293,24 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                           >
                             معاف/رایگان
                           </button>
+                          {order.trackingRef && (
+                            <button
+                              type="button"
+                              disabled={busyKey === `ord-${order.id}-reject`}
+                              onClick={() =>
+                                void handleOrderAction(
+                                  order.id,
+                                  'reject',
+                                  orderNotes[order.id]?.trim() ||
+                                    'کد پیگیری یا فیش واریزی با گردش حساب بانکی مطابقت نداشت و رد شد.'
+                                )
+                              }
+                              className="h-9 px-3.5 rounded-lg bg-rose-600 text-white font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                            >
+                              <XCircle className="w-3.5 h-3.5" />
+                              <span>رد (فیش/کد نامعتبر)</span>
+                            </button>
+                          )}
                           <button
                             type="button"
                             disabled={busyKey === `ord-${order.id}-reject`}
@@ -1928,6 +2012,36 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
           )}
         </>
       ) : null}
+
+      {receiptPreviewUrl && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setReceiptPreviewUrl(null)}
+        >
+          <div
+            className="max-w-2xl w-full rounded-2xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 p-4 space-y-3"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="font-bold text-sm">تصویر فیش واریزی کارت‌به‌کارت</div>
+              <button
+                type="button"
+                onClick={() => setReceiptPreviewUrl(null)}
+                className="px-3 py-1 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-semibold cursor-pointer"
+              >
+                بستن
+              </button>
+            </div>
+            <div className="max-h-[75vh] overflow-auto flex justify-center bg-slate-100 dark:bg-slate-900 rounded-xl p-2">
+              <img
+                src={receiptPreviewUrl}
+                alt="تصویر فیش واریزی"
+                className="max-w-full max-h-[70vh] object-contain rounded-lg"
+              />
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

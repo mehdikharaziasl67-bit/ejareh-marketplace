@@ -270,6 +270,11 @@ async function startServer() {
     10 * 60_000,
     'تعداد درخواست اتصال به درگاه زیاد است؛ لطفاً کمی صبر کنید.'
   );
+  const trackingSubmitLimiter = createRateLimiter(
+    8,
+    15 * 60_000,
+    'تعداد تلاش ثبت کد پیگیری کارت‌به‌کارت در ۱۵ دقیقه بیش از حد مجاز است؛ لطفاً کمی صبر کنید.'
+  );
 
   // Public Marketplace Endpoints (Health probe includes live PostgreSQL check; ?strict=1 returns 503 when DB is unreachable)
   app.get('/api/health', async (req, res) => {
@@ -695,7 +700,12 @@ async function startServer() {
     try {
       const user = await getOrCreateUser(req.user!.uid, req.user!.email ?? '', req.user!.name, req.user!.phone);
       const created = await createListingRecord(user.id, parsed.data);
-      res.status(201).json({ id: String(created.id), listing: created });
+      res.status(201).json({
+        id: String(created.id),
+        status: created.status,
+        order: created.order ?? null,
+        listing: created,
+      });
     } catch (error) {
       if (error instanceof Error && error.message === 'BLACKLISTED') {
         res.status(403).json({ error: 'حساب شما به دلیل مسدودی در لیست سیاه مجاز به ثبت آگهی نیست.' });
@@ -1283,17 +1293,30 @@ async function startServer() {
     }
   });
 
-  app.post('/api/orders/:id/tracking', requireAuth, async (req: AuthRequest, res) => {
+  app.post('/api/orders/:id/tracking', trackingSubmitLimiter, requireAuth, async (req: AuthRequest, res) => {
     const orderId = Number(req.params.id);
-    const schema = z.object({ trackingRef: z.string().trim().min(3).max(80) });
+    const schema = z.object({
+      trackingRef: z.string().trim().min(6, 'کد پیگیری بانکی باید حداقل ۶ رقم باشد.').max(40),
+      payerCardLast4: z.string().trim().min(4, '۴ رقم آخر کارت مبدأ الزامی است.').max(10),
+      payerName: z.string().trim().min(3, 'نام صاحب کارت واریزکننده الزامی است.').max(80),
+      receiptImageUrl: z.string().max(600_000).optional().nullable(),
+    });
     const parsed = schema.safeParse(req.body);
     if (!Number.isInteger(orderId) || orderId <= 0 || !parsed.success) {
-      res.status(400).json({ error: 'کد پیگیری معتبر (حداقل ۳ کاراکتر) وارد کنید.' });
+      const firstIssue = parsed.success ? null : parsed.error.issues[0]?.message;
+      res.status(400).json({
+        error: firstIssue || 'مشخصات واریز کارت‌به‌کارت (کد پیگیری ۶ تا ۲۴ رقمی، ۴ رقم آخر کارت و نام صاحب کارت) را کامل وارد کنید.',
+      });
       return;
     }
     try {
       const user = await getOrCreateUser(req.user!.uid, req.user!.email ?? '', req.user!.name, req.user!.phone);
-      const updated = await submitOrderTrackingRef(orderId, user.id, parsed.data.trackingRef);
+      const updated = await submitOrderTrackingRef(orderId, user.id, {
+        trackingRef: parsed.data.trackingRef,
+        payerCardLast4: parsed.data.payerCardLast4,
+        payerName: parsed.data.payerName,
+        receiptImageUrl: parsed.data.receiptImageUrl ?? null,
+      });
       if (!updated) {
         res.status(404).json({ error: 'سفارش یافت نشد.' });
         return;
@@ -1302,6 +1325,22 @@ async function startServer() {
     } catch (error) {
       if (error instanceof Error && error.message === 'ALREADY_SETTLED') {
         res.status(400).json({ error: 'این سفارش قبلاً تسویه یا تأیید شده است.' });
+        return;
+      }
+      if (error instanceof Error && error.message === 'DUPLICATE_TRACKING_REF') {
+        res.status(409).json({
+          error: 'این کد پیگیری قبلاً برای سفارش دیگری ثبت شده است و قابل استفاده مجدد نیست. لطفاً کد پیگیری واقعی و یکتای تراکنش جدید را وارد کنید.',
+        });
+        return;
+      }
+      if (error instanceof Error && error.message === 'MAX_ATTEMPTS_EXCEEDED') {
+        res.status(429).json({
+          error: 'حداکثر تعداد تلاش مجاز (۳ بار) برای ثبت کد پیگیری این فاکتور تکمیل شده است. لطفاً از درگاه پرداخت آنلاین استفاده کنید یا با پشتیبانی تماس بگیرید.',
+        });
+        return;
+      }
+      if (error instanceof Error && error.message.startsWith('VALIDATION:')) {
+        res.status(400).json({ error: error.message.slice('VALIDATION:'.length) });
         return;
       }
       res.status(500).json({ error: error instanceof Error ? error.message : 'خطا در ثبت کد پیگیری' });

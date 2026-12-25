@@ -360,6 +360,10 @@ export const paymentOrders = pgTable('payment_orders', {
   status: text('status').notNull().default('pending'), // 'pending' | 'awaiting_review' | 'paid' | 'rejected' | 'waived'
   paymentMethod: text('payment_method').notNull().default('manual_card'), // 'manual_card' | 'free_quota' | 'gateway_pending' | 'admin_waived'
   trackingRef: text('tracking_ref'),
+  payerCardLast4: text('payer_card_last4'),
+  payerName: text('payer_name'),
+  receiptImageUrl: text('receipt_image_url'),
+  trackingAttempts: integer('tracking_attempts').notNull().default(0),
   adminNote: text('admin_note'),
   paidAt: timestamp('paid_at'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
