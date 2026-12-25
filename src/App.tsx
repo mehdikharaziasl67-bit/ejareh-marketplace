@@ -23,6 +23,7 @@ import {
   apiUpdateRequestStatus,
   fetchCurrentUserData,
   fetchExistingCookieSession,
+  fetchListingDetail,
   fetchMarketplace,
   type OtpVerifyResponse,
 } from './lib/api.ts';
@@ -182,6 +183,14 @@ function buildPathForState(state: {
   }
 }
 
+/** Merge incoming listings into the known-listings cache (newest wins, deduped by id). */
+function mergeListingsById(prev: Listing[], incoming: Listing[]): Listing[] {
+  if (incoming.length === 0) return prev;
+  const byId = new Map(prev.map((l) => [l.id, l]));
+  for (const item of incoming) byId.set(item.id, item);
+  return Array.from(byId.values());
+}
+
 export default function App() {
   const [currentView, setCurrentView] = useState<AppView>('home');
   const [dashboardTab, setDashboardTab] = useState<DashTab>('overview');
@@ -195,6 +204,7 @@ export default function App() {
   const [categories, setCategories] = useState<Category[]>([]);
   const [listings, setListings] = useState<Listing[]>([]);
   const [owners, setOwners] = useState<Record<string, OwnerProfile>>({});
+  const [marketplaceTotal, setMarketplaceTotal] = useState(0);
   const [favorites, setFavorites] = useState<string[]>([]);
   const [requests, setRequests] = useState<RentalRequest[]>([]);
   const [threads, setThreads] = useState<MessageThread[]>([]);
@@ -245,17 +255,21 @@ export default function App() {
     setTimeout(() => setToast(null), 3000);
   };
 
-  // Load 100% of marketplace data directly from PostgreSQL
+  // Load the first marketplace page + categories/showcase from PostgreSQL.
+  // The full catalogue is no longer downloaded up front: search pages fetch
+  // their own pages, and effects below merge favorites/own/detail listings
+  // into the cache on demand.
   const reloadMarketplace = async (hydrateShowcase = true) => {
     try {
-      const data = await fetchMarketplace();
+      const data = await fetchMarketplace({ showcase: hydrateShowcase, page: 1, limit: 24 });
       setCategories(data.categories);
       setListings(data.listings);
       setOwners(data.owners);
+      setMarketplaceTotal(data.pagination?.total ?? data.listings.length);
       if (data.listings.length > 0) {
-        setSelectedListingId((prev) =>
-          prev && data.listings.some((l) => l.id === prev) ? prev : data.listings[0].id
-        );
+        // Keep an existing selection (e.g. deep-link from URL); the detail
+        // effect fetches it if it is not on this page.
+        setSelectedListingId((prev) => (prev ? prev : data.listings[0].id));
       }
       if (hydrateShowcase && !auth.currentUser && !hasCookieSessionRef.current && data.showcase) {
         setFavorites(data.showcase.favorites);
@@ -661,6 +675,13 @@ export default function App() {
     navigate('detail');
   };
 
+  const handleCacheListing = (listing: Listing, owner?: OwnerProfile) => {
+    setListings((prev) => mergeListingsById(prev, [listing]));
+    if (owner) {
+      setOwners((prev) => ({ ...prev, [owner.id]: owner }));
+    }
+  };
+
   const handleStartChat = async (listing: Listing) => {
     if (authUser && /^\d+$/.test(listing.id)) {
       try {
@@ -1029,6 +1050,64 @@ export default function App() {
     [listings, selectedListingId]
   );
 
+  // The app-level listings cache only holds page 1 plus on-demand merges.
+  // These effects backfill it so the dashboard (favorites / my listings)
+  // and the detail view (deep links, refresh) keep working.
+
+  // Favorites that are not in the cache yet (e.g. beyond page 1).
+  useEffect(() => {
+    const knownIds = new Set(listings.map((l) => l.id));
+    const missing = favorites.filter((id) => /^\d+$/.test(id) && !knownIds.has(id));
+    if (missing.length === 0) return;
+    let cancelled = false;
+    fetchMarketplace({ ids: missing.join(',') })
+      .then((data) => {
+        if (cancelled || data.listings.length === 0) return;
+        setListings((prev) => mergeListingsById(prev, data.listings));
+        setOwners((prev) => ({ ...prev, ...data.owners }));
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [favorites, listings]);
+
+  // The signed-in user's own listings, wherever they fall in pagination.
+  const authUserNumericId =
+    authUser?.id && /^\d+$/.test(authUser.id) ? authUser.id : null;
+  useEffect(() => {
+    if (!authUserNumericId) return;
+    let cancelled = false;
+    fetchMarketplace({ ownerId: authUserNumericId, limit: 100 })
+      .then((data) => {
+        if (cancelled || data.listings.length === 0) return;
+        setListings((prev) => mergeListingsById(prev, data.listings));
+        setOwners((prev) => ({ ...prev, ...data.owners }));
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [authUserNumericId]);
+
+  // Detail view for a listing that is not in the cache (deep link / refresh /
+  // direct URL): fetch it (plus similar listings) from the detail endpoint.
+  useEffect(() => {
+    if (currentView !== 'detail' || !selectedListingId || selectedListing) return;
+    if (!/^\d+$/.test(selectedListingId)) return;
+    let cancelled = false;
+    fetchListingDetail(selectedListingId)
+      .then((data) => {
+        if (cancelled) return;
+        setListings((prev) => mergeListingsById(prev, [data.listing, ...data.similarListings]));
+        setOwners((prev) => ({ ...prev, ...data.owners }));
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [currentView, selectedListingId, selectedListing]);
+
   // Sync URL with History API whenever view/route state changes
   useEffect(() => {
     if (!initialRouteHydratedRef.current) return;
@@ -1201,11 +1280,11 @@ export default function App() {
           <SearchResultsView
             key={`${searchQuery}-${searchCategory}-${searchCity}`}
             categories={categories}
-            listings={listings}
             owners={owners}
             favorites={favorites}
             onToggleFavorite={handleToggleFavorite}
             onSelectListing={handleSelectListing}
+            onCacheListing={handleCacheListing}
             initialQuery={searchQuery}
             initialCategory={searchCategory}
             initialCity={searchCity}
@@ -1386,6 +1465,7 @@ export default function App() {
           <HomeView
             categories={categories}
             listings={listings}
+            totalListings={marketplaceTotal}
             owners={owners}
             favorites={favorites}
             onToggleFavorite={handleToggleFavorite}

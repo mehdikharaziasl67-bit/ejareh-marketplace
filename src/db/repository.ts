@@ -1,5 +1,5 @@
 import { randomBytes } from 'crypto';
-import { and, asc, desc, eq, gt, inArray, isNull, lt, ne, or, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gt, ilike, inArray, isNotNull, isNull, lt, lte, ne, or, sql } from 'drizzle-orm';
 import { db } from './index.ts';
 import {
   categories,
@@ -152,203 +152,364 @@ export async function updateUserProfile(
   }
 }
 
-export async function getMarketplaceData() {
-  try {
-    const [catRows, listingRows] = await Promise.all([
-      db.select().from(categories).orderBy(asc(categories.sortOrder)),
-      db
-        .select()
-        .from(listings)
-        .where(eq(listings.status, 'active'))
-        .orderBy(
-          sql`CASE WHEN ${listings.pelleUntil} IS NOT NULL AND ${listings.pelleUntil} > NOW() THEN 0 ELSE 1 END ASC`,
-          sql`COALESCE(${listings.ladderedAt}, ${listings.createdAt}) DESC`
-        ),
-    ]);
+export interface MarketplaceQueryParams {
+  q?: string;
+  category?: string;
+  city?: string;
+  maxPrice?: number;
+  maxDeposit?: number;
+  verifiedOnly?: boolean;
+  condition?: string;
+  rentalUnit?: string;
+  sort?: 'newest' | 'cheapest' | 'popular' | 'highest-rated';
+  page?: number;
+  limit?: number;
+  ids?: number[];
+  ownerId?: number;
+  excludeId?: number;
+  includeShowcase?: boolean;
+}
 
-    // Scope the remaining queries to the active listings actually returned:
+type ListingRow = typeof listings.$inferSelect;
+type UserRow = typeof users.$inferSelect;
+
+type MappedReview = {
+  id: string;
+  authorName: string;
+  authorInitials: string;
+  rating: number;
+  date: string;
+  comment: string;
+  verifiedRental: boolean;
+};
+
+async function fetchSpecsAndReviewsByListing(listingIds: number[]) {
+  const specsByListing = new Map<number, { label: string; value: string }[]>();
+  const reviewsByListing = new Map<number, MappedReview[]>();
+  if (listingIds.length === 0) return { specsByListing, reviewsByListing };
+
+  const [specRows, reviewRows] = await Promise.all([
+    db
+      .select()
+      .from(listingSpecs)
+      .where(inArray(listingSpecs.listingId, listingIds))
+      .orderBy(asc(listingSpecs.sortOrder)),
+    db
+      .select()
+      .from(reviews)
+      .where(inArray(reviews.listingId, listingIds))
+      .orderBy(desc(reviews.createdAt)),
+  ]);
+
+  for (const s of specRows) {
+    const list = specsByListing.get(s.listingId) ?? [];
+    list.push({ label: s.label, value: s.value });
+    specsByListing.set(s.listingId, list);
+  }
+
+  for (const r of reviewRows) {
+    const list = reviewsByListing.get(r.listingId) ?? [];
+    list.push({
+      id: `rv-${r.id}`,
+      authorName: r.authorName,
+      authorInitials: r.authorInitials,
+      rating: r.rating,
+      date: r.dateLabel,
+      comment: r.comment,
+      verifiedRental: r.verifiedRental,
+    });
+    reviewsByListing.set(r.listingId, list);
+  }
+
+  return { specsByListing, reviewsByListing };
+}
+
+function mapListingRow(
+  l: ListingRow,
+  specsByListing: Map<number, { label: string; value: string }[]>,
+  reviewsByListing: Map<number, MappedReview[]>
+) {
+  return {
+    id: String(l.id),
+    title: l.title,
+    categoryId: l.categoryId,
+    city: l.city,
+    neighborhood: l.neighborhood,
+    latitude: typeof l.latitude === 'number' ? l.latitude : undefined,
+    longitude: typeof l.longitude === 'number' ? l.longitude : undefined,
+    priceDaily: Number(l.priceDaily),
+    priceWeekly: l.priceWeekly ? Number(l.priceWeekly) : undefined,
+    priceMonthly: l.priceMonthly ? Number(l.priceMonthly) : undefined,
+    deposit: Number(l.deposit),
+    minDays: l.minDays,
+    maxDays: l.maxDays,
+    condition: l.condition,
+    brand: l.brand ?? undefined,
+    model: l.model ?? undefined,
+    description: l.description,
+    specs: specsByListing.get(l.id) ?? [],
+    rules: Array.isArray(l.rules) ? l.rules : [],
+    deliveryAvailable: l.deliveryAvailable,
+    pickupAvailable: l.pickupAvailable,
+    images: Array.isArray(l.images) ? l.images : [],
+    hasVideo: l.hasVideo,
+    artType: l.artType,
+    ownerId: String(l.ownerId),
+    rating: l.rating,
+    reviewCount: l.reviewCount,
+    postedAgo: formatRelativeFa(l.createdAt),
+    featured: l.featured,
+    recommended: l.recommended,
+    isNew: l.isNew,
+    unavailableDays: Array.isArray(l.unavailableDays) ? l.unavailableDays : [],
+    reviews: reviewsByListing.get(l.id) ?? [],
+    photoCount: Math.max(1, Array.isArray(l.images) ? l.images.length : 1),
+    cancellationPolicy: l.cancellationPolicy,
+    requiredDocs: l.requiredDocs,
+    guaranteeType: l.guaranteeType,
+    lateFeeMultiplier: l.lateFeeMultiplier,
+    itemDeclaredValue: Number(l.itemDeclaredValue),
+    status: l.status,
+    isUrgent: l.isUrgent && (!l.urgentUntil || l.urgentUntil > new Date()),
+    isPelle: Boolean(l.pelleUntil && l.pelleUntil > new Date()),
+    pelleUntil: l.pelleUntil && l.pelleUntil > new Date() ? l.pelleUntil.toISOString() : undefined,
+    ladderCount: l.ladderCount ?? 0,
+    ladderedAt: l.ladderedAt ? l.ladderedAt.toISOString() : undefined,
+    expiresAt: l.expiresAt ? l.expiresAt.toISOString() : undefined,
+    listingFeeAmount: Number(l.listingFeeAmount),
+    paymentStatus: l.paymentStatus,
+  };
+}
+
+function buildMarketplaceOwnersMap(
+  ownerRows: UserRow[],
+  listingRows: ListingRow[],
+  reviewsByListing: Map<number, MappedReview[]>,
+  activeCountsByOwner: Map<number, number>
+) {
+  const listingsByOwner = new Map<number, ListingRow[]>();
+  for (const l of listingRows) {
+    const owned = listingsByOwner.get(l.ownerId) ?? [];
+    owned.push(l);
+    listingsByOwner.set(l.ownerId, owned);
+  }
+
+  const ownersMap: Record<
+    string,
+    {
+      id: string;
+      name: string;
+      avatarInitials: string;
+      avatarBg: string;
+      city: string;
+      memberSince: string;
+      rating: number;
+      reviewCount: number;
+      responseTime: string;
+      verified: boolean;
+      // NOTE: kycStatus / isBlacklisted are intentionally NOT part of the
+      // public marketplace payload (admin-only, via /api/admin/overview).
+      renterRating?: number;
+      renterReviewCount?: number;
+      identityVerifiedAt?: string;
+      activeListingsCount: number;
+      completedRentals: number;
+      online: boolean;
+    }
+  > = {};
+
+  for (const u of ownerRows) {
+    const ownerListings = listingsByOwner.get(u.id) ?? [];
+    const activeCount = activeCountsByOwner.get(u.id) ?? ownerListings.length;
+    const ownerReviews = ownerListings.flatMap((l) => reviewsByListing.get(l.id) ?? []);
+    const avgOwnerRating =
+      ownerReviews.length > 0
+        ? Number(
+            (ownerReviews.reduce((sum, rv) => sum + rv.rating, 0) / ownerReviews.length).toFixed(1)
+          )
+        : ownerListings.length > 0
+        ? Number(
+            (ownerListings.reduce((sum, l) => sum + l.rating, 0) / ownerListings.length).toFixed(1)
+          )
+        : 5;
+    ownersMap[String(u.id)] = {
+      id: String(u.id),
+      name: u.fullName,
+      avatarInitials: u.avatarInitials,
+      avatarBg: u.avatarBg,
+      city: u.city,
+      memberSince: u.memberSince,
+      rating: avgOwnerRating,
+      reviewCount: ownerReviews.length,
+      responseTime: u.responseTime,
+      verified: u.verified,
+      renterRating: u.renterRating,
+      renterReviewCount: u.renterReviewCount,
+      identityVerifiedAt: u.verificationNote ?? undefined,
+      activeListingsCount: activeCount,
+      completedRentals: u.completedRentals,
+      online: true,
+    };
+  }
+
+  return ownersMap;
+}
+
+async function fetchActiveCountsByCategory(): Promise<Map<string, number>> {
+  const rows = await db
+    .select({ categoryId: listings.categoryId, value: count() })
+    .from(listings)
+    .where(eq(listings.status, 'active'))
+    .groupBy(listings.categoryId);
+  return new Map(rows.map((r) => [r.categoryId, Number(r.value)]));
+}
+
+async function fetchActiveCountsByOwner(ownerIds: number[]): Promise<Map<number, number>> {
+  if (ownerIds.length === 0) return new Map<number, number>();
+  const rows = await db
+    .select({ ownerId: listings.ownerId, value: count() })
+    .from(listings)
+    .where(and(eq(listings.status, 'active'), inArray(listings.ownerId, ownerIds)))
+    .groupBy(listings.ownerId);
+  return new Map(rows.map((r) => [r.ownerId, Number(r.value)]));
+}
+
+function buildMarketplaceConditions(params: MarketplaceQueryParams) {
+  const conditions = [eq(listings.status, 'active')];
+
+  if (params.ids && params.ids.length > 0) {
+    conditions.push(inArray(listings.id, params.ids));
+  }
+  if (params.ownerId !== undefined) {
+    conditions.push(eq(listings.ownerId, params.ownerId));
+  }
+  if (params.excludeId !== undefined) {
+    conditions.push(ne(listings.id, params.excludeId));
+  }
+  const q = params.q?.trim();
+  if (q) {
+    // Escape LIKE wildcards so user input cannot widen the match.
+    const pattern = `%${q.replace(/\\/g, '\\\\').replace(/%/g, '\\%').replace(/_/g, '\\_')}%`;
+    const qCondition = or(
+      ilike(listings.title, pattern),
+      ilike(listings.description, pattern),
+      ilike(listings.city, pattern),
+      ilike(listings.neighborhood, pattern),
+      ilike(listings.brand, pattern)
+    );
+    if (qCondition) conditions.push(qCondition);
+  }
+  if (params.category && params.category !== 'all') {
+    conditions.push(eq(listings.categoryId, params.category));
+  }
+  if (params.city && params.city !== 'همه شهرها') {
+    conditions.push(eq(listings.city, params.city));
+  }
+  if (params.maxPrice !== undefined) {
+    conditions.push(lte(listings.priceDaily, params.maxPrice));
+  }
+  if (params.maxDeposit !== undefined) {
+    conditions.push(lte(listings.deposit, params.maxDeposit));
+  }
+  if (params.condition && params.condition !== 'all') {
+    conditions.push(eq(listings.condition, params.condition));
+  }
+  if (params.rentalUnit === 'weekly') {
+    conditions.push(isNotNull(listings.priceWeekly));
+  } else if (params.rentalUnit === 'monthly') {
+    conditions.push(isNotNull(listings.priceMonthly));
+  }
+  if (params.verifiedOnly) {
+    conditions.push(
+      sql`EXISTS (SELECT 1 FROM ${users} WHERE ${users.id} = ${listings.ownerId} AND ${users.verified} = true)`
+    );
+  }
+
+  return conditions;
+}
+
+function buildMarketplaceOrder(sort?: MarketplaceQueryParams['sort']) {
+  const pelleFirst = sql`CASE WHEN ${listings.pelleUntil} IS NOT NULL AND ${listings.pelleUntil} > NOW() THEN 0 ELSE 1 END ASC`;
+  const ladderDesc = sql`COALESCE(${listings.ladderedAt}, ${listings.createdAt}) DESC`;
+  switch (sort) {
+    case 'cheapest':
+      return [asc(listings.priceDaily), ladderDesc];
+    case 'popular':
+      return [desc(listings.reviewCount), ladderDesc];
+    case 'highest-rated':
+      return [desc(listings.rating), ladderDesc];
+    case 'newest':
+      // Mirrors the legacy client-side sort: isNew first, then the
+      // pelle/ladder priority order the rows arrived in.
+      return [desc(listings.isNew), pelleFirst, ladderDesc];
+    default:
+      return [pelleFirst, ladderDesc];
+  }
+}
+
+/**
+ * Marketplace payload with optional server-side search/filter/sort/pagination.
+ *
+ * Backward compatibility: when neither `page` nor `limit` is provided the
+ * full (filtered) result set is returned, exactly as before this refactor —
+ * existing clients (mobile app, smoke test) keep working. Pass `page` and/or
+ * `limit` to get a single page plus `pagination` metadata.
+ */
+export async function getMarketplaceData(params: MarketplaceQueryParams = {}) {
+  try {
+    const whereClause = and(...buildMarketplaceConditions(params));
+    const orderBy = buildMarketplaceOrder(params.sort);
+
+    const paginated = params.page !== undefined || params.limit !== undefined;
+    const limit = paginated ? Math.min(100, Math.max(1, params.limit ?? 24)) : undefined;
+    const page = Math.max(1, params.page ?? 1);
+
+    const [catRows, countRows, countByCat] = await Promise.all([
+      db.select().from(categories).orderBy(asc(categories.sortOrder)),
+      db.select({ value: count() }).from(listings).where(whereClause),
+      fetchActiveCountsByCategory(),
+    ]);
+    const total = Number(countRows[0]?.value ?? 0);
+
+    const listingRows =
+      limit !== undefined
+        ? await db
+            .select()
+            .from(listings)
+            .where(whereClause)
+            .orderBy(...orderBy)
+            .limit(limit)
+            .offset((page - 1) * limit)
+        : await db.select().from(listings).where(whereClause).orderBy(...orderBy);
+
+    // Scope the remaining queries to the listings actually returned:
     // specs/reviews only for those listings, and user rows only for their
     // owners (plus the demo showcase user). Previously every user, spec and
     // review row in the database was loaded on each public request.
     const listingIds = listingRows.map((l) => l.id);
     const ownerIds = Array.from(new Set(listingRows.map((l) => l.ownerId)));
-    const ownerRows = await db
-      .select()
-      .from(users)
-      .where(
-        ownerIds.length > 0
-          ? or(inArray(users.id, ownerIds), eq(users.uid, 'seed-demo-user'))
-          : eq(users.uid, 'seed-demo-user')
-      );
-    const [specRows, reviewRows] =
-      listingIds.length > 0
-        ? await Promise.all([
-            db
-              .select()
-              .from(listingSpecs)
-              .where(inArray(listingSpecs.listingId, listingIds))
-              .orderBy(asc(listingSpecs.sortOrder)),
-            db
-              .select()
-              .from(reviews)
-              .where(inArray(reviews.listingId, listingIds))
-              .orderBy(desc(reviews.createdAt)),
-          ])
-        : [[], []];
+    const [ownerRows, specsAndReviews, activeCountsByOwner] = await Promise.all([
+      db
+        .select()
+        .from(users)
+        .where(
+          ownerIds.length > 0
+            ? or(inArray(users.id, ownerIds), eq(users.uid, 'seed-demo-user'))
+            : eq(users.uid, 'seed-demo-user')
+        ),
+      fetchSpecsAndReviewsByListing(listingIds),
+      fetchActiveCountsByOwner(ownerIds),
+    ]);
+    const { specsByListing, reviewsByListing } = specsAndReviews;
 
-    const specsByListing = new Map<number, { label: string; value: string }[]>();
-    for (const s of specRows) {
-      const list = specsByListing.get(s.listingId) ?? [];
-      list.push({ label: s.label, value: s.value });
-      specsByListing.set(s.listingId, list);
-    }
+    const ownersMap = buildMarketplaceOwnersMap(
+      ownerRows,
+      listingRows,
+      reviewsByListing,
+      activeCountsByOwner
+    );
 
-    const reviewsByListing = new Map<
-      number,
-      {
-        id: string;
-        authorName: string;
-        authorInitials: string;
-        rating: number;
-        date: string;
-        comment: string;
-        verifiedRental: boolean;
-      }[]
-    >();
-    for (const r of reviewRows) {
-      const list = reviewsByListing.get(r.listingId) ?? [];
-      list.push({
-        id: `rv-${r.id}`,
-        authorName: r.authorName,
-        authorInitials: r.authorInitials,
-        rating: r.rating,
-        date: r.dateLabel,
-        comment: r.comment,
-        verifiedRental: r.verifiedRental,
-      });
-      reviewsByListing.set(r.listingId, list);
-    }
-
-    const countByCat = new Map<string, number>();
-    for (const l of listingRows) {
-      countByCat.set(l.categoryId, (countByCat.get(l.categoryId) ?? 0) + 1);
-    }
-
-    const ownersMap: Record<
-      string,
-      {
-        id: string;
-        name: string;
-        avatarInitials: string;
-        avatarBg: string;
-        city: string;
-        memberSince: string;
-        rating: number;
-        reviewCount: number;
-        responseTime: string;
-        verified: boolean;
-        // NOTE: kycStatus / isBlacklisted are intentionally NOT part of the
-        // public marketplace payload (admin-only, via /api/admin/overview).
-        renterRating?: number;
-        renterReviewCount?: number;
-        identityVerifiedAt?: string;
-        activeListingsCount: number;
-        completedRentals: number;
-        online: boolean;
-      }
-    > = {};
-
-    const listingsByOwner = new Map<number, typeof listingRows>();
-    for (const l of listingRows) {
-      const owned = listingsByOwner.get(l.ownerId) ?? [];
-      owned.push(l);
-      listingsByOwner.set(l.ownerId, owned);
-    }
-
-    for (const u of ownerRows) {
-      const ownerListings = listingsByOwner.get(u.id) ?? [];
-      const activeCount = ownerListings.length;
-      const ownerReviews = ownerListings.flatMap((l) => reviewsByListing.get(l.id) ?? []);
-      const avgOwnerRating =
-        ownerReviews.length > 0
-          ? Number(
-              (ownerReviews.reduce((sum, rv) => sum + rv.rating, 0) / ownerReviews.length).toFixed(1)
-            )
-          : ownerListings.length > 0
-          ? Number(
-              (ownerListings.reduce((sum, l) => sum + l.rating, 0) / ownerListings.length).toFixed(1)
-            )
-          : 5;
-      ownersMap[String(u.id)] = {
-        id: String(u.id),
-        name: u.fullName,
-        avatarInitials: u.avatarInitials,
-        avatarBg: u.avatarBg,
-        city: u.city,
-        memberSince: u.memberSince,
-        rating: avgOwnerRating,
-        reviewCount: ownerReviews.length,
-        responseTime: u.responseTime,
-        verified: u.verified,
-        renterRating: u.renterRating,
-        renterReviewCount: u.renterReviewCount,
-        identityVerifiedAt: u.verificationNote ?? undefined,
-        activeListingsCount: activeCount,
-        completedRentals: u.completedRentals,
-        online: true,
-      };
-    }
-
-    const mappedListings = listingRows.map((l) => ({
-      id: String(l.id),
-      title: l.title,
-      categoryId: l.categoryId,
-      city: l.city,
-      neighborhood: l.neighborhood,
-      latitude: typeof l.latitude === 'number' ? l.latitude : undefined,
-      longitude: typeof l.longitude === 'number' ? l.longitude : undefined,
-      priceDaily: Number(l.priceDaily),
-      priceWeekly: l.priceWeekly ? Number(l.priceWeekly) : undefined,
-      priceMonthly: l.priceMonthly ? Number(l.priceMonthly) : undefined,
-      deposit: Number(l.deposit),
-      minDays: l.minDays,
-      maxDays: l.maxDays,
-      condition: l.condition,
-      brand: l.brand ?? undefined,
-      model: l.model ?? undefined,
-      description: l.description,
-      specs: specsByListing.get(l.id) ?? [],
-      rules: Array.isArray(l.rules) ? l.rules : [],
-      deliveryAvailable: l.deliveryAvailable,
-      pickupAvailable: l.pickupAvailable,
-      images: Array.isArray(l.images) ? l.images : [],
-      hasVideo: l.hasVideo,
-      artType: l.artType,
-      ownerId: String(l.ownerId),
-      rating: l.rating,
-      reviewCount: l.reviewCount,
-      postedAgo: formatRelativeFa(l.createdAt),
-      featured: l.featured,
-      recommended: l.recommended,
-      isNew: l.isNew,
-      unavailableDays: Array.isArray(l.unavailableDays) ? l.unavailableDays : [],
-      reviews: reviewsByListing.get(l.id) ?? [],
-      photoCount: Math.max(1, Array.isArray(l.images) ? l.images.length : 1),
-      cancellationPolicy: l.cancellationPolicy,
-      requiredDocs: l.requiredDocs,
-      guaranteeType: l.guaranteeType,
-      lateFeeMultiplier: l.lateFeeMultiplier,
-      itemDeclaredValue: Number(l.itemDeclaredValue),
-      status: l.status,
-      isUrgent: l.isUrgent && (!l.urgentUntil || l.urgentUntil > new Date()),
-      isPelle: Boolean(l.pelleUntil && l.pelleUntil > new Date()),
-      pelleUntil: l.pelleUntil && l.pelleUntil > new Date() ? l.pelleUntil.toISOString() : undefined,
-      ladderCount: l.ladderCount ?? 0,
-      ladderedAt: l.ladderedAt ? l.ladderedAt.toISOString() : undefined,
-      expiresAt: l.expiresAt ? l.expiresAt.toISOString() : undefined,
-      listingFeeAmount: Number(l.listingFeeAmount),
-      paymentStatus: l.paymentStatus,
-    }));
+    const mappedListings = listingRows.map((l) => mapListingRow(l, specsByListing, reviewsByListing));
 
     const mappedCategories = catRows.map((c) => ({
       id: c.id,
@@ -366,7 +527,7 @@ export async function getMarketplaceData() {
       conversations: [] as Awaited<ReturnType<typeof getUserConversations>>,
     };
 
-    if (demoUser) {
+    if (demoUser && params.includeShowcase) {
       const [demoFavs, demoDash, demoConvs] = await Promise.all([
         getFavoriteListingIds(demoUser.id),
         getUserRequestsAndNotifications(demoUser.id),
@@ -385,9 +546,67 @@ export async function getMarketplaceData() {
       owners: ownersMap,
       listings: mappedListings,
       showcase,
+      pagination: {
+        page,
+        limit: limit ?? total,
+        total,
+        totalPages: limit ? Math.max(1, Math.ceil(total / limit)) : 1,
+      },
     };
   } catch (error) {
     handleDbError('getMarketplaceData', error);
+  }
+}
+
+/** Single active listing with its owner and similar listings (detail view / deep links). */
+export async function getListingDetailData(listingId: number) {
+  try {
+    const [row] = await db
+      .select()
+      .from(listings)
+      .where(and(eq(listings.id, listingId), eq(listings.status, 'active')))
+      .limit(1);
+    if (!row) return null;
+
+    const orderBy = buildMarketplaceOrder(undefined);
+    let similarRows = await db
+      .select()
+      .from(listings)
+      .where(
+        and(
+          eq(listings.status, 'active'),
+          eq(listings.categoryId, row.categoryId),
+          ne(listings.id, row.id)
+        )
+      )
+      .orderBy(...orderBy)
+      .limit(8);
+    if (similarRows.length === 0) {
+      similarRows = await db
+        .select()
+        .from(listings)
+        .where(and(eq(listings.status, 'active'), ne(listings.id, row.id)))
+        .orderBy(...orderBy)
+        .limit(8);
+    }
+
+    const allRows = [row, ...similarRows];
+    const listingIds = allRows.map((l) => l.id);
+    const ownerIds = Array.from(new Set(allRows.map((l) => l.ownerId)));
+    const [specsAndReviews, ownerRows, activeCountsByOwner] = await Promise.all([
+      fetchSpecsAndReviewsByListing(listingIds),
+      db.select().from(users).where(inArray(users.id, ownerIds)),
+      fetchActiveCountsByOwner(ownerIds),
+    ]);
+    const { specsByListing, reviewsByListing } = specsAndReviews;
+
+    return {
+      listing: mapListingRow(row, specsByListing, reviewsByListing),
+      similarListings: similarRows.map((l) => mapListingRow(l, specsByListing, reviewsByListing)),
+      owners: buildMarketplaceOwnersMap(ownerRows, allRows, reviewsByListing, activeCountsByOwner),
+    };
+  } catch (error) {
+    handleDbError('getListingDetailData', error);
   }
 }
 

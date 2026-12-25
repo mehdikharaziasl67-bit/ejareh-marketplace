@@ -91,6 +91,13 @@ async function smartAuthFetch(url: string, options: RequestInit = {}): Promise<R
   return fetchWithTimeout(url, { ...options, credentials: 'include', headers });
 }
 
+export interface MarketplacePagination {
+  page: number;
+  limit: number;
+  total: number;
+  totalPages: number;
+}
+
 export interface MarketplacePayload {
   categories: Category[];
   owners: Record<string, OwnerProfile>;
@@ -101,6 +108,31 @@ export interface MarketplacePayload {
     notifications: NotificationItem[];
     conversations: MessageThread[];
   };
+  pagination?: MarketplacePagination;
+}
+
+export interface MarketplaceQuery {
+  q?: string;
+  category?: string;
+  city?: string;
+  maxPrice?: number;
+  maxDeposit?: number;
+  verifiedOnly?: boolean;
+  condition?: string;
+  rentalUnit?: string;
+  sort?: 'newest' | 'cheapest' | 'popular' | 'highest-rated';
+  page?: number;
+  limit?: number;
+  ids?: string;
+  ownerId?: string;
+  excludeId?: string;
+  showcase?: boolean;
+}
+
+export interface ListingDetailPayload {
+  listing: Listing;
+  similarListings: Listing[];
+  owners: Record<string, OwnerProfile>;
 }
 
 export interface UserBootstrapPayload {
@@ -189,10 +221,39 @@ export async function apiLogoutAll(): Promise<void> {
   }
 }
 
-export async function fetchMarketplace(): Promise<MarketplacePayload> {
-  const res = await fetchWithTimeout('/api/marketplace');
+export async function fetchMarketplace(params: MarketplaceQuery = {}): Promise<MarketplacePayload> {
+  const query = new URLSearchParams();
+  const setIfPresent = (key: string, value: string | number | boolean | undefined) => {
+    if (value !== undefined && value !== '') query.set(key, String(value));
+  };
+  setIfPresent('q', params.q?.trim() || undefined);
+  setIfPresent('category', params.category);
+  setIfPresent('city', params.city);
+  setIfPresent('maxPrice', params.maxPrice);
+  setIfPresent('maxDeposit', params.maxDeposit);
+  if (params.verifiedOnly) query.set('verifiedOnly', '1');
+  setIfPresent('condition', params.condition);
+  setIfPresent('rentalUnit', params.rentalUnit);
+  setIfPresent('sort', params.sort);
+  setIfPresent('page', params.page);
+  setIfPresent('limit', params.limit);
+  setIfPresent('ids', params.ids);
+  setIfPresent('ownerId', params.ownerId);
+  setIfPresent('excludeId', params.excludeId);
+  if (params.showcase) query.set('showcase', '1');
+
+  const queryString = query.toString();
+  const res = await fetchWithTimeout(`/api/marketplace${queryString ? `?${queryString}` : ''}`);
   if (!res.ok) {
     throw new Error('دریافت لیست کالاها از سرور ناموفق بود.');
+  }
+  return res.json();
+}
+
+export async function fetchListingDetail(id: string): Promise<ListingDetailPayload> {
+  const res = await fetchWithTimeout(`/api/listings/${encodeURIComponent(id)}`);
+  if (!res.ok) {
+    throw new Error('دریافت اطلاعات آگهی از سرور ناموفق بود.');
   }
   return res.json();
 }

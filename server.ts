@@ -19,6 +19,7 @@ import {
   deleteOtpChallenge,
   getFavoriteListingIds,
   getLatestOtpForPhone,
+  getListingDetailData,
   getMarketplaceData,
   getOrCreateConversationRecord,
   getOrCreateUser,
@@ -479,13 +480,75 @@ async function startServer() {
     }
   });
 
-  app.get('/api/marketplace', async (_req, res) => {
+  app.get('/api/marketplace', async (req, res) => {
     try {
-      const data = await getMarketplaceData();
+      const parseIntParam = (value: unknown): number | undefined => {
+        if (typeof value !== 'string' || value.trim() === '') return undefined;
+        const parsed = Number(value);
+        return Number.isFinite(parsed) ? Math.trunc(parsed) : undefined;
+      };
+      const strParam = (value: unknown): string | undefined =>
+        typeof value === 'string' && value.trim() !== '' ? value : undefined;
+
+      const page = parseIntParam(req.query['page']);
+      const limitRaw = parseIntParam(req.query['limit']);
+      const paginated = page !== undefined || limitRaw !== undefined;
+      const sort = (['newest', 'cheapest', 'popular', 'highest-rated'] as const).find(
+        (s) => s === strParam(req.query['sort'])
+      );
+
+      const idsRaw = strParam(req.query['ids']);
+      const ids = idsRaw
+        ? idsRaw
+            .split(',')
+            .map((part) => Number(part.trim()))
+            .filter((n) => Number.isInteger(n) && n > 0)
+            .slice(0, 100)
+        : undefined;
+
+      const data = await getMarketplaceData({
+        q: strParam(req.query['q']),
+        category: strParam(req.query['category']),
+        city: strParam(req.query['city']),
+        maxPrice: parseIntParam(req.query['maxPrice']),
+        maxDeposit: parseIntParam(req.query['maxDeposit']),
+        verifiedOnly: req.query['verifiedOnly'] === '1' || req.query['verifiedOnly'] === 'true',
+        condition: strParam(req.query['condition']),
+        rentalUnit: strParam(req.query['rentalUnit']),
+        sort,
+        page,
+        limit: limitRaw !== undefined ? Math.min(100, Math.max(1, limitRaw)) : undefined,
+        ids: ids && ids.length > 0 ? ids : undefined,
+        ownerId: parseIntParam(req.query['ownerId']),
+        excludeId: parseIntParam(req.query['excludeId']),
+        // Showcase (demo data) is included for the legacy bare call and when
+        // explicitly requested, but skipped on paginated/search requests.
+        includeShowcase: req.query['showcase'] === '1' || (!paginated && req.query['showcase'] !== '0'),
+      });
       res.json(data);
     } catch (error) {
       res.status(500).json({
         error: getSafeClientErrorMessage(error, 'خطای سرور در دریافت اطلاعات بازار'),
+      });
+    }
+  });
+
+  app.get('/api/listings/:id', async (req, res) => {
+    try {
+      const id = Number(req.params['id']);
+      if (!Number.isInteger(id) || id <= 0) {
+        res.status(404).json({ error: 'این آگهی یافت نشد.' });
+        return;
+      }
+      const data = await getListingDetailData(id);
+      if (!data) {
+        res.status(404).json({ error: 'این آگهی یافت نشد.' });
+        return;
+      }
+      res.json(data);
+    } catch (error) {
+      res.status(500).json({
+        error: getSafeClientErrorMessage(error, 'خطای سرور در دریافت اطلاعات آگهی'),
       });
     }
   });

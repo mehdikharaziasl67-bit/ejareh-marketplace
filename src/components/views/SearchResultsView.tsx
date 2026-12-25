@@ -1,5 +1,7 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  ChevronLeft,
+  ChevronRight,
   Grid2x2,
   List,
   RotateCcw,
@@ -7,6 +9,7 @@ import {
   SlidersHorizontal,
   X,
 } from 'lucide-react';
+import { fetchMarketplace } from '../../lib/api';
 import { IRAN_CITIES, IRAN_PROVINCES } from '../../constants/iranCities';
 import type {
   Category,
@@ -22,11 +25,12 @@ import { ListingCard } from '../ui/ListingCard';
 
 interface SearchResultsViewProps {
   categories: Category[];
-  listings: Listing[];
   owners: Record<string, OwnerProfile>;
   favorites: string[];
   onToggleFavorite: (id: string) => void;
   onSelectListing: (id: string) => void;
+  /** Seeds the selected listing into the app-level cache (instant detail view). */
+  onCacheListing?: (listing: Listing, owner?: OwnerProfile) => void;
   initialQuery: string;
   initialCategory: CategoryId | 'all';
   initialCity: string;
@@ -38,11 +42,11 @@ type SortKey = 'newest' | 'cheapest' | 'popular' | 'highest-rated';
 
 export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
   categories,
-  listings,
   owners,
   favorites,
   onToggleFavorite,
   onSelectListing,
+  onCacheListing,
   initialQuery,
   initialCategory,
   initialCity,
@@ -76,31 +80,90 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
     setSortBy('newest');
   };
 
-  const filteredListings = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    const list = listings.filter((item) => {
-      if (q) {
-        const hay = `${item.title} ${item.description} ${item.city} ${item.neighborhood} ${item.brand ?? ''}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      if (categoryId !== 'all' && item.categoryId !== categoryId) return false;
-      if (city !== 'همه شهرها' && item.city !== city) return false;
-      if (item.priceDaily > maxPrice) return false;
-      if (item.deposit > maxDeposit) return false;
-      if (verifiedOnly && !owners[item.ownerId]?.verified) return false;
-      if (condition !== 'all' && item.condition !== condition) return false;
-      if (rentalUnit === 'weekly' && !item.priceWeekly) return false;
-      if (rentalUnit === 'monthly' && !item.priceMonthly) return false;
-      return true;
-    });
+  // --- Server-side search/filter/sort/pagination ---
+  // Results come from GET /api/marketplace with query params; this view no
+  // longer downloads (or filters) the whole catalogue client-side.
+  const PAGE_SIZE = 24;
+  const [results, setResults] = useState<Listing[]>([]);
+  const [pageOwners, setPageOwners] = useState<Record<string, OwnerProfile>>({});
+  const [total, setTotal] = useState(0);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [loading, setLoading] = useState(true);
+  const [fetchFailed, setFetchFailed] = useState(false);
+  const [debouncedQuery, setDebouncedQuery] = useState(initialQuery);
+  const requestIdRef = useRef(0);
+  const lastFiltersKeyRef = useRef('');
 
-    return list.sort((a, b) => {
-      if (sortBy === 'cheapest') return a.priceDaily - b.priceDaily;
-      if (sortBy === 'highest-rated') return b.rating - a.rating;
-      if (sortBy === 'popular') return b.reviewCount - a.reviewCount;
-      return (b.isNew ? 1 : 0) - (a.isNew ? 1 : 0);
-    });
-  }, [listings, query, categoryId, city, maxPrice, maxDeposit, verifiedOnly, condition, rentalUnit, sortBy, owners]);
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedQuery(query), 250);
+    return () => clearTimeout(timer);
+  }, [query]);
+
+  const fetchPage = useCallback(
+    async (pageToLoad: number) => {
+      const requestId = ++requestIdRef.current;
+      setLoading(true);
+      try {
+        const data = await fetchMarketplace({
+          q: debouncedQuery.trim() || undefined,
+          category: categoryId !== 'all' ? categoryId : undefined,
+          city: city !== 'همه شهرها' ? city : undefined,
+          maxPrice,
+          maxDeposit,
+          verifiedOnly: verifiedOnly || undefined,
+          condition: condition !== 'all' ? condition : undefined,
+          rentalUnit,
+          sort: sortBy,
+          page: pageToLoad,
+          limit: PAGE_SIZE,
+        });
+        if (requestId !== requestIdRef.current) return; // stale response
+        setResults(data.listings);
+        setPageOwners(data.owners);
+        setTotal(data.pagination?.total ?? data.listings.length);
+        setFetchFailed(false);
+      } catch {
+        if (requestId !== requestIdRef.current) return;
+        setFetchFailed(true);
+      } finally {
+        if (requestId === requestIdRef.current) setLoading(false);
+      }
+    },
+    [debouncedQuery, categoryId, city, rentalUnit, maxPrice, maxDeposit, verifiedOnly, condition, sortBy]
+  );
+
+  const filtersKey = [
+    debouncedQuery,
+    categoryId,
+    city,
+    rentalUnit,
+    maxPrice,
+    maxDeposit,
+    verifiedOnly,
+    condition,
+    sortBy,
+  ].join('|');
+
+  useEffect(() => {
+    const filtersChanged = lastFiltersKeyRef.current !== filtersKey;
+    if (filtersChanged) {
+      lastFiltersKeyRef.current = filtersKey;
+      if (currentPage !== 1) {
+        setCurrentPage(1);
+        return; // the page-change run below fetches page 1
+      }
+    }
+    void fetchPage(currentPage);
+  }, [filtersKey, currentPage, fetchPage]);
+
+  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const effectiveOwners = { ...owners, ...pageOwners };
+
+  const handleSelect = (id: string) => {
+    const item = results.find((r) => r.id === id);
+    if (item) onCacheListing?.(item, effectiveOwners[item.ownerId]);
+    onSelectListing(id);
+  };
 
   const filterBody = (
     <div className="space-y-6 text-sm">
@@ -329,7 +392,7 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="text-sm text-slate-600 dark:text-slate-400">
               <strong className="text-[#111827] dark:text-white tabular-nums">
-                {toPersianDigits(filteredListings.length)}
+                {toPersianDigits(total)}
               </strong>{' '}
               کالا برای اجاره پیدا شد
             </div>
@@ -404,7 +467,26 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
                 </div>
               ))}
             </div>
-          ) : filteredListings.length === 0 ? (
+          ) : loading && results.length === 0 ? (
+            <div className="rounded-2xl border border-[#E2E8F0] dark:border-[#1E293B] bg-white dark:bg-[#111827] p-12 text-center space-y-4">
+              <div className="w-14 h-14 rounded-full border-2 border-slate-200 dark:border-slate-700 border-t-[#0F766E] animate-spin mx-auto" />
+              <p className="text-sm text-slate-500 dark:text-slate-400">در حال بارگذاری آگهی‌ها…</p>
+            </div>
+          ) : fetchFailed && results.length === 0 ? (
+            <div className="rounded-2xl border border-[#E2E8F0] dark:border-[#1E293B] bg-white dark:bg-[#111827] p-12 text-center space-y-4">
+              <h3 className="text-lg font-bold">دریافت نتایج با خطا مواجه شد</h3>
+              <p className="text-sm text-slate-500 dark:text-slate-400 max-w-md mx-auto">
+                اتصال به سرور برقرار نشد. لطفاً دوباره تلاش کنید.
+              </p>
+              <button
+                type="button"
+                onClick={() => void fetchPage(currentPage)}
+                className="px-5 py-2.5 rounded-xl bg-[#0F766E] text-white text-sm font-semibold cursor-pointer"
+              >
+                تلاش دوباره
+              </button>
+            </div>
+          ) : results.length === 0 ? (
             <div className="rounded-2xl border border-[#E2E8F0] dark:border-[#1E293B] bg-white dark:bg-[#111827] p-12 text-center space-y-4">
               <div className="w-14 h-14 rounded-2xl bg-slate-100 dark:bg-slate-800 text-slate-400 mx-auto flex items-center justify-center">
                 <Search className="w-7 h-7" />
@@ -422,48 +504,74 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
               </button>
             </div>
           ) : compactMobile ? (
-            <div className="space-y-3">
-              {filteredListings.map((item) => (
+            <div className={`space-y-3 ${loading ? 'opacity-60 pointer-events-none' : ''}`}>
+              {results.map((item) => (
                 <ListingCard
                   key={item.id}
                   listing={item}
-                  owner={owners[item.ownerId]}
+                  owner={effectiveOwners[item.ownerId]}
                   isFavorite={favorites.includes(item.id)}
                   onToggleFavorite={onToggleFavorite}
-                  onSelect={onSelectListing}
+                  onSelect={handleSelect}
                   layout="mobile-horizontal"
                   concept={concept}
                 />
               ))}
             </div>
           ) : viewMode === 'list' ? (
-            <div className="space-y-4">
-              {filteredListings.map((item) => (
+            <div className={`space-y-4 ${loading ? 'opacity-60 pointer-events-none' : ''}`}>
+              {results.map((item) => (
                 <ListingCard
                   key={item.id}
                   listing={item}
-                  owner={owners[item.ownerId]}
+                  owner={effectiveOwners[item.ownerId]}
                   isFavorite={favorites.includes(item.id)}
                   onToggleFavorite={onToggleFavorite}
-                  onSelect={onSelectListing}
+                  onSelect={handleSelect}
                   layout="list"
                   concept={concept}
                 />
               ))}
             </div>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-5">
-              {filteredListings.map((item) => (
+            <div className={`grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-5 ${loading ? 'opacity-60 pointer-events-none' : ''}`}>
+              {results.map((item) => (
                 <ListingCard
                   key={item.id}
                   listing={item}
-                  owner={owners[item.ownerId]}
+                  owner={effectiveOwners[item.ownerId]}
                   isFavorite={favorites.includes(item.id)}
                   onToggleFavorite={onToggleFavorite}
-                  onSelect={onSelectListing}
+                  onSelect={handleSelect}
                   concept={concept}
                 />
               ))}
+            </div>
+          )}
+
+          {totalPages > 1 && (
+            <div className="flex items-center justify-center gap-3 pt-2">
+              <button
+                type="button"
+                disabled={currentPage <= 1 || loading}
+                onClick={() => setCurrentPage((prev) => Math.max(1, prev - 1))}
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-[#E2E8F0] dark:border-[#1E293B] bg-white dark:bg-[#111827] text-xs font-semibold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                <ChevronRight className="w-4 h-4" />
+                صفحه قبلی
+              </button>
+              <span className="text-sm tabular-nums text-slate-600 dark:text-slate-300">
+                صفحه {toPersianDigits(currentPage)} از {toPersianDigits(totalPages)}
+              </span>
+              <button
+                type="button"
+                disabled={currentPage >= totalPages || loading}
+                onClick={() => setCurrentPage((prev) => Math.min(totalPages, prev + 1))}
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-[#E2E8F0] dark:border-[#1E293B] bg-white dark:bg-[#111827] text-xs font-semibold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                صفحه بعدی
+                <ChevronLeft className="w-4 h-4" />
+              </button>
             </div>
           )}
         </div>
@@ -494,7 +602,7 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
                 onClick={() => setSheetOpen(false)}
                 className="w-full py-3 rounded-xl bg-[#0F766E] hover:bg-[#0D625B] text-white text-sm font-bold cursor-pointer"
               >
-                نمایش {toPersianDigits(filteredListings.length)} نتیجه
+                نمایش {toPersianDigits(total)} نتیجه
               </button>
             </div>
           </div>

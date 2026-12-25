@@ -106,6 +106,42 @@ async function main() {
   const firstListing = market.body?.listings?.[0];
   check('marketplace: آگهی نمونه تصویر و مشخصات دارد', Boolean(firstListing?.images?.length && firstListing?.specs !== undefined), firstListing?.title ?? '');
 
+  // Server-side pagination + search + single-listing detail
+  const paged = await get('/api/marketplace?page=1&limit=2');
+  check(
+    'marketplace صفحه‌بندی سروری (page/limit + متادیتا)',
+    paged.status === 200 &&
+      paged.body?.pagination?.page === 1 &&
+      paged.body?.pagination?.total >= 6 &&
+      Array.isArray(paged.body?.listings) &&
+      paged.body.listings.length <= 2,
+    `total=${paged.body?.pagination?.total} totalPages=${paged.body?.pagination?.totalPages}`
+  );
+
+  const searchWord = String(firstListing?.title ?? '').split(' ')[0];
+  const searched = searchWord ? await get(`/api/marketplace?q=${encodeURIComponent(searchWord)}&limit=50`) : null;
+  check(
+    'marketplace جستجوی متنی سروری (q)',
+    Boolean(searched?.body?.listings?.some((l: any) => l.id === firstListing?.id)),
+    `q=${searchWord}`
+  );
+
+  const cheapest = await get('/api/marketplace?sort=cheapest&limit=3');
+  check(
+    'marketplace مرتب‌سازی سروری (cheapest)',
+    Boolean(
+      cheapest.body?.listings?.length >= 2 &&
+        cheapest.body.listings[0].priceDaily <= cheapest.body.listings[1].priceDaily
+    )
+  );
+
+  const detail = firstListing?.id ? await get(`/api/listings/${firstListing.id}`) : null;
+  check(
+    'جزئیات آگهی (GET /api/listings/:id + مشابه‌ها)',
+    Boolean(detail?.status === 200 && detail.body?.listing?.id === firstListing?.id && Array.isArray(detail.body?.similarListings)),
+    firstListing?.title ?? ''
+  );
+
   const cms = await get('/api/cms');
   check(
     'cms: تنظیمات، قوانین و مقالات',

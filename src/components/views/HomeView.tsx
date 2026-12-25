@@ -25,6 +25,8 @@ import { ListingCard } from '../ui/ListingCard';
 interface HomeViewProps {
   categories: Category[];
   listings: Listing[];
+  /** Total active listings server-side (listings prop may be a single page). */
+  totalListings?: number;
   owners: Record<string, OwnerProfile>;
   favorites: string[];
   onToggleFavorite: (id: string) => void;
@@ -44,6 +46,7 @@ interface HomeViewProps {
 export const HomeView: React.FC<HomeViewProps> = ({
   categories,
   listings,
+  totalListings,
   owners,
   favorites,
   onToggleFavorite,
@@ -459,7 +462,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
             onClick={() => onSearchSubmit({ query: '', categoryId: 'all', city: 'همه شهرها' })}
             className="inline-flex items-center gap-2 px-6 py-3 rounded-xl border border-[#CBD5E1] dark:border-[#334155] hover:border-[#0F766E] text-sm font-semibold transition-colors cursor-pointer"
           >
-            <span>مشاهده تمامی {toPersianDigits(listings.length)} آگهی</span>
+            <span>مشاهده تمامی {toPersianDigits(totalListings ?? listings.length)} آگهی</span>
             <ArrowLeft className="w-4 h-4" />
           </button>
         </div>
