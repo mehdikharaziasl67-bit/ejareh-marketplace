@@ -559,7 +559,7 @@ export async function createPromotionOrPackageOrder(
   if (input.couponCode && input.couponCode.trim()) {
     const check = await validateAndComputeDiscount(userId, input.couponCode, input.orderType, baseAmount);
     if (!check.valid) {
-      throw new Error(`COUPON:${check.error}`);
+      throw new Error(`COUPON:${'error' in check ? check.error : 'کد تخفیف نامعتبر است.'}`);
     }
     appliedCoupon = {
       discountCodeId: check.discountCodeId,
@@ -662,7 +662,7 @@ export async function submitOrderTrackingRef(
 
   const check = validateCardTransferSubmission(payload);
   if (!check.valid) {
-    throw new Error(`VALIDATION:${check.error}`);
+    throw new Error(`VALIDATION:${'error' in check ? check.error : 'اطلاعات پرداخت نامعتبر است.'}`);
   }
 
   // Prevent reusing any tracking code already attached to another paid/waived/awaiting_review order

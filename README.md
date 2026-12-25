@@ -80,6 +80,7 @@ CI گیت‌هاب (`.github/workflows/ci.yml`) روی هر push/pull request، 
 ```
 server.ts                  # بوت‌استرپ سرور: میدل‌ور امنیتی/CORS، صف پیامک، sweep انقضای آگهی‌ها و سرو فرانت
 src/server/                # ماژول‌های روت دامنه‌ای (public/auth/listings/requests/billing/admin) + محدودکننده نرخ دیتابیسی
+next-app/                  # اپ Next.js در دست مهاجرت — فاز ۱: صفحات عمومی SSR (docs/NEXTJS-MIGRATION.md)
 src/db/schema.ts           # اسکیمای Drizzle (همه جدول‌ها)
 src/db/repository.ts       # بازار، آگهی‌ها، درخواست‌ها، گفتگوها، OTP/نشست‌ها
 src/db/trustAndRevenueRepo.ts # سفارش/پرداخت، KYC، تحویل، تمدید، پنل ادمین

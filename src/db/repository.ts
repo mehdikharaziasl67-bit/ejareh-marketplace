@@ -1329,8 +1329,12 @@ export async function getUserRequestsAndNotifications(userId: number) {
         : [],
     ]);
 
-    const userMap = new Map(userRows.map((u) => [u.id, u]));
-    const listingMap = new Map(listingRows.map((l) => [l.id, l]));
+    const userMap = new Map<number, (typeof userRows)[number]>(
+      userRows.map((u) => [u.id, u] as [number, (typeof userRows)[number]])
+    );
+    const listingMap = new Map<number, (typeof listingRows)[number]>(
+      listingRows.map((l) => [l.id, l] as [number, (typeof listingRows)[number]])
+    );
     const reviewedRequestIds = new Set(renterRevRows.map((r) => r.requestId));
 
     const mappedRequests = reqRows.map((r) => {

@@ -30,6 +30,33 @@ jobs:
       - name: Production build
         run: npm run build
 
+  next-build:
+    name: Next.js migration build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            next-app/package-lock.json
+
+      # The Next app imports shared backend code from ../src, so the root
+      # install must exist before the Next build (module resolution).
+      - name: Install root dependencies
+        run: npm ci
+
+      - name: Install Next app dependencies
+        run: npm --prefix next-app ci
+
+      - name: Build Next app
+        run: npm --prefix next-app run build
+
   smoke:
     name: Integration smoke test (PostgreSQL)
     needs: check

@@ -1,0 +1,47 @@
+import type { Metadata } from 'next';
+import { getMarketplaceData } from '@shared/db/repository.ts';
+import { ListingCard } from '../../../components/listing-card';
+
+export const dynamic = 'force-dynamic';
+
+type Params = Promise<{ city: string }>;
+
+export async function generateMetadata({ params }: { params: Params }): Promise<Metadata> {
+  const { city } = await params;
+  return {
+    title: `اجاره کالا در ${city}`,
+    description: `آگهی‌های اجاره کالا و تجهیزات در ${city}؛ مشاهده قیمت و شرایط اجاره.`,
+    alternates: { canonical: `/city/${encodeURIComponent(city)}` },
+  };
+}
+
+export default async function CityPage({ params }: { params: Params }) {
+  const { city } = await params;
+  let listings: Awaited<ReturnType<typeof getMarketplaceData>>['listings'] = [];
+  let dbUnavailable = false;
+  try {
+    const data = await getMarketplaceData({ city, page: 1, limit: 24 });
+    listings = data.listings;
+  } catch {
+    dbUnavailable = true;
+  }
+
+  return (
+    <main className="mx-auto w-full max-w-7xl px-4 py-10 sm:px-6 lg:px-8">
+      <h1 className="text-xl font-extrabold sm:text-2xl">اجاره کالا در {city}</h1>
+      {dbUnavailable ? (
+        <p className="mt-6 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-200">
+          در حال حاضر اتصال به پایگاه داده برقرار نیست؛ لطفاً چند دقیقه دیگر تلاش کنید.
+        </p>
+      ) : listings.length === 0 ? (
+        <p className="mt-6 text-sm text-[var(--app-text-secondary)]">در این شهر هنوز آگهی فعالی ثبت نشده است.</p>
+      ) : (
+        <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+          {listings.map((listing) => (
+            <ListingCard key={listing.id} listing={listing} />
+          ))}
+        </div>
+      )}
+    </main>
+  );
+}
