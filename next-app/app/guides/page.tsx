@@ -1,5 +1,8 @@
 import type { Metadata } from 'next';
 import { loadPublishedGuides } from '../../lib/guides';
+import { ShellGate } from '@/components/shell-gate';
+import { AppFrame } from '@/components/app-frame';
+import { GuidesShellPage } from '@/components/shell-pages';
 
 export const dynamic = 'force-dynamic';
 
@@ -8,7 +11,7 @@ export const metadata: Metadata = {
   description: 'آموزش اجاره امن کالا و تجهیزات؛ چک‌لیست تحویل، قرارداد و نکات حقوقی اجاره.',
 };
 
-export default async function GuidesPage() {
+async function GuidesPageSsr() {
   const guides = await loadPublishedGuides();
 
   return (
@@ -34,5 +37,16 @@ export default async function GuidesPage() {
         ))}
       </div>
     </main>
+  );
+}
+
+// Phase 3: guests/crawlers get the SSR page above (fallback); signed-in
+// users get the full app shell for this URL instead.
+export default async function GuidesPage() {
+  const ssrContent = await GuidesPageSsr();
+  return (
+    <ShellGate fallback={ssrContent}>
+      <AppFrame><GuidesShellPage /></AppFrame>
+    </ShellGate>
   );
 }

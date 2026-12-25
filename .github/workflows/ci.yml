@@ -73,6 +73,11 @@ jobs:
           test "$(curl -s -o /dev/null -w '%{http_code}' 'http://127.0.0.1:3100/api/health?strict=1')" = "503"
           test "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"phone":"123"}' http://127.0.0.1:3100/api/auth/otp/request)" = "400"
           test "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{}' http://127.0.0.1:3100/api/auth/logout)" = "200"
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3100/dashboard)" = "200"
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3100/wizard)" = "200"
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3100/messages)" = "200"
+          curl -fsS http://127.0.0.1:3100/dashboard | grep -q "داشبورد"
+          curl -fsS http://127.0.0.1:3100/ | grep -q "بازار هوشمند اجاره"
 
   smoke:
     name: Integration smoke test (PostgreSQL)

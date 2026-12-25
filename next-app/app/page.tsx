@@ -1,11 +1,14 @@
 import { getMarketplaceData } from '@shared/db/repository.ts';
 import { ListingCard } from '../components/listing-card';
+import { ShellGate } from '@/components/shell-gate';
+import { AppFrame } from '@/components/app-frame';
+import { HomeShellPage } from '@/components/shell-pages';
 
 // Always fetch fresh marketplace data on the server (never prerendered
 // against a build-time database).
 export const dynamic = 'force-dynamic';
 
-export default async function HomePage() {
+async function HomePageSsr() {
   let categories: Awaited<ReturnType<typeof getMarketplaceData>>['categories'] = [];
   let listings: Awaited<ReturnType<typeof getMarketplaceData>>['listings'] = [];
   let dbUnavailable = false;
@@ -76,5 +79,16 @@ export default async function HomePage() {
         )}
       </section>
     </main>
+  );
+}
+
+// Phase 3: guests/crawlers get the SSR page above (fallback); signed-in
+// users get the full app shell for this URL instead.
+export default async function HomePage() {
+  const ssrContent = await HomePageSsr();
+  return (
+    <ShellGate fallback={ssrContent}>
+      <AppFrame><HomeShellPage /></AppFrame>
+    </ShellGate>
   );
 }

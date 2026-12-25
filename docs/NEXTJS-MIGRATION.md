@@ -48,13 +48,35 @@ repositoryهای Drizzle به‌صورت مشترک.
 - گارد CI: جاب `next-build` سرور Next را هم بدون دیتابیس بالا می‌آورد و
   health، گارد ۴۰۱ و ولیدیشن OTP را چک می‌کند
 
-### فاز ۳ — صفحات لاگینی
+### فاز ۳ — صفحات لاگینی (انجام‌شده)
 
-- تبدیل state سراسری `App.tsx` ‏(روتینگ دستی، کش مارکت‌پلیس، نخ‌های
-  گفتگو، نوتیفیکیشن‌ها) به layout/providerهای Next
-- انتقال ویوهای `DashboardView`، ‏`MessagesView`، ‏`ListingWizardView`،
-  `ProductDetailView` و `AdminConsoleView` به Client Component با
-  `next/navigation` به‌جای `navigate()` دستی
+- استخراج مکانیکی بدنه `App.tsx` به `next-app/components/app-frame.tsx`:
+  هوک `useAppShellState` (همان state و هندلرها و افکت‌های لگاسی) +
+  کانتکست `AppShellContext` + کامپوننت `AppFrame` که هدر، فوتر، دراور
+  نوتیفیکیشن و مودال احراز را مثل قبل رندر می‌کند؛ اپ لگاسی Vite/Express
+  دست‌نخورده ماند
+- ناوبری Next: ‏`navigate()` به‌جای `pushState` از `router.push` استفاده
+  می‌کند و همگام‌سازی روت روی `usePathname` انجام می‌شود (جایگزین
+  رویداد `popstate`)؛ URLها دقیقاً همان‌های لگاسی‌اند (`/dashboard`
+  ‏`/messages`، ‏`/wizard`، ‏`/admin`، ‏`/safety` و
+  ‏`/terms`/`privacy`/`contact`)
+- ویوهای لاگینی به‌صورت Client Component با لود داینامیک
+  ‏(`next-app/components/views/dynamic.tsx`، معادل lazyهای لگاسی) در گروه
+  روت `(shell)` سوار شدند و یک نمونه `AppFrame` در ناوبری نرم حفظ می‌شود
+- URLهای عمومی مشترک (`/`، ‏`/search`، ‏`/category/[id]`، ‏`/city/[city]`
+  ‏`/listing/[id]`، ‏`/guides` و ‏`/guides/[slug]`) با `ShellGate` پل زده
+  شدند: مهمان و کراولر نسخه SSR فاز ۱ را می‌بینند و کاربر لاگین‌شده
+  (کوکی سشن OTP، سشن Firebase یا توکن Bearer) شل کامل اپ را می‌گیرد
+- مقاوم‌سازی تایپی برای TypeScript نسخه Next: آیدی رشته‌ای در
+  `ListingShellPage` و narrowing با `'error' in check` در
+  `BillingAndPromotionPanel`
+- گارد CI: اسموک Next علاوه بر API، صفحات شل و محتوای SSR مهمان در
+  `/` را هم چک می‌کند
+
+نکات باز برای فاز ۵: حذف `ShellGate` و یکپارچه‌سازی `AppFrame` در layout
+سراسری همراه با داده اولیه سمت سرور (حذف فلش کوتاه محتوای SSR پیش از
+تعویض با شل)؛ ویوی مقایسه کانسپت مسیر جدا ندارد (در لگاسی هم روی `/`
+بود) و فعلاً داخل `HomeShellPage` هندل می‌شود.
 
 ### فاز ۴ — بقیه APIها
 

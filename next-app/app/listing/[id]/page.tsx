@@ -3,6 +3,9 @@ import { notFound } from 'next/navigation';
 import { getListingDetailData } from '@shared/db/repository.ts';
 import { formatToman } from '@shared/utils/format.ts';
 import { ListingCard } from '../../../components/listing-card';
+import { ShellGate } from '@/components/shell-gate';
+import { AppFrame } from '@/components/app-frame';
+import { ListingShellPage } from '@/components/shell-pages';
 
 export const dynamic = 'force-dynamic';
 
@@ -53,7 +56,7 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
   }
 }
 
-export default async function ListingDetailPage({ params }: { params: Params }) {
+async function ListingDetailPageSsr({ params }: { params: Params }) {
   const { id } = await params;
   const num = Number(id);
   if (!Number.isInteger(num) || num <= 0) notFound();
@@ -201,5 +204,17 @@ export default async function ListingDetailPage({ params }: { params: Params }) 
         </section>
       )}
     </main>
+  );
+}
+
+// Phase 3: guests/crawlers get the SSR page above (fallback); signed-in
+// users get the full app shell for this URL instead.
+export default async function ListingDetailPage({ params }: { params: Params }) {
+  const ssrContent = await ListingDetailPageSsr({ params });
+  const { id } = await params;
+  return (
+    <ShellGate fallback={ssrContent}>
+      <AppFrame><ListingShellPage id={id} /></AppFrame>
+    </ShellGate>
   );
 }

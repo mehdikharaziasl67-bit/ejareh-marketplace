@@ -1,6 +1,9 @@
 import type { Metadata } from 'next';
 import { getMarketplaceData } from '@shared/db/repository.ts';
 import { ListingCard } from '../../../components/listing-card';
+import { ShellGate } from '@/components/shell-gate';
+import { AppFrame } from '@/components/app-frame';
+import { SearchShellPage } from '@/components/shell-pages';
 
 export const dynamic = 'force-dynamic';
 
@@ -15,7 +18,7 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
   };
 }
 
-export default async function CityPage({ params }: { params: Params }) {
+async function CityPageSsr({ params }: { params: Params }) {
   const { city } = await params;
   let listings: Awaited<ReturnType<typeof getMarketplaceData>>['listings'] = [];
   let dbUnavailable = false;
@@ -43,5 +46,16 @@ export default async function CityPage({ params }: { params: Params }) {
         </div>
       )}
     </main>
+  );
+}
+
+// Phase 3: guests/crawlers get the SSR page above (fallback); signed-in
+// users get the full app shell for this URL instead.
+export default async function CityPage({ params }: { params: Params }) {
+  const ssrContent = await CityPageSsr({ params });
+  return (
+    <ShellGate fallback={ssrContent}>
+      <AppFrame><SearchShellPage /></AppFrame>
+    </ShellGate>
   );
 }

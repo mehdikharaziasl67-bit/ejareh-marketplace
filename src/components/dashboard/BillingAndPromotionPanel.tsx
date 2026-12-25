@@ -311,7 +311,7 @@ export const BillingAndPromotionPanel: React.FC<BillingAndPromotionPanelProps> =
       payerName: form.payerName,
       receiptImageUrl: form.receiptImageUrl || null,
     });
-    if (!check.valid) {
+    if ('error' in check) {
       setError(check.error);
       return;
     }

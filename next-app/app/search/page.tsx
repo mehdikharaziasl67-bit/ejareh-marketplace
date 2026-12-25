@@ -2,6 +2,9 @@ import type { Metadata } from 'next';
 import { getMarketplaceData } from '@shared/db/repository.ts';
 import { CITIES } from '@shared/constants/marketplace.ts';
 import { ListingCard } from '../../components/listing-card';
+import { ShellGate } from '@/components/shell-gate';
+import { AppFrame } from '@/components/app-frame';
+import { SearchShellPage } from '@/components/shell-pages';
 
 export const dynamic = 'force-dynamic';
 
@@ -31,7 +34,7 @@ function parseSort(value?: string): SortValue {
   return SORT_OPTIONS.some((o) => o.value === value) ? (value as SortValue) : 'newest';
 }
 
-export default async function SearchPage({ searchParams }: { searchParams: SearchParams }) {
+async function SearchPageSsr({ searchParams }: { searchParams: SearchParams }) {
   const sp = await searchParams;
   const page = Math.max(1, Number.parseInt(sp.page ?? '1', 10) || 1);
   const sort = parseSort(sp.sort);
@@ -168,5 +171,16 @@ export default async function SearchPage({ searchParams }: { searchParams: Searc
         </nav>
       )}
     </main>
+  );
+}
+
+// Phase 3: guests/crawlers get the SSR page above (fallback); signed-in
+// users get the full app shell for this URL instead.
+export default async function SearchPage({ searchParams }: { searchParams: SearchParams }) {
+  const ssrContent = await SearchPageSsr({ searchParams });
+  return (
+    <ShellGate fallback={ssrContent}>
+      <AppFrame><SearchShellPage /></AppFrame>
+    </ShellGate>
   );
 }

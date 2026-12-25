@@ -1,6 +1,9 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { loadPublishedGuides } from '../../../lib/guides';
+import { ShellGate } from '@/components/shell-gate';
+import { AppFrame } from '@/components/app-frame';
+import { GuidesShellPage } from '@/components/shell-pages';
 
 export const dynamic = 'force-dynamic';
 
@@ -18,7 +21,7 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
   };
 }
 
-export default async function GuideArticlePage({ params }: { params: Params }) {
+async function GuideArticlePageSsr({ params }: { params: Params }) {
   const { slug } = await params;
   const guides = await loadPublishedGuides();
   const guide = guides.find((g) => g.slug === slug);
@@ -62,5 +65,17 @@ export default async function GuideArticlePage({ params }: { params: Params }) {
         </a>
       </div>
     </main>
+  );
+}
+
+// Phase 3: guests/crawlers get the SSR page above (fallback); signed-in
+// users get the full app shell for this URL instead.
+export default async function GuideArticlePage({ params }: { params: Params }) {
+  const ssrContent = await GuideArticlePageSsr({ params });
+  const { slug } = await params;
+  return (
+    <ShellGate fallback={ssrContent}>
+      <AppFrame><GuidesShellPage slug={slug} /></AppFrame>
+    </ShellGate>
   );
 }
