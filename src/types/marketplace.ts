@@ -83,6 +83,8 @@ export interface Listing {
   categoryId: CategoryId;
   city: string;
   neighborhood: string;
+  latitude?: number;
+  longitude?: number;
   priceDaily: number;
   priceWeekly?: number;
   priceMonthly?: number;
@@ -237,6 +239,8 @@ export interface ListingDraft {
   city: string;
   neighborhood: string;
   address: string;
+  latitude?: number;
+  longitude?: number;
   mapPoint: { x: number; y: number };
   deliveryAvailable: boolean;
   pickupAvailable: boolean;

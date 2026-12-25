@@ -130,6 +130,8 @@ const createListingSchema = z.object({
   categoryId: z.string().min(1).max(60),
   city: z.string().min(1).max(60),
   neighborhood: z.string().min(1).max(80),
+  latitude: z.number().min(-90).max(90).optional(),
+  longitude: z.number().min(-180).max(180).optional(),
   description: z.string().min(1).max(3000),
   brand: z.string().max(80).optional(),
   model: z.string().max(80).optional(),

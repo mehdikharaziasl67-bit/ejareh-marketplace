@@ -42,6 +42,7 @@ import {
 import { JalaliDatePicker } from '../ui/JalaliDatePicker';
 import { ListingCard } from '../ui/ListingCard';
 import { ListingMedia } from '../ui/ListingMedia';
+import { IranMapPicker } from '../map/IranMapPicker';
 
 interface ProductDetailViewProps {
   listing: Listing;
@@ -646,6 +647,29 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
                   همراه با رسید دیجیتال، ثبت عکس قبل و بعد از تحویل و امکان امتیازدهی دوطرفه در حساب کاربری.
                 </span>
               </div>
+            </div>
+          </section>
+
+          {/* Approximate Location & Routing Map */}
+          <section className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-lg font-bold">محدوده تحویل و مسیریابی روی نقشه</h2>
+              <span className="text-xs text-slate-500 dark:text-slate-400">
+                {listing.city} · {listing.neighborhood}
+              </span>
+            </div>
+            <div className="rounded-2xl border border-[#E2E8F0] dark:border-[#1E293B] bg-white dark:bg-[#111827] p-4 space-y-2">
+              <IranMapPicker
+                city={listing.city}
+                neighborhood={listing.neighborhood}
+                lat={listing.latitude}
+                lng={listing.longitude}
+                readOnly
+                heightClassName="h-56"
+              />
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                موقعیت نمایش‌داده‌شده محدوده تقریبی تحویل است؛ نشانی دقیق پس از تأیید رزرو در اختیار شما قرار می‌گیرد.
+              </p>
             </div>
           </section>
 

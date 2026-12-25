@@ -70,6 +70,8 @@ export const listings = pgTable('listings', {
   description: text('description').notNull(),
   city: text('city').notNull(),
   neighborhood: text('neighborhood').notNull(),
+  latitude: real('latitude'),
+  longitude: real('longitude'),
   brand: text('brand'),
   model: text('model'),
   condition: text('condition').notNull().default('در حد نو'),

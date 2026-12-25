@@ -886,6 +886,8 @@ export default function App() {
           categoryId: newListing.categoryId,
           city: newListing.city,
           neighborhood: newListing.neighborhood,
+          latitude: newListing.latitude,
+          longitude: newListing.longitude,
           description: newListing.description,
           brand: newListing.brand,
           model: newListing.model,

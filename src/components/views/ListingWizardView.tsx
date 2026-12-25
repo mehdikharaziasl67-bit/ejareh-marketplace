@@ -11,7 +11,8 @@ import {
   Sparkles,
   Trash2,
 } from 'lucide-react';
-import { CITIES } from '../../constants/marketplace';
+import { getCityInfo, IRAN_CITIES, IRAN_PROVINCES } from '../../constants/iranCities';
+import { IranMapPicker } from '../map/IranMapPicker';
 import type {
   Category,
   CategoryId,
@@ -300,12 +301,15 @@ export const ListingWizardView: React.FC<ListingWizardViewProps> = ({
       ? Math.max(10000, Math.round((computedMonthly ?? 12000000) / 30))
       : Math.max(10000, Number(draft.priceDaily) || 500000);
 
+    const cityCoords = getCityInfo(draft.city || 'تهران');
     const newListing: Listing = {
       id: `lst-user-${Date.now()}`,
       title: draft.title.trim() || 'کالای جدید ثبت‌شده',
       categoryId,
       city: draft.city || 'تهران',
       neighborhood: draft.neighborhood.trim() || 'مرکز شهر',
+      latitude: typeof draft.latitude === 'number' ? draft.latitude : cityCoords.lat,
+      longitude: typeof draft.longitude === 'number' ? draft.longitude : cityCoords.lng,
       priceDaily: computedDaily,
       priceWeekly: isLongTerm ? undefined : Number(draft.priceWeekly) || undefined,
       priceMonthly: computedMonthly,
@@ -1050,103 +1054,176 @@ export const ListingWizardView: React.FC<ListingWizardViewProps> = ({
         )}
 
         {/* STEP 5: Location & Delivery */}
-        {step === 4 && (
-          <div className="space-y-5 text-sm">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        {step === 4 && (() => {
+          const activeCityInfo = getCityInfo(draft.city || 'تهران');
+          const citiesInProvince = IRAN_CITIES.filter((c) => c.province === activeCityInfo.province);
+          return (
+            <div className="space-y-5 text-sm">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <label className="block space-y-1.5">
+                  <span className="font-semibold">استان</span>
+                  <select
+                    value={activeCityInfo.province}
+                    onChange={(e) => {
+                      const nextProvince = e.target.value;
+                      const firstCity = IRAN_CITIES.find((c) => c.province === nextProvince);
+                      if (firstCity) {
+                        setDraft((prev) => ({
+                          ...prev,
+                          city: firstCity.name,
+                          neighborhood: '',
+                          latitude: firstCity.lat,
+                          longitude: firstCity.lng,
+                        }));
+                      }
+                    }}
+                    className="w-full h-11 px-3 rounded-xl bg-slate-50 dark:bg-slate-900 border border-[#E2E8F0] dark:border-[#1E293B] outline-none focus:border-[#14B8A6]"
+                  >
+                    {IRAN_PROVINCES.map((prov) => (
+                      <option key={prov} value={prov}>
+                        {prov}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="block space-y-1.5">
+                  <span className="font-semibold">شهر</span>
+                  <select
+                    value={activeCityInfo.name}
+                    onChange={(e) => {
+                      const nextInfo = getCityInfo(e.target.value);
+                      setDraft((prev) => ({
+                        ...prev,
+                        city: nextInfo.name,
+                        neighborhood: '',
+                        latitude: nextInfo.lat,
+                        longitude: nextInfo.lng,
+                      }));
+                    }}
+                    className="w-full h-11 px-3 rounded-xl bg-slate-50 dark:bg-slate-900 border border-[#E2E8F0] dark:border-[#1E293B] outline-none focus:border-[#14B8A6]"
+                  >
+                    {citiesInProvince.map((c) => (
+                      <option key={c.name} value={c.name}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="block space-y-1.5">
+                  <span className="font-semibold">محله</span>
+                  <input
+                    type="text"
+                    value={draft.neighborhood}
+                    onChange={(e) => updateDraft('neighborhood', e.target.value)}
+                    placeholder={
+                      activeCityInfo.neighborhoods?.[0]
+                        ? `مثال: ${activeCityInfo.neighborhoods[0]}`
+                        : 'مثال: مرکز شهر'
+                    }
+                    className="w-full h-11 px-3.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-[#E2E8F0] dark:border-[#1E293B] outline-none focus:border-[#14B8A6]"
+                  />
+                </label>
+              </div>
+
+              {activeCityInfo.neighborhoods && activeCityInfo.neighborhoods.length > 0 && (
+                <div className="space-y-1.5">
+                  <span className="text-[11px] font-semibold text-slate-500">
+                    محله‌های پرتردد {activeCityInfo.name} (انتخاب سریع):
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {activeCityInfo.neighborhoods.map((nb) => {
+                      const selected = draft.neighborhood.trim() === nb;
+                      return (
+                        <button
+                          key={nb}
+                          type="button"
+                          onClick={() => updateDraft('neighborhood', nb)}
+                          className={`px-2.5 py-1 rounded-lg text-xs border transition-colors cursor-pointer ${
+                            selected
+                              ? 'border-[#14B8A6] bg-teal-50 dark:bg-teal-950/50 text-[#0F766E] dark:text-[#2DD4BF] font-bold'
+                              : 'border-[#E2E8F0] dark:border-[#1E293B] bg-slate-50 dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:border-[#14B8A6]'
+                          }`}
+                        >
+                          {nb}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
               <label className="block space-y-1.5">
-                <span className="font-semibold">شهر</span>
-                <select
-                  value={draft.city}
-                  onChange={(e) => updateDraft('city', e.target.value)}
-                  className="w-full h-11 px-3 rounded-xl bg-slate-50 dark:bg-slate-900 border border-[#E2E8F0] dark:border-[#1E293B] outline-none"
-                >
-                  {CITIES.filter((c) => c !== 'همه شهرها').map((c) => (
-                    <option key={c} value={c}>
-                      {c}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="block space-y-1.5">
-                <span className="font-semibold">محله</span>
+                <span className="font-semibold">نشانی تقریبی (فقط پس از تایید رزرو نمایش داده می‌شود)</span>
                 <input
                   type="text"
-                  value={draft.neighborhood}
-                  onChange={(e) => updateDraft('neighborhood', e.target.value)}
-                  placeholder="مثال: سعادت‌آباد"
-                  className="w-full h-11 px-3.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-[#E2E8F0] dark:border-[#1E293B] outline-none"
+                  value={draft.address}
+                  onChange={(e) => updateDraft('address', e.target.value)}
+                  placeholder="مثال: بلوار فرهنگ، محدوده میدان کاج"
+                  className="w-full h-11 px-3.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-[#E2E8F0] dark:border-[#1E293B] outline-none focus:border-[#14B8A6]"
                 />
               </label>
-            </div>
 
-            <label className="block space-y-1.5">
-              <span className="font-semibold">نشانی تقریبی (فقط پس از تایید رزرو نمایش داده می‌شود)</span>
-              <input
-                type="text"
-                value={draft.address}
-                onChange={(e) => updateDraft('address', e.target.value)}
-                placeholder="مثال: بلوار فرهنگ، محدوده میدان کاج"
-                className="w-full h-11 px-3.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-[#E2E8F0] dark:border-[#1E293B] outline-none"
-              />
-            </label>
-
-            {/* Interactive Map Area Selector (Prototype SVG grid) */}
-            <div className="space-y-2">
-              <span className="font-semibold text-xs text-slate-500">
-                موقعیت روی نقشه (برای انتخاب نقطه کلیک کنید)
-              </span>
-              <div
-                onClick={(e) => {
-                  const rect = e.currentTarget.getBoundingClientRect();
-                  const x = Math.max(6, Math.min(94, ((e.clientX - rect.left) / rect.width) * 100));
-                  const y = Math.max(8, Math.min(92, ((e.clientY - rect.top) / rect.height) * 100));
-                  updateDraft('mapPoint', { x, y });
-                }}
-                className="relative h-48 rounded-2xl bg-slate-100 dark:bg-slate-900 border border-[#E2E8F0] dark:border-[#1E293B] overflow-hidden cursor-crosshair"
-              >
-                <svg className="absolute inset-0 w-full h-full opacity-40 text-slate-400 dark:text-slate-700">
-                  <defs>
-                    <pattern id="mapgrid" width="32" height="32" patternUnits="userSpaceOnUse">
-                      <path d="M 32 0 L 0 0 0 32" fill="none" stroke="currentColor" strokeWidth="1" />
-                    </pattern>
-                  </defs>
-                  <rect width="100%" height="100%" fill="url(#mapgrid)" />
-                  <path d="M 0 90 Q 180 60 360 110 T 720 80" fill="none" stroke="#14B8A6" strokeWidth="3" opacity="0.45" />
-                </svg>
-                <div
-                  style={{ left: `${draft.mapPoint.x}%`, top: `${draft.mapPoint.y}%` }}
-                  className="absolute -translate-x-1/2 -translate-y-full text-[#0F766E] dark:text-[#2DD4BF] pointer-events-none"
-                >
-                  <MapPin className="w-8 h-8 fill-teal-500/20" />
+              {/* Real Interactive Map Selector (Leaflet + OpenStreetMap + GPS + Route Links) */}
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-semibold text-xs text-slate-600 dark:text-slate-300">
+                    موقعیت روی نقشه (روی نقشه کلیک کنید، نشانگر را بکشید یا GPS را بزنید)
+                  </span>
+                  <span className="text-[11px] text-slate-400">
+                    دایره سبز محدوده تقریبی تحویل را نشان می‌دهد
+                  </span>
                 </div>
-                <span className="absolute bottom-2.5 right-3 px-2.5 py-1 rounded-lg bg-white/90 dark:bg-slate-800/90 text-[11px] font-medium">
-                  {draft.city} · {draft.neighborhood || 'انتخاب محدوده'}
-                </span>
+                <IranMapPicker
+                  city={activeCityInfo.name}
+                  neighborhood={draft.neighborhood}
+                  lat={draft.latitude ?? activeCityInfo.lat}
+                  lng={draft.longitude ?? activeCityInfo.lng}
+                  autoLocateOnMount={draft.latitude === undefined}
+                  heightClassName="h-72 sm:h-80"
+                  onLocationChange={(loc) => {
+                    setDraft((prev) => ({
+                      ...prev,
+                      latitude: loc.lat,
+                      longitude: loc.lng,
+                      ...(loc.detectedCity ? { city: loc.detectedCity } : {}),
+                      ...(loc.detectedNeighborhood &&
+                      (loc.source === 'gps' || loc.source === 'search' || !prev.neighborhood.trim())
+                        ? { neighborhood: loc.detectedNeighborhood }
+                        : {}),
+                      ...(loc.detectedAddress &&
+                      (loc.source === 'gps' || !prev.address.trim())
+                        ? { address: loc.detectedAddress }
+                        : {}),
+                    }));
+                  }}
+                />
+              </div>
+
+              <div className="flex flex-wrap gap-6 pt-2">
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={draft.pickupAvailable}
+                    onChange={(e) => updateDraft('pickupAvailable', e.target.checked)}
+                    className="w-4 h-4 accent-[#14B8A6]"
+                  />
+                  <span>امکان تحویل حضوری</span>
+                </label>
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={draft.deliveryAvailable}
+                    onChange={(e) => updateDraft('deliveryAvailable', e.target.checked)}
+                    className="w-4 h-4 accent-[#14B8A6]"
+                  />
+                  <span>امکان ارسال با پیک</span>
+                </label>
               </div>
             </div>
-
-            <div className="flex flex-wrap gap-6 pt-2">
-              <label className="flex items-center gap-2 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={draft.pickupAvailable}
-                  onChange={(e) => updateDraft('pickupAvailable', e.target.checked)}
-                  className="w-4 h-4 accent-[#14B8A6]"
-                />
-                <span>امکان تحویل حضوری</span>
-              </label>
-              <label className="flex items-center gap-2 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={draft.deliveryAvailable}
-                  onChange={(e) => updateDraft('deliveryAvailable', e.target.checked)}
-                  className="w-4 h-4 accent-[#14B8A6]"
-                />
-                <span>امکان ارسال با پیک</span>
-              </label>
-            </div>
-          </div>
-        )}
+          );
+        })()}
 
         {/* STEP 6: Rental Rules */}
         {step === 5 && (

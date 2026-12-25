@@ -7,7 +7,7 @@ import {
   SlidersHorizontal,
   X,
 } from 'lucide-react';
-import { CITIES } from '../../constants/marketplace';
+import { IRAN_CITIES, IRAN_PROVINCES } from '../../constants/iranCities';
 import type {
   Category,
   CategoryId,
@@ -127,10 +127,15 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
           onChange={(e) => setCity(e.target.value)}
           className="w-full h-10 px-3 rounded-xl bg-slate-50 dark:bg-slate-900 border border-[#E2E8F0] dark:border-[#1E293B] outline-none"
         >
-          {CITIES.map((c) => (
-            <option key={c} value={c}>
-              {c}
-            </option>
+          <option value="همه شهرها">همه شهرها</option>
+          {IRAN_PROVINCES.map((prov) => (
+            <optgroup key={prov} label={prov}>
+              {IRAN_CITIES.filter((c) => c.province === prov).map((c) => (
+                <option key={c.name} value={c.name}>
+                  {c.name}
+                </option>
+              ))}
+            </optgroup>
           ))}
         </select>
       </div>

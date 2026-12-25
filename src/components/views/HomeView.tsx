@@ -8,7 +8,8 @@ import {
   ShieldCheck,
   Wallet,
 } from 'lucide-react';
-import { CITIES, HERO_IMAGE } from '../../constants/marketplace';
+import { IRAN_CITIES, IRAN_PROVINCES } from '../../constants/iranCities';
+import { HERO_IMAGE } from '../../constants/marketplace';
 import type {
   Category,
   CategoryId,
@@ -286,10 +287,17 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 aria-label="انتخاب شهر"
                 className="w-full bg-transparent text-sm outline-none cursor-pointer"
               >
-                {CITIES.map((c) => (
-                  <option key={c} value={c} className="text-slate-900">
-                    {c}
-                  </option>
+                <option value="همه شهرها" className="text-slate-900">
+                  همه شهرها
+                </option>
+                {IRAN_PROVINCES.map((prov) => (
+                  <optgroup key={prov} label={prov} className="text-slate-900">
+                    {IRAN_CITIES.filter((c) => c.province === prov).map((c) => (
+                      <option key={c.name} value={c.name} className="text-slate-900">
+                        {c.name}
+                      </option>
+                    ))}
+                  </optgroup>
                 ))}
               </select>
             </div>

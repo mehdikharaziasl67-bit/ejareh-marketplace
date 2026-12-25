@@ -272,6 +272,8 @@ export async function getMarketplaceData() {
       categoryId: l.categoryId,
       city: l.city,
       neighborhood: l.neighborhood,
+      latitude: typeof l.latitude === 'number' ? l.latitude : undefined,
+      longitude: typeof l.longitude === 'number' ? l.longitude : undefined,
       priceDaily: Number(l.priceDaily),
       priceWeekly: l.priceWeekly ? Number(l.priceWeekly) : undefined,
       priceMonthly: l.priceMonthly ? Number(l.priceMonthly) : undefined,
@@ -363,6 +365,8 @@ export async function createListingRecord(
     categoryId: string;
     city: string;
     neighborhood: string;
+    latitude?: number;
+    longitude?: number;
     description: string;
     brand?: string;
     model?: string;
@@ -456,6 +460,8 @@ export async function createListingRecord(
         description: input.description,
         city: input.city,
         neighborhood: input.neighborhood,
+        latitude: typeof input.latitude === 'number' && Number.isFinite(input.latitude) ? input.latitude : null,
+        longitude: typeof input.longitude === 'number' && Number.isFinite(input.longitude) ? input.longitude : null,
         brand: input.brand ?? null,
         model: input.model ?? null,
         condition: input.condition,
