@@ -8,6 +8,7 @@ import {
   MessageSquare,
   Moon,
   Plus,
+  Search,
   ShieldCheck,
   Sun,
   User,
@@ -84,15 +85,34 @@ export const Header: React.FC<HeaderProps> = ({
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [showUtilityBar, setShowUtilityBar] = useState(true);
+  const [showHeaderSearch, setShowHeaderSearch] = useState(false);
   const lastScrollYRef = useRef(0);
 
   useEffect(() => {
     setShowUtilityBar(true);
+    if (currentView !== 'home') {
+      setShowHeaderSearch(false);
+    }
   }, [currentView]);
 
   useEffect(() => {
     lastScrollYRef.current = Math.max(0, window.scrollY);
     let ticking = false;
+
+    const updateHeaderSearch = (currentY: number) => {
+      if (currentView !== 'home') {
+        setShowHeaderSearch(false);
+        return;
+      }
+      const hero = document.getElementById('home-hero-section');
+      if (hero) {
+        setShowHeaderSearch(hero.getBoundingClientRect().bottom <= 64);
+      } else {
+        setShowHeaderSearch(currentY > 380);
+      }
+    };
+
+    updateHeaderSearch(Math.max(0, window.scrollY));
 
     const handleScroll = () => {
       if (ticking) return;
@@ -101,6 +121,8 @@ export const Header: React.FC<HeaderProps> = ({
       window.requestAnimationFrame(() => {
         const currentY = Math.max(0, window.scrollY);
         const delta = currentY - lastScrollYRef.current;
+
+        updateHeaderSearch(currentY);
 
         if (currentY <= 48) {
           setShowUtilityBar(true);
@@ -119,7 +141,7 @@ export const Header: React.FC<HeaderProps> = ({
 
     window.addEventListener('scroll', handleScroll, { passive: true });
     return () => window.removeEventListener('scroll', handleScroll);
-  }, []);
+  }, [currentView]);
 
   const isForcedDark = concept === 'dark';
 
@@ -185,6 +207,27 @@ export const Header: React.FC<HeaderProps> = ({
 
           {/* Zone 3: Primary Action */}
           <div className="flex items-center gap-2 shrink-0">
+            {/* Compact search button that appears next to "+ ثبت آگهی" once scrolled past Home hero */}
+            <button
+              type="button"
+              onClick={() => onNavigate('search')}
+              aria-label="جستجو در آگهی‌ها"
+              title="جستجو در آگهی‌ها"
+              aria-hidden={!showHeaderSearch}
+              tabIndex={showHeaderSearch ? 0 : -1}
+              className={`inline-flex items-center justify-center rounded-xl border transition-all duration-200 ease-out shrink-0 cursor-pointer ${
+                showHeaderSearch
+                  ? 'w-10 h-10 opacity-100 scale-100 pointer-events-auto'
+                  : 'w-0 h-10 opacity-0 scale-90 border-transparent overflow-hidden pointer-events-none -me-2'
+              } ${
+                isForcedDark
+                  ? 'border-[#334155] bg-[#1E293B] text-slate-200 hover:border-[#14B8A6] hover:text-[#2DD4BF]'
+                  : 'border-[#E2E8F0] dark:border-[#334155] bg-slate-50 dark:bg-[#1E293B] text-slate-700 dark:text-slate-200 hover:border-[#14B8A6] hover:text-[#0F766E] dark:hover:text-[#2DD4BF]'
+              }`}
+            >
+              <Search className="w-4 h-4 shrink-0" />
+            </button>
+
             <button
               type="button"
               onClick={onOpenNotifications}
