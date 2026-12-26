@@ -33,6 +33,66 @@ export type CategoryId =
   | 'office'
   | 'other';
 
+export type SearchSortKey = 'newest' | 'cheapest' | 'popular' | 'highest-rated';
+
+/**
+ * Full filter state of the search-results view. The app shells keep a copy
+ * of this snapshot and hand it back as the view's initial filters, so
+ * returning from a listing detail («بازگشت به نتایج») restores exactly the
+ * filters the user had picked — they only change when the user changes
+ * them (or starts a fresh search from Home / a shared URL).
+ */
+export interface SearchFiltersSnapshot {
+  query: string;
+  categoryId: CategoryId | 'all';
+  city: string;
+  rentalUnit: RentalUnit;
+  maxPrice: number;
+  maxDeposit: number;
+  verifiedOnly: boolean;
+  condition: ProductCondition | 'all';
+  availableDate: string;
+  sortBy: SearchSortKey;
+  viewMode: 'grid' | 'list';
+  page: number;
+}
+
+export function isSameSearchFilters(
+  a: SearchFiltersSnapshot,
+  b: SearchFiltersSnapshot
+): boolean {
+  return (
+    a.query === b.query &&
+    a.categoryId === b.categoryId &&
+    a.city === b.city &&
+    a.rentalUnit === b.rentalUnit &&
+    a.maxPrice === b.maxPrice &&
+    a.maxDeposit === b.maxDeposit &&
+    a.verifiedOnly === b.verifiedOnly &&
+    a.condition === b.condition &&
+    a.availableDate === b.availableDate &&
+    a.sortBy === b.sortBy &&
+    a.viewMode === b.viewMode &&
+    a.page === b.page
+  );
+}
+
+/** Advanced filter defaults, reset whenever a fresh search is started. */
+export const DEFAULT_ADVANCED_SEARCH_FILTERS: Omit<
+  SearchFiltersSnapshot,
+  'query' | 'categoryId' | 'city'
+> = {
+  rentalUnit: 'daily',
+  maxPrice: 6_000_000,
+  maxDeposit: 30_000_000,
+  verifiedOnly: false,
+  condition: 'all',
+  availableDate: '',
+  sortBy: 'newest',
+  viewMode: 'grid',
+  page: 1,
+};
+
 export interface Category {
   id: CategoryId;
   name: string;

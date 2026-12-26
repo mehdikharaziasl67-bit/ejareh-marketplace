@@ -3,6 +3,7 @@
 import React, {
   Suspense,
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useMemo,
@@ -52,8 +53,13 @@ import type {
   NotificationItem,
   OwnerProfile,
   RentalRequest,
+  SearchFiltersSnapshot,
   SiteCmsPayload,
   UserRole,
+} from '@shared/types/marketplace';
+import {
+  DEFAULT_ADVANCED_SEARCH_FILTERS,
+  isSameSearchFilters,
 } from '@shared/types/marketplace';
 import { RENTAL_GUIDES } from '@shared/constants/guides.ts';
 import { toPersianDigits } from '@shared/utils/format.ts';
@@ -271,10 +277,80 @@ function useAppShellState() {
   const [loading, setLoading] = useState(true);
   const [apiError, setApiError] = useState<string | null>(null);
 
-  // Search params state
+  // Search params state. `searchQuery/searchCategory/searchCity` mirror the
+  // URL-facing subset; `searchAdvanced` + `searchFiltersRef` hold the full
+  // in-session snapshot reported by SearchResultsView, so returning from a
+  // listing detail («بازگشت به نتایج») restores the user's exact filters
+  // instead of resetting them to whatever the URL path says.
   const [searchQuery, setSearchQuery] = useState('');
   const [searchCategory, setSearchCategory] = useState<CategoryId | 'all'>('all');
   const [searchCity, setSearchCity] = useState('همه شهرها');
+  const [searchAdvanced, setSearchAdvanced] = useState(DEFAULT_ADVANCED_SEARCH_FILTERS);
+  // Bumped only by fresh external searches (Home submit, URL/back-forward
+  // navigation to a different search); used as the results view's key.
+  const [searchSession, setSearchSession] = useState(0);
+  const searchFiltersRef = useRef<SearchFiltersSnapshot>({
+    query: '',
+    categoryId: 'all',
+    city: 'همه شهرها',
+    ...DEFAULT_ADVANCED_SEARCH_FILTERS,
+  });
+
+  /** Applies filters from an external intent (Home search, URL navigation): fresh search, advanced filters reset. */
+  const applyExternalSearchFilters = useCallback(
+    (next: { query: string; categoryId: CategoryId | 'all'; city: string }) => {
+      searchFiltersRef.current = { ...next, ...DEFAULT_ADVANCED_SEARCH_FILTERS };
+      setSearchQuery(next.query);
+      setSearchCategory(next.categoryId);
+      setSearchCity(next.city);
+      setSearchAdvanced(DEFAULT_ADVANCED_SEARCH_FILTERS);
+      setSearchSession((n) => n + 1);
+    },
+    []
+  );
+
+  /** Receives in-session filter edits from SearchResultsView (no remount, no history spam). */
+  const handleSearchFiltersChange = useCallback((next: SearchFiltersSnapshot) => {
+    if (isSameSearchFilters(searchFiltersRef.current, next)) return;
+    searchFiltersRef.current = next;
+    setSearchQuery(next.query);
+    setSearchCategory(next.categoryId);
+    setSearchCity(next.city);
+    setSearchAdvanced({
+      rentalUnit: next.rentalUnit,
+      maxPrice: next.maxPrice,
+      maxDeposit: next.maxDeposit,
+      verifiedOnly: next.verifiedOnly,
+      condition: next.condition,
+      availableDate: next.availableDate,
+      sortBy: next.sortBy,
+      viewMode: next.viewMode,
+      page: next.page,
+    });
+    // Reflect q/category/city in the address bar with replaceState so a
+    // refresh or share keeps them, without adding a history entry per
+    // keystroke/filter tweak. The pathname-sync effect then sees values
+    // that already match the snapshot and leaves the view untouched.
+    // Skipped when the URL no longer describes a search page (e.g. the
+    // unmount flush while navigating to a listing detail).
+    if (typeof window !== 'undefined') {
+      const path = window.location.pathname;
+      const onSearchUrl =
+        path === '/search' || path.startsWith('/category/') || path.startsWith('/city/');
+      if (onSearchUrl) {
+        const targetPath = buildPathForState({
+          view: 'search',
+          query: next.query,
+          categoryId: next.categoryId,
+          city: next.city,
+        });
+        const currentFull = `${window.location.pathname}${window.location.search}`;
+        if (currentFull !== targetPath) {
+          window.history.replaceState(window.history.state, '', targetPath);
+        }
+      }
+    }
+  }, []);
   const [selectedListingId, setSelectedListingId] = useState<string>('');
   const [activeGuideSlug, setActiveGuideSlug] = useState<string | null>(null);
   const [reportTargetRef, setReportTargetRef] = useState<string>('');
@@ -614,6 +690,14 @@ function useAppShellState() {
     if (parsed.query !== undefined) setSearchQuery(parsed.query);
     if (parsed.categoryId !== undefined) setSearchCategory(parsed.categoryId);
     if (parsed.city !== undefined) setSearchCity(parsed.city);
+    if (parsed.query !== undefined || parsed.categoryId !== undefined || parsed.city !== undefined) {
+      searchFiltersRef.current = {
+        query: parsed.query ?? searchFiltersRef.current.query,
+        categoryId: parsed.categoryId ?? searchFiltersRef.current.categoryId,
+        city: parsed.city ?? searchFiltersRef.current.city,
+        ...DEFAULT_ADVANCED_SEARCH_FILTERS,
+      };
+    }
     if (parsed.listingId) setSelectedListingId(parsed.listingId);
     if (parsed.guideSlug !== undefined) setActiveGuideSlug(parsed.guideSlug);
     const params = new URLSearchParams(window.location.search);
@@ -649,13 +733,41 @@ function useAppShellState() {
     if (!initialRouteHydratedRef.current) return;
     const parsed = parseRouteFromLocation(window.location.pathname, window.location.search);
     skipHistoryPushRef.current = true;
+    if (
+      parsed.view === 'search' &&
+      parsed.query !== undefined &&
+      parsed.categoryId !== undefined &&
+      parsed.city !== undefined
+    ) {
+      const snap = searchFiltersRef.current;
+      const urlMatchesSnapshot =
+        snap.query === parsed.query &&
+        snap.categoryId === parsed.categoryId &&
+        snap.city === parsed.city;
+      if (urlMatchesSnapshot) {
+        // The URL already describes the filters the user has in-session
+        // (returning from a listing detail, or our own replaceState sync):
+        // keep them exactly as they are instead of resetting to the path.
+        setCurrentView(parsed.view);
+        return;
+      }
+      // A genuinely different search in the URL (back/forward, deep link):
+      // start it fresh.
+      applyExternalSearchFilters({
+        query: parsed.query,
+        categoryId: parsed.categoryId,
+        city: parsed.city,
+      });
+      setCurrentView(parsed.view);
+      return;
+    }
     if (parsed.query !== undefined) setSearchQuery(parsed.query);
     if (parsed.categoryId !== undefined) setSearchCategory(parsed.categoryId);
     if (parsed.city !== undefined) setSearchCity(parsed.city);
     if (parsed.listingId) setSelectedListingId(parsed.listingId);
     if (parsed.guideSlug !== undefined) setActiveGuideSlug(parsed.guideSlug);
     setCurrentView(parsed.view);
-  }, [pathname]);
+  }, [pathname, applyExternalSearchFilters]);
 
   const navigate = (view: AppView) => {
     if (view === 'guides') {
@@ -669,13 +781,17 @@ function useAppShellState() {
     // Push the matching URL right away as well, so a click always updates the
     // address bar even when the visible state (e.g. already on this view with
     // the same filters) does not change and the sync effect would not fire.
+    // Search URLs are built from the live filter snapshot (not the mirrored
+    // states) so «بازگشت به نتایج» after picking e.g. خودرو lands on
+    // /category/vehicles, not on the stale path-derived category.
+    const sf = searchFiltersRef.current;
     const targetPath = buildPathForState({
       view,
       listingId: selectedListingId || selectedListing?.id,
       guideSlug: view === 'guides' ? null : activeGuideSlug,
-      query: searchQuery,
-      categoryId: searchCategory,
-      city: searchCity,
+      query: sf.query,
+      categoryId: sf.categoryId,
+      city: sf.city,
     });
     const currentFull = `${window.location.pathname}${window.location.search}`;
     if (targetPath !== currentFull) {
@@ -718,9 +834,9 @@ function useAppShellState() {
     categoryId: CategoryId | 'all';
     city: string;
   }) => {
-    setSearchQuery(params.query);
-    setSearchCategory(params.categoryId);
-    setSearchCity(params.city);
+    // A fresh search intent (Home chips/form): reset advanced filters and
+    // remount the results view under a new session.
+    applyExternalSearchFilters(params);
     navigate('search');
   };
 
@@ -1362,9 +1478,12 @@ function useAppShellState() {
     searchQuery,
     searchCategory,
     searchCity,
+    searchSession,
+    searchAdvanced,
     setSearchQuery,
     setSearchCategory,
     setSearchCity,
+    handleSearchFiltersChange,
     selectedListingId,
     activeGuideSlug,
     setActiveGuideSlug,

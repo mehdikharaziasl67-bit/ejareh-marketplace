@@ -73,7 +73,9 @@ export function SearchShellPage() {
 
   return (
     <SearchResultsView
-      key={`${shell.searchQuery}-${shell.searchCategory}-${shell.searchCity}`}
+      // Remounts only on a fresh external search (session bump); returning
+      // from a listing detail reuses the restored filter snapshot instead.
+      key={shell.searchSession}
       categories={shell.categories}
       owners={shell.owners}
       favorites={shell.favorites}
@@ -83,6 +85,16 @@ export function SearchShellPage() {
       initialQuery={shell.searchQuery}
       initialCategory={shell.searchCategory}
       initialCity={shell.searchCity}
+      initialRentalUnit={shell.searchAdvanced.rentalUnit}
+      initialMaxPrice={shell.searchAdvanced.maxPrice}
+      initialMaxDeposit={shell.searchAdvanced.maxDeposit}
+      initialVerifiedOnly={shell.searchAdvanced.verifiedOnly}
+      initialCondition={shell.searchAdvanced.condition}
+      initialAvailableDate={shell.searchAdvanced.availableDate}
+      initialSortBy={shell.searchAdvanced.sortBy}
+      initialViewMode={shell.searchAdvanced.viewMode}
+      initialPage={shell.searchAdvanced.page}
+      onFiltersChange={shell.handleSearchFiltersChange}
       concept={shell.concept}
       compactMobile={false}
     />

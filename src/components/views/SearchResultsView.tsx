@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { fetchMarketplace } from '../../lib/api';
 import { IRAN_CITIES, IRAN_PROVINCES } from '../../constants/iranCities';
+import { isSameSearchFilters } from '../../types/marketplace';
 import type {
   Category,
   CategoryId,
@@ -19,6 +20,7 @@ import type {
   OwnerProfile,
   ProductCondition,
   RentalUnit,
+  SearchFiltersSnapshot,
 } from '../../types/marketplace';
 import { formatToman, toPersianDigits } from '../../utils/format';
 import { ListingCard } from '../ui/ListingCard';
@@ -34,11 +36,27 @@ interface SearchResultsViewProps {
   initialQuery: string;
   initialCategory: CategoryId | 'all';
   initialCity: string;
+  /** Restorable advanced filters (kept by the shell across detail visits). */
+  initialRentalUnit?: RentalUnit;
+  initialMaxPrice?: number;
+  initialMaxDeposit?: number;
+  initialVerifiedOnly?: boolean;
+  initialCondition?: ProductCondition | 'all';
+  initialAvailableDate?: string;
+  initialSortBy?: SortKey;
+  initialViewMode?: 'grid' | 'list';
+  initialPage?: number;
+  /**
+   * Reports every filter change so the shell can restore the exact same
+   * filters when the user comes back from a listing detail
+   * («بازگشت به نتایج»). Optional: without it the view is self-contained.
+   */
+  onFiltersChange?: (filters: SearchFiltersSnapshot) => void;
   concept: DesignConcept;
   compactMobile?: boolean;
 }
 
-type SortKey = 'newest' | 'cheapest' | 'popular' | 'highest-rated';
+type SortKey = SearchFiltersSnapshot['sortBy'];
 
 export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
   categories,
@@ -50,20 +68,30 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
   initialQuery,
   initialCategory,
   initialCity,
+  initialRentalUnit = 'daily',
+  initialMaxPrice = 6_000_000,
+  initialMaxDeposit = 30_000_000,
+  initialVerifiedOnly = false,
+  initialCondition = 'all',
+  initialAvailableDate = '',
+  initialSortBy = 'newest',
+  initialViewMode = 'grid',
+  initialPage = 1,
+  onFiltersChange,
   concept,
   compactMobile = false,
 }) => {
   const [query, setQuery] = useState(initialQuery);
   const [categoryId, setCategoryId] = useState<CategoryId | 'all'>(initialCategory);
   const [city, setCity] = useState(initialCity);
-  const [rentalUnit, setRentalUnit] = useState<RentalUnit>('daily');
-  const [maxPrice, setMaxPrice] = useState<number>(6_000_000);
-  const [maxDeposit, setMaxDeposit] = useState<number>(30_000_000);
-  const [verifiedOnly, setVerifiedOnly] = useState(false);
-  const [condition, setCondition] = useState<ProductCondition | 'all'>('all');
-  const [availableDate, setAvailableDate] = useState('');
-  const [sortBy, setSortBy] = useState<SortKey>('newest');
-  const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
+  const [rentalUnit, setRentalUnit] = useState<RentalUnit>(initialRentalUnit);
+  const [maxPrice, setMaxPrice] = useState<number>(initialMaxPrice);
+  const [maxDeposit, setMaxDeposit] = useState<number>(initialMaxDeposit);
+  const [verifiedOnly, setVerifiedOnly] = useState(initialVerifiedOnly);
+  const [condition, setCondition] = useState<ProductCondition | 'all'>(initialCondition);
+  const [availableDate, setAvailableDate] = useState(initialAvailableDate);
+  const [sortBy, setSortBy] = useState<SortKey>(initialSortBy);
+  const [viewMode, setViewMode] = useState<'grid' | 'list'>(initialViewMode);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [showSkeletonPreview, setShowSkeletonPreview] = useState(false);
 
@@ -92,7 +120,21 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
   const [fetchFailed, setFetchFailed] = useState(false);
   const [debouncedQuery, setDebouncedQuery] = useState(initialQuery);
   const requestIdRef = useRef(0);
-  const lastFiltersKeyRef = useRef('');
+  // Seeded with this mount's initial filters so a restored page (> 1) is
+  // fetched as-is instead of being reset to page 1 by the effect below.
+  const lastFiltersKeyRef = useRef(
+    [
+      initialQuery,
+      initialCategory,
+      initialCity,
+      initialRentalUnit,
+      initialMaxPrice,
+      initialMaxDeposit,
+      initialVerifiedOnly,
+      initialCondition,
+      initialSortBy,
+    ].join('|')
+  );
 
   useEffect(() => {
     const timer = setTimeout(() => setDebouncedQuery(query), 250);
@@ -155,6 +197,92 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
     }
     void fetchPage(currentPage);
   }, [filtersKey, currentPage, fetchPage]);
+
+  // --- Filter snapshot reporting ---------------------------------------------
+  // The shell keeps this snapshot so returning from a listing detail
+  // («بازگشت به نتایج») restores the exact filters the user had picked —
+  // they only change when the user changes them. The debounced query is
+  // reported (consistent with the results on screen); the ref below always
+  // holds the very latest raw values and is flushed on unmount so edits
+  // made within the 250ms debounce window are not lost either.
+  const latestFiltersRef = useRef<SearchFiltersSnapshot>({
+    query,
+    categoryId,
+    city,
+    rentalUnit,
+    maxPrice,
+    maxDeposit,
+    verifiedOnly,
+    condition,
+    availableDate,
+    sortBy,
+    viewMode,
+    page: currentPage,
+  });
+  latestFiltersRef.current = {
+    query,
+    categoryId,
+    city,
+    rentalUnit,
+    maxPrice,
+    maxDeposit,
+    verifiedOnly,
+    condition,
+    availableDate,
+    sortBy,
+    viewMode,
+    page: currentPage,
+  };
+
+  const lastReportedRef = useRef<SearchFiltersSnapshot | null>(null);
+
+  useEffect(() => {
+    const snapshot: SearchFiltersSnapshot = {
+      query: debouncedQuery,
+      categoryId,
+      city,
+      rentalUnit,
+      maxPrice,
+      maxDeposit,
+      verifiedOnly,
+      condition,
+      availableDate,
+      sortBy,
+      viewMode,
+      page: currentPage,
+    };
+    lastReportedRef.current = snapshot;
+    onFiltersChange?.(snapshot);
+  }, [
+    debouncedQuery,
+    categoryId,
+    city,
+    rentalUnit,
+    maxPrice,
+    maxDeposit,
+    verifiedOnly,
+    condition,
+    availableDate,
+    sortBy,
+    viewMode,
+    currentPage,
+    onFiltersChange,
+  ]);
+
+  useEffect(() => {
+    return () => {
+      // Flush only edits that were never reported (still inside the debounce
+      // window). If everything was already reported, stay silent — this also
+      // prevents a stale flush from stomping a fresh external search when
+      // the shell remounts this view with new initial filters.
+      const latest = latestFiltersRef.current;
+      if (!lastReportedRef.current || !isSameSearchFilters(latest, lastReportedRef.current)) {
+        onFiltersChange?.(latest);
+      }
+    };
+    // Mount-only flush; the shell callback is stable (ref-based).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const effectiveOwners = { ...owners, ...pageOwners };

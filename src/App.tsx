@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
 import { ArrowRight, Bell, Check, ChevronLeft, X } from 'lucide-react';
 import { auth, logOut, signInWithGoogle } from './lib/firebase.ts';
@@ -41,8 +41,13 @@ import type {
   NotificationItem,
   OwnerProfile,
   RentalRequest,
+  SearchFiltersSnapshot,
   SiteCmsPayload,
   UserRole,
+} from './types/marketplace';
+import {
+  DEFAULT_ADVANCED_SEARCH_FILTERS,
+  isSameSearchFilters,
 } from './types/marketplace';
 import { RENTAL_GUIDES } from './constants/guides';
 import { toPersianDigits } from './utils/format';
@@ -290,10 +295,80 @@ export default function App() {
   const [loading, setLoading] = useState(true);
   const [apiError, setApiError] = useState<string | null>(null);
 
-  // Search params state
+  // Search params state. `searchQuery/searchCategory/searchCity` mirror the
+  // URL-facing subset; `searchAdvanced` + `searchFiltersRef` hold the full
+  // in-session snapshot reported by SearchResultsView, so returning from a
+  // listing detail («بازگشت به نتایج») restores the user's exact filters
+  // instead of resetting them to whatever the URL path says.
   const [searchQuery, setSearchQuery] = useState('');
   const [searchCategory, setSearchCategory] = useState<CategoryId | 'all'>('all');
   const [searchCity, setSearchCity] = useState('همه شهرها');
+  const [searchAdvanced, setSearchAdvanced] = useState(DEFAULT_ADVANCED_SEARCH_FILTERS);
+  // Bumped only by fresh external searches (Home submit, URL/back-forward
+  // navigation to a different search); used as the results view's key.
+  const [searchSession, setSearchSession] = useState(0);
+  const searchFiltersRef = useRef<SearchFiltersSnapshot>({
+    query: '',
+    categoryId: 'all',
+    city: 'همه شهرها',
+    ...DEFAULT_ADVANCED_SEARCH_FILTERS,
+  });
+
+  /** Applies filters from an external intent (Home search, URL navigation): fresh search, advanced filters reset. */
+  const applyExternalSearchFilters = useCallback(
+    (next: { query: string; categoryId: CategoryId | 'all'; city: string }) => {
+      searchFiltersRef.current = { ...next, ...DEFAULT_ADVANCED_SEARCH_FILTERS };
+      setSearchQuery(next.query);
+      setSearchCategory(next.categoryId);
+      setSearchCity(next.city);
+      setSearchAdvanced(DEFAULT_ADVANCED_SEARCH_FILTERS);
+      setSearchSession((n) => n + 1);
+    },
+    []
+  );
+
+  /** Receives in-session filter edits from SearchResultsView (no remount, no history spam). */
+  const handleSearchFiltersChange = useCallback((next: SearchFiltersSnapshot) => {
+    if (isSameSearchFilters(searchFiltersRef.current, next)) return;
+    searchFiltersRef.current = next;
+    setSearchQuery(next.query);
+    setSearchCategory(next.categoryId);
+    setSearchCity(next.city);
+    setSearchAdvanced({
+      rentalUnit: next.rentalUnit,
+      maxPrice: next.maxPrice,
+      maxDeposit: next.maxDeposit,
+      verifiedOnly: next.verifiedOnly,
+      condition: next.condition,
+      availableDate: next.availableDate,
+      sortBy: next.sortBy,
+      viewMode: next.viewMode,
+      page: next.page,
+    });
+    // Reflect q/category/city in the address bar with replaceState so a
+    // refresh or share keeps them, without adding a history entry per
+    // keystroke/filter tweak (the URL-sync effect then sees the URL
+    // already matches and does not push again). Skipped when the URL no
+    // longer describes a search page (e.g. the unmount flush while
+    // navigating to a listing detail).
+    if (typeof window !== 'undefined') {
+      const path = window.location.pathname;
+      const onSearchUrl =
+        path === '/search' || path.startsWith('/category/') || path.startsWith('/city/');
+      if (onSearchUrl) {
+        const targetPath = buildPathForState({
+          view: 'search',
+          query: next.query,
+          categoryId: next.categoryId,
+          city: next.city,
+        });
+        const currentFull = `${window.location.pathname}${window.location.search}`;
+        if (currentFull !== targetPath) {
+          window.history.replaceState(null, '', targetPath);
+        }
+      }
+    }
+  }, []);
   const [selectedListingId, setSelectedListingId] = useState<string>('');
   const [activeGuideSlug, setActiveGuideSlug] = useState<string | null>(null);
   const [reportTargetRef, setReportTargetRef] = useState<string>('');
@@ -633,6 +708,14 @@ export default function App() {
     if (parsed.query !== undefined) setSearchQuery(parsed.query);
     if (parsed.categoryId !== undefined) setSearchCategory(parsed.categoryId);
     if (parsed.city !== undefined) setSearchCity(parsed.city);
+    if (parsed.query !== undefined || parsed.categoryId !== undefined || parsed.city !== undefined) {
+      searchFiltersRef.current = {
+        query: parsed.query ?? searchFiltersRef.current.query,
+        categoryId: parsed.categoryId ?? searchFiltersRef.current.categoryId,
+        city: parsed.city ?? searchFiltersRef.current.city,
+        ...DEFAULT_ADVANCED_SEARCH_FILTERS,
+      };
+    }
     if (parsed.listingId) setSelectedListingId(parsed.listingId);
     if (parsed.guideSlug !== undefined) setActiveGuideSlug(parsed.guideSlug);
     const params = new URLSearchParams(window.location.search);
@@ -666,6 +749,35 @@ export default function App() {
     const handlePopState = () => {
       const parsed = parseRouteFromLocation(window.location.pathname, window.location.search);
       skipHistoryPushRef.current = true;
+      if (
+        parsed.view === 'search' &&
+        parsed.query !== undefined &&
+        parsed.categoryId !== undefined &&
+        parsed.city !== undefined
+      ) {
+        const snap = searchFiltersRef.current;
+        const urlMatchesSnapshot =
+          snap.query === parsed.query &&
+          snap.categoryId === parsed.categoryId &&
+          snap.city === parsed.city;
+        if (urlMatchesSnapshot) {
+          // The URL already describes the filters the user has in-session
+          // (returning from a listing detail, or our own replaceState
+          // sync): keep them exactly as they are instead of resetting to
+          // the path.
+          setCurrentView(parsed.view);
+          return;
+        }
+        // A genuinely different search in the URL (back/forward, deep link):
+        // start it fresh.
+        applyExternalSearchFilters({
+          query: parsed.query,
+          categoryId: parsed.categoryId,
+          city: parsed.city,
+        });
+        setCurrentView(parsed.view);
+        return;
+      }
       if (parsed.query !== undefined) setSearchQuery(parsed.query);
       if (parsed.categoryId !== undefined) setSearchCategory(parsed.categoryId);
       if (parsed.city !== undefined) setSearchCity(parsed.city);
@@ -717,9 +829,9 @@ export default function App() {
     categoryId: CategoryId | 'all';
     city: string;
   }) => {
-    setSearchQuery(params.query);
-    setSearchCategory(params.categoryId);
-    setSearchCity(params.city);
+    // A fresh search intent (Home chips/form): reset advanced filters and
+    // remount the results view under a new session.
+    applyExternalSearchFilters(params);
     navigate('search');
   };
 
@@ -1342,7 +1454,9 @@ export default function App() {
       case 'search':
         return (
           <SearchResultsView
-            key={`${searchQuery}-${searchCategory}-${searchCity}`}
+            // Remounts only on a fresh external search (session bump);
+            // returning from a listing detail reuses the restored snapshot.
+            key={searchSession}
             categories={categories}
             owners={owners}
             favorites={favorites}
@@ -1352,6 +1466,16 @@ export default function App() {
             initialQuery={searchQuery}
             initialCategory={searchCategory}
             initialCity={searchCity}
+            initialRentalUnit={searchAdvanced.rentalUnit}
+            initialMaxPrice={searchAdvanced.maxPrice}
+            initialMaxDeposit={searchAdvanced.maxDeposit}
+            initialVerifiedOnly={searchAdvanced.verifiedOnly}
+            initialCondition={searchAdvanced.condition}
+            initialAvailableDate={searchAdvanced.availableDate}
+            initialSortBy={searchAdvanced.sortBy}
+            initialViewMode={searchAdvanced.viewMode}
+            initialPage={searchAdvanced.page}
+            onFiltersChange={handleSearchFiltersChange}
             concept={concept}
             compactMobile={compactMobile}
           />
