@@ -59,7 +59,7 @@ body {
   direction: rtl;
   background-color: var(--app-bg);
   color: var(--app-text);
-  overflow-x: hidden;
+  overflow-x: clip;
   -webkit-tap-highlight-color: transparent;
 }
 
