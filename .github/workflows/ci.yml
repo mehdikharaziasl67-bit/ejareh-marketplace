@@ -1,0 +1,236 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck (lint)
+        run: npm run lint
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Production build
+        run: npm run build
+
+  next-build:
+    name: Next.js migration build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            next-app/package-lock.json
+
+      # The Next app imports shared backend code from ../src, so the root
+      # install must exist before the Next build (module resolution).
+      - name: Install root dependencies
+        run: npm ci
+
+      - name: Install Next app dependencies
+        run: npm --prefix next-app ci
+
+      - name: Build Next app
+        run: npm --prefix next-app run build
+
+      # Boot smoke without a database: health, auth guards and OTP input
+      # validation must behave exactly like the Express app.
+      - name: Smoke Next server (no database)
+        run: |
+          nohup npm --prefix next-app run start > next.log 2>&1 &
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:3100/api/health > /dev/null 2>&1; then
+              echo "Next server is up"
+              break
+            fi
+            sleep 2
+          done
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3100/api/me)" = "401"
+          test "$(curl -s -o /dev/null -w '%{http_code}' 'http://127.0.0.1:3100/api/health?strict=1')" = "503"
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"phone":"123"}' http://127.0.0.1:3100/api/auth/otp/request)" = "400"
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{}' http://127.0.0.1:3100/api/auth/logout)" = "200"
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3100/dashboard)" = "200"
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3100/wizard)" = "200"
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3100/messages)" = "200"
+          curl -fsS http://127.0.0.1:3100/dashboard | grep -q "داشبورد"
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3100/api/admin/overview)" = "401"
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:3100/api/listings)" = "401"
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:3100/api/requests)" = "401"
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:3100/api/payments/initiate)" = "401"
+          test "$(curl -s -o /dev/null -w '%{http_code}' 'http://127.0.0.1:3100/api/payments/callback/zibal?success=0&order=SMOKE')" = "302"
+          curl -fsS http://127.0.0.1:3100/ | grep -q "بازار هوشمند اجاره"
+
+
+  next-smoke:
+    name: Next.js parity smoke test (PostgreSQL)
+    needs: check
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: ejareh_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d ejareh_test"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+
+    env:
+      DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/ejareh_test
+      SQL_HOST: 127.0.0.1
+      SQL_PORT: '5432'
+      SQL_USER: postgres
+      SQL_PASSWORD: postgres
+      SQL_DB_NAME: ejareh_test
+      JWT_SECRET: ci-only-secret-for-smoke-tests-0123456789
+      PORT: '3100'
+      SMOKE_BASE_URL: http://127.0.0.1:3100
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install root dependencies
+        run: npm ci
+
+      - name: Install Next.js dependencies
+        run: npm --prefix next-app ci
+
+      - name: Push schema to test database
+        run: npm run db:push
+
+      - name: Seed test database
+        run: npm run db:seed
+
+      - name: Build Next.js app
+        run: npm --prefix next-app run build
+
+      - name: Start Next.js server
+        run: |
+          nohup npm --prefix next-app run start > next-server.log 2>&1 &
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:3100/api/health > /dev/null 2>&1; then
+              echo "Next server is up"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "Next server did not become healthy in time"
+          cat next-server.log
+          exit 1
+
+      - name: Run smoke test against Next.js
+        run: npm run test:smoke
+
+      - name: Dump Next server log on failure
+        if: failure()
+        run: cat next-server.log || true
+
+  smoke:
+    name: Integration smoke test (PostgreSQL)
+    needs: check
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: ejareh_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d ejareh_test"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+
+    env:
+      DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/ejareh_test
+      # drizzle-kit (db:push) reads SQL_* vars; keep them in sync with the service above
+      SQL_HOST: 127.0.0.1
+      SQL_PORT: '5432'
+      SQL_USER: postgres
+      SQL_PASSWORD: postgres
+      SQL_DB_NAME: ejareh_test
+      # CI-only secret (never used anywhere else)
+      JWT_SECRET: ci-only-secret-for-smoke-tests-0123456789
+      PORT: '3000'
+      SMOKE_BASE_URL: http://127.0.0.1:3000
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Push schema to test database
+        run: npm run db:push
+
+      - name: Seed test database
+        run: npm run db:seed
+
+      - name: Start server
+        run: |
+          nohup npx tsx server.ts > server.log 2>&1 &
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:3000/api/health > /dev/null 2>&1; then
+              echo "Server is up"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "Server did not become healthy in time"
+          cat server.log
+          exit 1
+
+      - name: Run smoke test
+        run: npm run test:smoke
+
+      - name: Dump server log on failure
+        if: failure()
+        run: cat server.log || true

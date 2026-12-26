@@ -1,0 +1,356 @@
+/**
+ * تست دودی (Smoke Test) پروژه اجاره
+ * -----------------------------------
+ * سرور در حال اجرا (npm run dev) را کامل تست می‌کند:
+ *   - سلامت دیتابیس و APIهای عمومی (marketplace / cms / tariffs)
+ *   - مسیرهای احراز هویت‌شده با ساخت نشست آزمایشی برای کاربران seed
+ *   - عملیات نوشتن: علاقه‌مندی، ساخت/حذف آگهی، ویرایش پروفایل
+ *   - دسترسی پنل مدیریت و پاسخ مورد انتظار OTP بدون پیامک
+ *
+ * پیش‌نیاز: سرور بالا باشد و `npm run db:seed` یک‌بار اجرا شده باشد.
+ * اجرا:      npm run test:smoke
+ */
+import dotenv from 'dotenv';
+dotenv.config();
+
+import crypto from 'crypto';
+import { and, eq, isNull } from 'drizzle-orm';
+import { db } from '../src/db/index.ts';
+import { userSessions, users } from '../src/db/schema.ts';
+import { isMelipayamakConfigured } from '../src/lib/melipayamak.ts';
+
+const BASE = process.env.SMOKE_BASE_URL || 'http://127.0.0.1:3000';
+const CSRF = { 'x-requested-with': 'Ejareh-Web' };
+
+let passed = 0;
+let failed = 0;
+const results: string[] = [];
+
+function check(name: string, ok: boolean, detail = '') {
+  if (ok) {
+    passed++;
+    results.push(`  ✅ ${name}${detail ? ` — ${detail}` : ''}`);
+  } else {
+    failed++;
+    results.push(`  ❌ ${name}${detail ? ` — ${detail}` : ''}`);
+  }
+}
+
+async function get(path: string, cookie?: string) {
+  const res = await fetch(`${BASE}${path}`, {
+    headers: cookie ? { cookie } : {},
+  });
+  let body: any = null;
+  try {
+    body = await res.json();
+  } catch {
+    /* html/non-json */
+  }
+  return { status: res.status, body };
+}
+
+async function send(method: string, path: string, payload: unknown, cookie?: string) {
+  const res = await fetch(`${BASE}${path}`, {
+    method,
+    headers: {
+      'content-type': 'application/json',
+      ...CSRF,
+      ...(cookie ? { cookie, origin: BASE } : {}),
+    },
+    body: JSON.stringify(payload),
+  });
+  let body: any = null;
+  try {
+    body = await res.json();
+  } catch {
+    /* ignore */
+  }
+  return { status: res.status, body };
+}
+
+async function createSession(uid: string): Promise<{ cookie: string; userId: number } | null> {
+  const [user] = await db.select().from(users).where(eq(users.uid, uid)).limit(1);
+  if (!user) return null;
+  const token = crypto.randomBytes(32).toString('base64url');
+  await db.insert(userSessions).values({
+    userId: user.id,
+    tokenHash: crypto.createHash('sha256').update(token).digest('hex'),
+    userAgent: 'smoke-test',
+    expiresAt: new Date(Date.now() + 60 * 60 * 1000),
+  });
+  return { cookie: `ejareh_session=${token}`, userId: user.id };
+}
+
+async function revokeSession(cookie: string) {
+  const token = cookie.split('=')[1];
+  const hash = crypto.createHash('sha256').update(token).digest('hex');
+  await db
+    .update(userSessions)
+    .set({ revokedAt: new Date() })
+    .where(and(eq(userSessions.tokenHash, hash), isNull(userSessions.revokedAt)));
+}
+
+async function main() {
+  console.log(`\n🧪 تست دودی علیه ${BASE}\n`);
+
+  // ---------- 1) سلامت و APIهای عمومی ----------
+  const health = await get('/api/health?strict=1');
+  check('سلامت سرور + اتصال زنده دیتابیس', health.status === 200 && health.body?.db === 'connected', `db=${health.body?.db}`);
+
+  const market = await get('/api/marketplace');
+  check(
+    'marketplace: دسته‌بندی‌ها و آگهی‌ها از دیتابیس',
+    market.status === 200 && Array.isArray(market.body?.categories) && market.body.categories.length === 10 && Array.isArray(market.body?.listings) && market.body.listings.length >= 6,
+    `${market.body?.categories?.length ?? 0} دسته، ${market.body?.listings?.length ?? 0} آگهی`
+  );
+  const firstListing = market.body?.listings?.[0];
+  check('marketplace: آگهی نمونه تصویر و مشخصات دارد', Boolean(firstListing?.images?.length && firstListing?.specs !== undefined), firstListing?.title ?? '');
+
+  // Server-side pagination + search + single-listing detail
+  const paged = await get('/api/marketplace?page=1&limit=2');
+  check(
+    'marketplace صفحه‌بندی سروری (page/limit + متادیتا)',
+    paged.status === 200 &&
+      paged.body?.pagination?.page === 1 &&
+      paged.body?.pagination?.total >= 6 &&
+      Array.isArray(paged.body?.listings) &&
+      paged.body.listings.length <= 2,
+    `total=${paged.body?.pagination?.total} totalPages=${paged.body?.pagination?.totalPages}`
+  );
+
+  const searchWord = String(firstListing?.title ?? '').split(' ')[0];
+  const searched = searchWord ? await get(`/api/marketplace?q=${encodeURIComponent(searchWord)}&limit=50`) : null;
+  check(
+    'marketplace جستجوی متنی سروری (q)',
+    Boolean(searched?.body?.listings?.some((l: any) => l.id === firstListing?.id)),
+    `q=${searchWord}`
+  );
+
+  const cheapest = await get('/api/marketplace?sort=cheapest&limit=3');
+  check(
+    'marketplace مرتب‌سازی سروری (cheapest)',
+    Boolean(
+      cheapest.body?.listings?.length >= 2 &&
+        cheapest.body.listings[0].priceDaily <= cheapest.body.listings[1].priceDaily
+    )
+  );
+
+  const detail = firstListing?.id ? await get(`/api/listings/${firstListing.id}`) : null;
+  check(
+    'جزئیات آگهی (GET /api/listings/:id + مشابه‌ها)',
+    Boolean(detail?.status === 200 && detail.body?.listing?.id === firstListing?.id && Array.isArray(detail.body?.similarListings)),
+    firstListing?.title ?? ''
+  );
+
+  const cms = await get('/api/cms');
+  check(
+    'cms: تنظیمات، قوانین و مقالات',
+    cms.status === 200 && cms.body?.settings?.heroTitle && cms.body?.rules?.length > 0 && cms.body?.guides?.length > 0,
+    `${cms.body?.rules?.length ?? 0} قانون، ${cms.body?.guides?.length ?? 0} مقاله`
+  );
+
+  const tariffs = await get('/api/monetization/settings');
+  check('تعرفه‌های درآمدزایی', tariffs.status === 200 && typeof tariffs.body?.settings?.itemListingFee === 'number', `fee=${tariffs.body?.settings?.itemListingFee}`);
+
+  const home = await fetch(`${BASE}/`);
+  const html = await home.text();
+  check(
+    'صفحه اصلی HTML',
+    home.status === 200 && (html.includes('<div id="root"') || html.includes('بازار هوشمند اجاره'))
+  );
+
+  const robots = await fetch(`${BASE}/robots.txt`);
+  check('robots.txt', robots.status === 200);
+
+  // ---------- 2) احراز هویت با نشست آزمایشی (کاربر seed) ----------
+  const renter = await createSession('seed:renter-negar');
+  check('ساخت نشست آزمایشی اجاره‌گیرنده', Boolean(renter));
+  if (!renter) throw new Error('کاربر seed پیدا نشد؛ اول npm run db:seed');
+
+  const me = await get('/api/me', renter.cookie);
+  check(
+    'GET /api/me: پروفایل + درخواست‌ها + گفتگوها از دیتابیس',
+    me.status === 200 && me.body?.user?.uid === 'seed:renter-negar' && Array.isArray(me.body?.requests) && me.body.requests.length >= 1 && Array.isArray(me.body?.conversations) && me.body.conversations.length >= 1,
+    `requests=${me.body?.requests?.length}, conversations=${me.body?.conversations?.length}`
+  );
+
+  // ---------- 3) عملیات نوشتن ----------
+  const favTargetId = Number(market.body?.listings?.[0]?.id);
+  const fav = await send('POST', '/api/favorites/toggle', { listingId: favTargetId }, renter.cookie);
+  check('POST /api/favorites/toggle (نوشتن)', fav.status === 200 && typeof fav.body?.favorited === 'boolean', JSON.stringify(fav.body));
+
+  const newListing = await send(
+    'POST',
+    '/api/listings',
+    {
+      title: 'کانن EF 50mm f/1.8 برای تست',
+      categoryId: 'cameras',
+      city: 'تهران',
+      neighborhood: 'انقلاب',
+      description: 'آگهی تستی ساخته‌شده توسط اسکریپت smoke test برای بررسی مسیر ذخیره‌سازی دیتابیس.',
+      condition: 'نو',
+      priceDaily: 250_000,
+      deposit: 2_000_000,
+      minDays: 1,
+      maxDays: 10,
+      deliveryAvailable: false,
+      pickupAvailable: true,
+      images: [],
+      hasVideo: false,
+      artType: 'camera',
+      rules: [],
+      requiredDocs: 'کارت ملی',
+      cancellationPolicy: 'لغو رایگان',
+      specs: [{ label: 'فلنج', value: 'Canon EF' }],
+    },
+    renter.cookie
+  );
+  check('POST /api/listings (ساخت آگهی)', newListing.status === 201 && Boolean(newListing.body?.id), `id=${newListing.body?.id ?? '-'}`);
+
+  const billing = await get('/api/me/billing', renter.cookie);
+  const createdId = Number(newListing.body?.id);
+  const persisted = Array.isArray(billing.body?.listingsMeta)
+    ? billing.body.listingsMeta.some((l: any) => String(l.id) === String(createdId))
+    : false;
+  check('آگهی ساخته‌شده در دیتابیس ماندگار شد', billing.status === 200 && persisted, `billing listings=${billing.body?.listingsMeta?.length ?? 0}`);
+
+  if (createdId > 0) {
+    const del = await send('DELETE', `/api/listings/${createdId}`, {}, renter.cookie);
+    check('DELETE /api/listings/:id (حذف)', del.status === 200 && del.body?.deleted === true);
+  }
+
+  const patch = await send('PATCH', '/api/me', { city: 'تهران', smsOptIn: true }, renter.cookie);
+  check('PATCH /api/me (ویرایش پروفایل)', patch.status === 200 && patch.body?.user?.city === 'تهران', `city=${patch.body?.user?.city}`);
+
+  // ---------- 4) پنل مدیریت ----------
+  const admin = await createSession('seed:owner-admin');
+  if (admin) {
+    const overview = await get('/api/admin/overview', admin.cookie);
+    check(
+      'GET /api/admin/overview (دسترسی مدیر)',
+      overview.status === 200 && Boolean(overview.body?.readiness),
+      `sms=${overview.body?.readiness?.smsConfigured}, appUrl=${overview.body?.readiness?.appUrlConfigured}`
+    );
+    const adminStats = overview.body?.stats;
+    check(
+      'داشبورد ادمین: آمار SQL با طول لیست‌ها سازگار است',
+      overview.status === 200 &&
+        adminStats?.totalUsersCount === overview.body?.users?.length &&
+        adminStats?.totalRentalRequestsCount === overview.body?.rentalRequests?.length &&
+        adminStats?.blacklistCount === overview.body?.blacklist?.length &&
+        typeof adminStats?.totalPaidRevenue === 'number',
+      `users=${adminStats?.totalUsersCount}/${overview.body?.users?.length}, requests=${adminStats?.totalRentalRequestsCount}/${overview.body?.rentalRequests?.length}, blacklist=${adminStats?.blacklistCount}/${overview.body?.blacklist?.length}, revenue=${adminStats?.totalPaidRevenue}`
+    );
+    check(
+      'داشبورد ادمین: شمارنده‌های هر آگهی/کاربر/سفارش عددی‌اند (تجمیع GROUP BY)',
+      overview.status === 200 &&
+        (overview.body?.listings ?? []).every(
+          (l: any) =>
+            typeof l.requestsCount === 'number' &&
+            typeof l.reviewsCount === 'number' &&
+            typeof l.favoritesCount === 'number' &&
+            typeof l.openReportsCount === 'number'
+        ) &&
+        (overview.body?.users ?? []).every(
+          (u: any) =>
+            typeof u.listingsCount === 'number' &&
+            typeof u.activeListingsCount === 'number' &&
+            typeof u.totalSpent === 'number' &&
+            typeof u.requestsAsRenter === 'number' &&
+            typeof u.requestsAsOwner === 'number'
+        ) &&
+        (overview.body?.orders ?? []).every((o: any) => typeof o.userRejectedOrdersCount === 'number'),
+      `listings=${overview.body?.listings?.length}, users=${overview.body?.users?.length}, orders=${overview.body?.orders?.length}`
+    );
+    await revokeSession(admin.cookie);
+  } else {
+    check('ساخت نشست مدیر', false, 'کاربر seed:owner-admin یافت نشد');
+  }
+
+  // ---------- 5) وضعیت پنل پیامک (OTP) ----------
+  if (isMelipayamakConfigured()) {
+    // اگر ملی‌پیامک در .env تنظیم شده باشد، پیامک واقعی ارسال نمی‌کنیم تا اعتبار هدر نرود
+    // و به شماره آزمایشی پیامک نفرستد؛ فقط بررسی اعتبارسنجی ورودی نامعتبر را تست می‌کنیم.
+    const badOtp = await send('POST', '/api/auth/otp/request', { phone: '123' });
+    check(
+      'OTP با ملی‌پیامک فعال: رد شماره نامعتبر (بدون ارسال پیامک واقعی)',
+      badOtp.status === 400,
+      `status=${badOtp.status}`
+    );
+  } else {
+    const otp = await send('POST', '/api/auth/otp/request', { phone: '09121234567' });
+    check('OTP بدون تنظیم ملی‌پیامک → 503 (رفتار صحیح)', otp.status === 503, `status=${otp.status}`);
+  }
+
+  // ---------- 5.5) گفتگو: ایندکس یکتا و شمارش واقعی خوانده‌نشده ----------
+  const convOpen1 = firstListing?.id
+    ? await send('POST', '/api/conversations', { listingId: Number(firstListing.id) }, renter.cookie)
+    : null;
+  const convOpen2 = firstListing?.id
+    ? await send('POST', '/api/conversations', { listingId: Number(firstListing.id) }, renter.cookie)
+    : null;
+  check(
+    'گفتگو: ساخت دوباره همان گفتگو (ایندکس یکتا، بدون خطای 500)',
+    convOpen1?.status === 200 &&
+      convOpen2?.status === 200 &&
+      convOpen1.body?.conversationId === convOpen2.body?.conversationId,
+    `conv=${convOpen1?.body?.conversationId}`
+  );
+
+  const meBefore = await get('/api/me', renter.cookie);
+  const seededThread = (meBefore.body?.conversations ?? []).find((c: any) => c.unreadCount >= 1);
+  check(
+    'گفتگو: شمارش خوانده‌نشده واقعی (پیام نمونه seed خوانده نشده است)',
+    Boolean(seededThread),
+    seededThread ? `unread=${seededThread.unreadCount}` : 'no unread thread found'
+  );
+
+  if (seededThread) {
+    const read = await send('POST', `/api/conversations/${seededThread.id}/read`, {}, renter.cookie);
+    check(
+      'گفتگو: ثبت خواندن پیام‌ها (POST /api/conversations/:id/read)',
+      read.status === 200 && read.body?.ok === true,
+      `marked=${read.body?.marked}`
+    );
+
+    const meAfterRead = await get('/api/me', renter.cookie);
+    const threadAfterRead = (meAfterRead.body?.conversations ?? []).find((c: any) => c.id === seededThread.id);
+    check(
+      'گفتگو: شمارش خوانده‌نشده پس از خواندن صفر می‌شود',
+      threadAfterRead?.unreadCount === 0,
+      `unread=${threadAfterRead?.unreadCount}`
+    );
+
+    const admin2 = await createSession('seed:owner-admin');
+    if (admin2) {
+      const sent2 = await send(
+        'POST',
+        `/api/conversations/${seededThread.id}/messages`,
+        { text: 'پیام آزمایشی تست دودی' },
+        admin2.cookie
+      );
+      const meAfterSend = await get('/api/me', renter.cookie);
+      const threadAfterSend = (meAfterSend.body?.conversations ?? []).find((c: any) => c.id === seededThread.id);
+      check(
+        'گفتگو: پیام جدید مالک، خوانده‌نشده مستأجر را زیاد می‌کند',
+        sent2.status === 201 && threadAfterSend?.unreadCount >= 1,
+        `status=${sent2.status} unread=${threadAfterSend?.unreadCount}`
+      );
+      await revokeSession(admin2.cookie);
+    }
+  }
+
+  // ---------- 6) پاک‌سازی ----------
+  await revokeSession(renter.cookie);
+  const healthAfter = await get('/api/health?strict=1');
+  check('سلامت نهایی دیتابیس', healthAfter.status === 200 && healthAfter.body?.db === 'connected');
+
+  console.log(results.join('\n'));
+  console.log(`\nنتیجه: ${passed} موفق | ${failed} ناموفق\n`);
+  process.exit(failed === 0 ? 0 : 1);
+}
+
+main().catch((err) => {
+  console.error('❌ خطای تست:', err);
+  process.exit(1);
+});

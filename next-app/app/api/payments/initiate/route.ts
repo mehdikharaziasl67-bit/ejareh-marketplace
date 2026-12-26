@@ -1,0 +1,108 @@
+import { z } from 'zod';
+import { getOrCreateUser } from '@shared/db/repository.ts';
+import {
+  attachGatewayAuthority,
+  getMonetizationSettingsRow,
+  getOrderByIdForUser,
+} from '@shared/db/trustAndRevenueRepo.ts';
+import {
+  getConfiguredGateways,
+  initiateGatewayPayment,
+  type PaymentGatewayProvider,
+} from '@shared/lib/paymentGateways.ts';
+import { getSafeClientErrorMessage } from '@shared/lib/httpErrors.ts';
+import { requireAuth } from '@/lib/auth';
+import { getPublicBaseUrl, jsonError, parseJsonBody } from '@/lib/http';
+import { checkDbRateLimit } from '@/lib/rate-limit';
+
+const schema = z.object({
+  orderId: z.coerce.number().int().positive(),
+  provider: z.enum(['zarinpal', 'zibal']).optional(),
+});
+
+/** Port of POST /api/payments/initiate (src/server/routes/billing.ts). */
+export async function POST(req: Request) {
+  const limited = await checkDbRateLimit(
+    req,
+    'payment-init',
+    15,
+    10 * 60_000,
+    'تعداد درخواست اتصال به درگاه زیاد است؛ لطفاً کمی صبر کنید.',
+  );
+  if (limited) return limited;
+
+  const auth = await requireAuth(req);
+  if ('response' in auth) return auth.response;
+
+  const parsed = schema.safeParse(await parseJsonBody(req));
+  if (!parsed.success) {
+    return jsonError(400, 'شناسه سفارش یا درگاه انتخابی نامعتبر است.');
+  }
+
+  try {
+    const user = await getOrCreateUser(
+      auth.user.uid,
+      auth.user.email ?? '',
+      auth.user.name,
+      auth.user.phone,
+    );
+    const order = await getOrderByIdForUser(parsed.data.orderId, user.id);
+    if (!order) {
+      return jsonError(404, 'سفارش یافت نشد یا متعلق به شما نیست.');
+    }
+    if (order.status === 'paid' || order.status === 'waived') {
+      return jsonError(400, 'این سفارش قبلاً تسویه شده است.');
+    }
+    if (Number(order.amount) <= 0) {
+      return jsonError(400, 'مبلغ سفارش برای اتصال به درگاه نامعتبر است.');
+    }
+
+    const settings = await getMonetizationSettingsRow();
+    const chosenProvider: PaymentGatewayProvider | null =
+      parsed.data.provider ??
+      (settings.gatewayMode === 'zarinpal' || settings.gatewayMode === 'zibal'
+        ? settings.gatewayMode
+        : null);
+
+    if (!chosenProvider) {
+      return jsonError(400, 'درگاه آنلاین فعال نیست؛ لطفاً از روش کارت‌به‌کارت استفاده کنید.');
+    }
+
+    const configured = getConfiguredGateways();
+    if (!configured[chosenProvider]) {
+      return jsonError(
+        503,
+        chosenProvider === 'zarinpal'
+          ? 'کد مرچنت زرین‌پال (ZARINPAL_MERCHANT_ID) هنوز روی سرور تنظیم نشده است.'
+          : 'کد مرچنت زیبال (ZIBAL_MERCHANT_ID) هنوز روی سرور تنظیم نشده است.',
+      );
+    }
+
+    const baseUrl = getPublicBaseUrl(req);
+    const callbackUrl = `${baseUrl}/api/payments/callback/${chosenProvider}?order=${encodeURIComponent(order.orderCode)}`;
+    const initResult = await initiateGatewayPayment({
+      provider: chosenProvider,
+      orderCode: order.orderCode,
+      amountToman: Number(order.amount),
+      description: `پرداخت سفارش ${order.orderCode} در پلتفرم اجاره`,
+      callbackUrl,
+      mobile: user.phone,
+    });
+
+    await attachGatewayAuthority(order.id, initResult.trackingId);
+    return Response.json({
+      provider: chosenProvider,
+      trackingId: initResult.trackingId,
+      redirectUrl: initResult.redirectUrl,
+    });
+  } catch (error) {
+    const code = getSafeClientErrorMessage(error, '');
+    if (code === 'GATEWAY_NOT_CONFIGURED') {
+      return jsonError(503, 'کد مرچنت درگاه روی سرور تنظیم نشده است.');
+    }
+    if (code === 'GATEWAY_INIT_FAILED' || code === 'GATEWAY_INVALID_REDIRECT') {
+      return jsonError(502, 'پاسخ معتبری از درگاه بانکی دریافت نشد؛ لطفاً دوباره تلاش کنید.');
+    }
+    return jsonError(500, 'خطا در اتصال به درگاه پرداخت آنلاین.');
+  }
+}
