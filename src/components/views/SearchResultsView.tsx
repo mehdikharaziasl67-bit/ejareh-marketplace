@@ -116,7 +116,42 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
   const [sheetOpen, setSheetOpen] = useState(false);
   const [datePickerOpen, setDatePickerOpen] = useState(false);
   const [showSkeletonPreview, setShowSkeletonPreview] = useState(false);
+  const stickySentinelRef = useRef<HTMLDivElement>(null);
+  const [isSearchBarStuck, setIsSearchBarStuck] = useState(false);
   const todayDate = useMemo(() => getTodayDateOnly(), []);
+
+  useEffect(() => {
+    if (compactMobile) return;
+    let ticking = false;
+
+    const updateStuckState = () => {
+      const sentinel = stickySentinelRef.current;
+      if (!sentinel) return;
+      const utilityHidden = document.documentElement.dataset.utilityBar === 'hidden';
+      const stickyTop = window.innerWidth >= 768 && !utilityHidden ? 104 : 64;
+      setIsSearchBarStuck(sentinel.getBoundingClientRect().bottom <= stickyTop + 1);
+    };
+
+    updateStuckState();
+
+    const onScrollOrResize = () => {
+      if (ticking) return;
+      ticking = true;
+      window.requestAnimationFrame(() => {
+        updateStuckState();
+        ticking = false;
+      });
+    };
+
+    window.addEventListener('scroll', onScrollOrResize, { passive: true });
+    window.addEventListener('resize', onScrollOrResize, { passive: true });
+    window.addEventListener('ejareh:utility-bar', onScrollOrResize);
+    return () => {
+      window.removeEventListener('scroll', onScrollOrResize);
+      window.removeEventListener('resize', onScrollOrResize);
+      window.removeEventListener('ejareh:utility-bar', onScrollOrResize);
+    };
+  }, [compactMobile]);
   const selectedAvailableDate = useMemo(
     () => (availableDate ? parseLocalIsoDate(availableDate) : null),
     [availableDate]
@@ -485,93 +520,124 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
     </div>
   );
 
+  const isForcedDark = concept === 'dark';
+
   return (
-    <div className={`max-w-7xl mx-auto ${compactMobile ? 'px-4 py-4' : 'px-4 sm:px-6 lg:px-8 py-5 sm:py-8'} space-y-4 sm:space-y-6`}>
-      {/* Top Search & Controls */}
-      <div className="space-y-3 sm:space-y-4">
-        <div className="flex items-center gap-2">
-          {/* Search field: one bounded control with the icon inside the field,
-              a clear affordance and a teal focus ring so the row reads as a
-              single, tappable input on phones. */}
-          <div
-            role="search"
-            className="group flex h-12 min-w-0 flex-1 items-center gap-2 rounded-2xl border border-[#E2E8F0] bg-white px-3 shadow-xs transition-colors focus-within:border-[#0F766E] focus-within:ring-2 focus-within:ring-[#0F766E]/15 dark:border-[#1E293B] dark:bg-[#111827] dark:focus-within:border-[#2DD4BF] dark:focus-within:ring-[#2DD4BF]/20"
-          >
-            <Search className="h-[18px] w-[18px] shrink-0 text-[#0F766E] dark:text-[#2DD4BF]" />
-            <input
-              type="text"
-              inputMode="search"
-              enterKeyHint="search"
-              autoComplete="off"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="جستجو در آگهی‌ها…"
-              aria-label="جستجوی آگهی‌ها"
-              className="h-full w-full min-w-0 flex-1 bg-transparent text-sm font-medium text-[#111827] outline-none placeholder:font-normal placeholder:text-slate-400 dark:text-white dark:placeholder:text-slate-500"
-            />
-            {query && (
-              <button
-                type="button"
-                onClick={() => setQuery('')}
-                className="shrink-0 rounded-full p-1 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-600 cursor-pointer dark:hover:bg-slate-800 dark:hover:text-slate-200"
-                aria-label="پاک کردن جستجو"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            )}
+    <div className={`w-full ${compactMobile ? 'pt-1' : 'pt-2 sm:pt-4'}`}>
+      {/* Sentinel right above the sticky bar so we know cleanly when it is docked */}
+      <div ref={stickySentinelRef} aria-hidden="true" className="h-px w-full" />
+
+      {/* Top Search & Quick Categories — docks under main header on scroll down, below utility bar on scroll up */}
+      <div
+        className={`w-full sticky z-20 transition-[top,background-color,border-color,box-shadow] duration-200 ease-out motion-reduce:transition-none ${
+          compactMobile
+            ? 'top-0 py-3 border-b border-[#E2E8F0]/80 dark:border-[#1E293B]/80 backdrop-blur-md ' +
+              (isForcedDark ? 'bg-[#0B1120]/95' : 'bg-[#F8FAFC]/95 dark:bg-[#0B1120]/95')
+            : `search-sticky-bar py-2.5 sm:py-3 border-b ${
+                isSearchBarStuck
+                  ? isForcedDark
+                    ? 'bg-[#0B1120]/95 border-[#1E293B] backdrop-blur-md shadow-xs'
+                    : concept === 'classic'
+                    ? 'bg-[#F5F5F5]/95 dark:bg-[#0B1120]/95 border-[#E5E7EB] dark:border-[#1E293B] backdrop-blur-md shadow-xs'
+                    : 'bg-[#F8FAFC]/95 dark:bg-[#0B1120]/95 border-[#E2E8F0] dark:border-[#1E293B] backdrop-blur-md shadow-xs'
+                  : 'bg-transparent border-transparent'
+              }`
+        }`}
+      >
+        <div
+          className={`max-w-7xl mx-auto ${
+            compactMobile ? 'px-4' : 'px-4 sm:px-6 lg:px-8'
+          } space-y-3 sm:space-y-3.5`}
+        >
+          <div className="flex items-center gap-2">
+            {/* Search field: one bounded control with the icon inside the field,
+                a clear affordance and a teal focus ring so the row reads as a
+                single, tappable input on phones. */}
+            <div
+              role="search"
+              className="group flex h-12 min-w-0 flex-1 items-center gap-2 rounded-2xl border border-[#E2E8F0] bg-white px-3 shadow-xs transition-colors focus-within:border-[#0F766E] focus-within:ring-2 focus-within:ring-[#0F766E]/15 dark:border-[#1E293B] dark:bg-[#111827] dark:focus-within:border-[#2DD4BF] dark:focus-within:ring-[#2DD4BF]/20"
+            >
+              <Search className="h-[18px] w-[18px] shrink-0 text-[#0F766E] dark:text-[#2DD4BF]" />
+              <input
+                type="text"
+                inputMode="search"
+                enterKeyHint="search"
+                autoComplete="off"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="جستجو در آگهی‌ها…"
+                aria-label="جستجوی آگهی‌ها"
+                className="h-full w-full min-w-0 flex-1 bg-transparent text-sm font-medium text-[#111827] outline-none placeholder:font-normal placeholder:text-slate-400 dark:text-white dark:placeholder:text-slate-500"
+              />
+              {query && (
+                <button
+                  type="button"
+                  onClick={() => setQuery('')}
+                  className="shrink-0 rounded-full p-1 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-600 cursor-pointer dark:hover:bg-slate-800 dark:hover:text-slate-200"
+                  aria-label="پاک کردن جستجو"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              )}
+            </div>
+
+            {/* Filters: same height/radius as the field, label collapses to the
+                icon on the narrowest screens so the input keeps its width. */}
+            <button
+              type="button"
+              onClick={() => setSheetOpen(true)}
+              aria-label="فیلترها"
+              className={`${compactMobile ? 'inline-flex' : 'inline-flex lg:hidden'} h-12 shrink-0 items-center justify-center gap-2 rounded-2xl border border-[#E2E8F0] bg-white px-3 text-sm font-semibold whitespace-nowrap cursor-pointer transition-colors hover:border-[#14B8A6] sm:px-4 dark:border-[#1E293B] dark:bg-[#111827]`}
+            >
+              <SlidersHorizontal className="h-4 w-4 text-[#0F766E] dark:text-[#2DD4BF]" />
+              <span className="hidden sm:inline">فیلترها</span>
+            </button>
           </div>
 
-          {/* Filters: same height/radius as the field, label collapses to the
-              icon on the narrowest screens so the input keeps its width. */}
-          <button
-            type="button"
-            onClick={() => setSheetOpen(true)}
-            aria-label="فیلترها"
-            className={`${compactMobile ? 'inline-flex' : 'inline-flex lg:hidden'} h-12 shrink-0 items-center justify-center gap-2 rounded-2xl border border-[#E2E8F0] bg-white px-3 text-sm font-semibold whitespace-nowrap cursor-pointer transition-colors hover:border-[#14B8A6] sm:px-4 dark:border-[#1E293B] dark:bg-[#111827]`}
-          >
-            <SlidersHorizontal className="h-4 w-4 text-[#0F766E] dark:text-[#2DD4BF]" />
-            <span className="hidden sm:inline">فیلترها</span>
-          </button>
-        </div>
-
-        {/* Horizontal Quick Categories */}
-        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
-          <button
-            type="button"
-            onClick={() => setCategoryId('all')}
-            className={`px-3.5 py-2 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 border transition-colors cursor-pointer ${
-              categoryId === 'all'
-                ? 'bg-[#111827] dark:bg-[#14B8A6] text-white border-transparent'
-                : 'bg-white dark:bg-[#111827] border-[#E2E8F0] dark:border-[#1E293B] text-slate-600 dark:text-slate-300'
-            }`}
-          >
-            همه
-          </button>
-          {categories.map((cat) => (
+          {/* Horizontal Quick Categories */}
+          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
             <button
-              key={cat.id}
               type="button"
-              onClick={() => setCategoryId(cat.id)}
+              onClick={() => setCategoryId('all')}
               className={`px-3.5 py-2 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 border transition-colors cursor-pointer ${
-                categoryId === cat.id
+                categoryId === 'all'
                   ? 'bg-[#111827] dark:bg-[#14B8A6] text-white border-transparent'
-                  : 'bg-white dark:bg-[#111827] border-[#E2E8F0] dark:border-[#1E293B] text-slate-600 dark:text-slate-300 hover:border-[#14B8A6]'
+                  : 'bg-white dark:bg-[#111827] border-[#E2E8F0] dark:border-[#1E293B] text-slate-600 dark:text-slate-300'
               }`}
             >
-              {cat.shortName}
+              همه
             </button>
-          ))}
+            {categories.map((cat) => (
+              <button
+                key={cat.id}
+                type="button"
+                onClick={() => setCategoryId(cat.id)}
+                className={`px-3.5 py-2 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 border transition-colors cursor-pointer ${
+                  categoryId === cat.id
+                    ? 'bg-[#111827] dark:bg-[#14B8A6] text-white border-transparent'
+                    : 'bg-white dark:bg-[#111827] border-[#E2E8F0] dark:border-[#1E293B] text-slate-600 dark:text-slate-300 hover:border-[#14B8A6]'
+                }`}
+              >
+                {cat.shortName}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 
       {/* Main Split: Right Filters Sidebar (RTL start) + Results */}
-      <div className={`grid grid-cols-1 ${compactMobile ? '' : 'lg:grid-cols-12'} gap-6 items-start`}>
-        {!compactMobile && (
-          <aside
-            className={`hidden lg:block lg:col-span-3 rounded-2xl border border-[#E2E8F0] dark:border-[#1E293B] bg-white dark:bg-[#111827] p-5 sticky top-28 ${
-              datePickerOpen ? 'z-30' : ''
-            }`}
-          >
+      <div
+        className={`max-w-7xl mx-auto ${
+          compactMobile ? 'px-4 py-4' : 'px-4 sm:px-6 lg:px-8 pt-4 sm:pt-5 pb-8'
+        }`}
+      >
+        <div className={`grid grid-cols-1 ${compactMobile ? '' : 'lg:grid-cols-12'} gap-6 items-start`}>
+          {!compactMobile && (
+            <aside
+              className={`hidden lg:block lg:col-span-3 rounded-2xl border border-[#E2E8F0] dark:border-[#1E293B] bg-white dark:bg-[#111827] p-5 sticky search-sidebar-sticky transition-[top] duration-200 ease-out motion-reduce:transition-none ${
+                datePickerOpen ? 'z-[25]' : ''
+              }`}
+            >
             <div className="flex items-center justify-between pb-4 mb-5 border-b border-slate-100 dark:border-slate-800">
               <h2 className="text-sm font-bold inline-flex items-center gap-2">
                 <SlidersHorizontal className="w-4 h-4 text-[#0F766E] dark:text-[#2DD4BF]" />
@@ -770,6 +836,7 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
               </button>
             </div>
           )}
+        </div>
         </div>
       </div>
 

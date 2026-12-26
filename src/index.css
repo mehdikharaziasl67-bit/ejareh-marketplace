@@ -76,6 +76,35 @@ body {
   scrollbar-width: none;
 }
 
+/* Search page sticky bar stays synced with Header utility bar visibility:
+   - scroll down (utility bar hidden): docks right under main 64px header
+   - scroll up (utility bar visible): sits right below the 40px utility bar (104px) */
+.search-sticky-bar {
+  top: 64px;
+}
+
+.search-sidebar-sticky {
+  top: 196px;
+}
+
+@media (min-width: 768px) {
+  .search-sticky-bar {
+    top: 104px;
+  }
+
+  .search-sidebar-sticky {
+    top: 236px;
+  }
+
+  html[data-utility-bar="hidden"] .search-sticky-bar {
+    top: 64px;
+  }
+
+  html[data-utility-bar="hidden"] .search-sidebar-sticky {
+    top: 196px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

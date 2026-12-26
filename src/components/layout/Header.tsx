@@ -96,6 +96,17 @@ export const Header: React.FC<HeaderProps> = ({
   }, [currentView]);
 
   useEffect(() => {
+    document.documentElement.dataset.utilityBar = showUtilityBar ? 'visible' : 'hidden';
+    window.dispatchEvent(new Event('ejareh:utility-bar'));
+  }, [showUtilityBar]);
+
+  useEffect(() => {
+    return () => {
+      delete document.documentElement.dataset.utilityBar;
+    };
+  }, []);
+
+  useEffect(() => {
     lastScrollYRef.current = Math.max(0, window.scrollY);
     let ticking = false;
 
