@@ -120,7 +120,7 @@ export interface MarketplaceQuery {
   verifiedOnly?: boolean;
   condition?: string;
   rentalUnit?: string;
-  sort?: 'newest' | 'cheapest' | 'popular' | 'highest-rated';
+  sort?: import('../types/marketplace').SearchSortKey;
   page?: number;
   limit?: number;
   ids?: string;

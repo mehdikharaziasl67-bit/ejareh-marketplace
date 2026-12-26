@@ -14,6 +14,7 @@ import { IRAN_CITIES, IRAN_PROVINCES } from '../../constants/iranCities';
 import {
   MAX_SEARCH_DEPOSIT_SLIDER,
   MAX_SEARCH_PRICE_SLIDER,
+  SEARCH_SORT_OPTIONS,
   isSameSearchFilters,
 } from '../../types/marketplace';
 import type {
@@ -132,7 +133,7 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
     setCondition('all');
     setAvailableDate('');
     setDatePickerOpen(false);
-    setSortBy('newest');
+    setSortBy('priority');
   };
 
   // --- Server-side search/filter/sort/pagination ---
@@ -585,10 +586,11 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
                 aria-label="مرتب‌سازی نتایج"
                 className="h-9 px-3 rounded-xl bg-white dark:bg-[#111827] border border-[#E2E8F0] dark:border-[#1E293B] text-xs font-medium outline-none cursor-pointer"
               >
-                <option value="newest">جدیدترین</option>
-                <option value="cheapest">ارزان‌ترین</option>
-                <option value="popular">محبوب‌ترین</option>
-                <option value="highest-rated">بیشترین امتیاز</option>
+                {SEARCH_SORT_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
               </select>
 
               {!compactMobile && (

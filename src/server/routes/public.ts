@@ -144,9 +144,18 @@ export function registerPublicRoutes(app: Express): void {
       const page = parseIntParam(req.query['page']);
       const limitRaw = parseIntParam(req.query['limit']);
       const paginated = page !== undefined || limitRaw !== undefined;
-      const sort = (['newest', 'cheapest', 'popular', 'highest-rated'] as const).find(
-        (s) => s === strParam(req.query['sort'])
-      );
+      const sort = (
+        [
+          'priority',
+          'urgent',
+          'pelle',
+          'ladder',
+          'newest',
+          'cheapest',
+          'popular',
+          'highest-rated',
+        ] as const
+      ).find((s) => s === strParam(req.query['sort']));
 
       const idsRaw = strParam(req.query['ids']);
       const ids = idsRaw

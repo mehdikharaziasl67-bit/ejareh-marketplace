@@ -3,6 +3,7 @@ import {
   Bell,
   BookOpen,
   ChevronLeft,
+  Headphones,
   Heart,
   Home,
   LogIn,
@@ -13,7 +14,6 @@ import {
   Search,
   ShieldCheck,
   Sun,
-  User,
   X,
 } from 'lucide-react';
 import type { AppView, UserRole } from '../../types/marketplace';
@@ -118,7 +118,7 @@ export const MobileMenuDrawer: React.FC<MobileMenuDrawerProps> = ({
         { id: 'search', label: 'آگهی‌ها', Icon: Search },
         { id: 'guides', label: 'راهنما و مقالات', Icon: BookOpen },
         { id: 'safety', label: 'اعتماد و امنیت', Icon: ShieldCheck },
-        { id: 'dashboard', label: 'حساب من', Icon: User },
+        { id: 'contact', label: 'پشتیبانی', Icon: Headphones },
       ];
 
   const handleNav = (view: AppView) => {

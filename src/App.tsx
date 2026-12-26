@@ -392,7 +392,12 @@ export default function App() {
   // into the cache on demand.
   const reloadMarketplace = async (hydrateShowcase = true) => {
     try {
-      const data = await fetchMarketplace({ showcase: hydrateShowcase, page: 1, limit: 24 });
+      const data = await fetchMarketplace({
+        showcase: hydrateShowcase,
+        sort: 'priority',
+        page: 1,
+        limit: 24,
+      });
       setCategories(data.categories);
       setListings(data.listings);
       setOwners(data.owners);
@@ -795,6 +800,9 @@ export default function App() {
   const navigate = (view: AppView) => {
     if (view === 'guides') {
       setActiveGuideSlug(null);
+    }
+    if (view === 'home') {
+      void reloadMarketplace(false);
     }
     setCurrentView(view);
     window.scrollTo({ top: 0, behavior: 'smooth' });

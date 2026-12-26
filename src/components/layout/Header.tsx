@@ -79,7 +79,7 @@ export const Header: React.FC<HeaderProps> = ({
         { id: 'search', label: 'آگهی‌ها' },
         { id: 'guides', label: 'راهنما و مقالات' },
         { id: 'safety', label: 'اعتماد و امنیت' },
-        { id: 'dashboard', label: 'حساب من' },
+        { id: 'contact', label: 'پشتیبانی' },
       ];
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);

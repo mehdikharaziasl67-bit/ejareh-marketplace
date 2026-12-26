@@ -375,7 +375,12 @@ function useAppShellState() {
   // into the cache on demand.
   const reloadMarketplace = async (hydrateShowcase = true) => {
     try {
-      const data = await fetchMarketplace({ showcase: hydrateShowcase, page: 1, limit: 24 });
+      const data = await fetchMarketplace({
+        showcase: hydrateShowcase,
+        sort: 'priority',
+        page: 1,
+        limit: 24,
+      });
       setCategories(data.categories);
       setListings(data.listings);
       setOwners(data.owners);
@@ -776,6 +781,9 @@ function useAppShellState() {
   const navigate = (view: AppView) => {
     if (view === 'guides') {
       setActiveGuideSlug(null);
+    }
+    if (view === 'home') {
+      void reloadMarketplace(false);
     }
     // From the first in-app navigation on, the shell renders views straight
     // from its own state: the click swaps content synchronously (like the

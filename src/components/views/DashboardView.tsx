@@ -407,32 +407,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          <div className="inline-flex items-center p-1 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs">
-            <button
-              type="button"
-              onClick={() => onToggleRole('renter')}
-              className={`px-3 py-1.5 rounded-lg font-semibold cursor-pointer ${
-                role === 'renter'
-                  ? 'bg-white dark:bg-slate-700 text-[#0F766E] dark:text-[#2DD4BF] shadow-xs'
-                  : 'text-slate-600 dark:text-slate-400'
-              }`}
-            >
-              اجاره‌کننده
-            </button>
-            <button
-              type="button"
-              onClick={() => onToggleRole('owner')}
-              className={`px-3 py-1.5 rounded-lg font-semibold cursor-pointer ${
-                role === 'owner'
-                  ? 'bg-white dark:bg-slate-700 text-[#0F766E] dark:text-[#2DD4BF] shadow-xs'
-                  : 'text-slate-600 dark:text-slate-400'
-              }`}
-            >
-              صاحب کالا
-            </button>
-          </div>
-          {authUser?.isAdmin && onOpenAdmin && (
+        {authUser?.isAdmin && onOpenAdmin && (
+          <div className="flex flex-wrap items-center gap-2.5">
             <button
               type="button"
               onClick={onOpenAdmin}
@@ -441,16 +417,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <Wallet className="w-3.5 h-3.5" />
               <span>پنل مدیر</span>
             </button>
-          )}
-          <button
-            type="button"
-            onClick={onOpenWizard}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0F766E] hover:bg-[#0D625B] dark:bg-[#14B8A6] text-white text-xs font-bold cursor-pointer"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>ثبت آگهی</span>
-          </button>
-        </div>
+          </div>
+        )}
       </div>
 
       {/* Horizontal Carousel Tab Bar (swipeable + arrow navigation on mobile/overflow) */}

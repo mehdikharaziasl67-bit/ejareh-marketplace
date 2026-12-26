@@ -72,7 +72,7 @@ async function HomePageSsr() {
           <p className="mt-4 text-sm text-[var(--app-text-secondary)]">هنوز آگهی فعالی ثبت نشده است.</p>
         ) : (
           <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-            {listings.slice(0, 24).map((listing) => (
+            {listings.map((listing) => (
               <ListingCard key={listing.id} listing={listing} />
             ))}
           </div>
