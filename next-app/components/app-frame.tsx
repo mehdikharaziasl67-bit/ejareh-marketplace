@@ -13,7 +13,10 @@ import React, {
 } from 'react';
 import { usePathname } from 'next/navigation';
 import { onAuthStateChanged } from 'firebase/auth';
-import { extractOrderCodeFromReminderDescription } from '@shared/lib/paymentReminderPolicy.ts';
+import {
+  extractOrderCodeFromNotification,
+  isPaymentActionNotification,
+} from '@shared/lib/paymentReminderPolicy.ts';
 import { ArrowRight, Bell, Check, ChevronLeft, X } from 'lucide-react';
 import { auth, logOut, signInWithGoogle } from '@shared/lib/firebase.ts';
 import {
@@ -1809,13 +1812,16 @@ export function AppFrame({ children }: { children: ReactNode }) {
                     مشاهده مرکز اعتماد و امنیت
                   </button>
                 )}
-                {selectedNotification.type === 'payment' && (
+                {isPaymentActionNotification(selectedNotification) && (
                   <button
                     type="button"
                     onClick={() => {
                       handleCloseNotifications();
                       setBillingFocusOrderCode(
-                        extractOrderCodeFromReminderDescription(selectedNotification.description),
+                        extractOrderCodeFromNotification(
+                          selectedNotification.title,
+                          selectedNotification.description,
+                        ),
                       );
                       setDashboardTab('billing');
                       navigate('dashboard');

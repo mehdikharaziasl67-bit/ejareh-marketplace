@@ -89,6 +89,41 @@ export function extractOrderCodeFromReminderDescription(
   return match?.[1] ?? null;
 }
 
+/**
+ * Extract an invoice order code (e.g. INV-89366-3823) from either a reminder
+ * description marker or anywhere in a notification title/description.
+ */
+export function extractOrderCodeFromNotification(
+  title: string | null | undefined,
+  description: string | null | undefined,
+): string | null {
+  const fromMarker = extractOrderCodeFromReminderDescription(description);
+  if (fromMarker) return fromMarker;
+  const combined = `${title ?? ''} ${description ?? ''}`;
+  const match = combined.match(/\b(INV-\d+-\d+)\b/i);
+  return match?.[1]?.toUpperCase() ?? null;
+}
+
+/**
+ * Determine whether a notification should show the "پرداخت و تکمیل سفارش"
+ * action button. Matches explicit `type === 'payment'` notifications as well
+ * as older unpaid listing/order notifications stored with `type === 'system'`.
+ */
+export function isPaymentActionNotification(nt: {
+  type?: string | null;
+  title?: string | null;
+  description?: string | null;
+}): boolean {
+  if (nt.type === PAYMENT_NOTIFICATION_TYPE) return true;
+  const text = `${nt.title ?? ''} ${nt.description ?? ''}`;
+  const alreadySettled =
+    /پرداخت.{0,12}تأیید شد|تایید شد|رسید کارت‌به‌کارت.{0,40}ثبت شد|رایگان|منتشر شد|فعال شد|تمدید شد/.test(
+      text,
+    );
+  if (alreadySettled) return false;
+  return /در انتظار پرداخت|باقی مانده است|هزینه ثبت.{0,30}تسویه کنید/.test(text);
+}
+
 export function shouldSendPaymentReminder(input: {
   now: number;
   lastSentAt: number | null;

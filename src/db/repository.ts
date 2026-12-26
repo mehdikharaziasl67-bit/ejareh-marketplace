@@ -812,7 +812,7 @@ export async function createListingRecord(
           ? `آگهی «${created.title}» در صف بررسی ۱ تا ۲۴ ساعته`
           : `آگهی «${created.title}» منتشر شد`,
         description: needsPayment
-          ? `برای ارسال آگهی به مرحله بررسی، هزینه ثبت (${feeAmount.toLocaleString('fa-IR')} تومان) را در بخش «مالی و ارتقا» به صورت پرداخت آنلاین یا کارت‌به‌کارت تسویه کنید. پس از تأیید پرداخت، آگهی بین ۱ تا ۲۴ ساعت از نظر تطابق با قوانین و ضوابط پلتفرم بررسی و منتشر می‌شود.`
+          ? `برای ارسال آگهی به مرحله بررسی، هزینه ثبت (${feeAmount.toLocaleString('fa-IR')} تومان) را در بخش «مالی و ارتقا» به صورت پرداخت آنلاین یا کارت‌به‌کارت تسویه کنید. پس از تأیید پرداخت، آگهی بین ۱ تا ۲۴ ساعت از نظر تطابق با قوانین و ضوابط پلتفرم بررسی و منتشر می‌شود. کد سفارش: ${orderCode}`
           : needsAdminReview
           ? eligibleFirstMonthFree
             ? 'آگهی شما با استفاده از امتیاز ثبت رایگان ماه اول ثبت شد و بین ۱ تا ۲۴ ساعت آینده از نظر تطابق با قوانین و ضوابط سایت اجاره بررسی و در صورت تأیید منتشر خواهد شد.'
@@ -820,7 +820,7 @@ export async function createListingRecord(
           : eligibleFirstMonthFree
           ? `آگهی شما با استفاده از امتیاز ثبت رایگان ماه اول منتشر شد و تا ${validityDays.toLocaleString('fa-IR')} روز فعال است. (تمدید و ارتقاها شامل هزینه هستند.)`
           : `آگهی شما در ${created.city} (${created.neighborhood}) در نتایج جستجو نمایش داده می‌شود.`,
-        type: 'system',
+        type: needsPayment ? 'payment' : 'system',
       });
 
       if (initialStatus === 'pending_review') {
