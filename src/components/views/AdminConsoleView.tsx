@@ -274,7 +274,13 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
     }
   };
 
-  const handleToggleUserBan = async (userId: string, phone: string | undefined, nationalCode: string | undefined, isCurrentlyBanned: boolean) => {
+  const handleToggleUserBan = async (
+    userId: string,
+    phone: string | undefined,
+    nationalCode: string | undefined,
+    isCurrentlyBanned: boolean,
+    customReason?: string
+  ) => {
     setBusyKey(`ban-${userId}`);
     setError('');
     try {
@@ -282,13 +288,45 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
         userId,
         phone,
         nationalCode,
-        reason: isCurrentlyBanned ? 'رفع مسدودیت توسط مدیر سایت' : 'مسدودیت به‌دلیل نقض قوانین اجاره',
+        reason:
+          customReason?.trim() ||
+          (isCurrentlyBanned
+            ? 'رفع مسدودیت و فعال‌سازی مجدد حساب پس از بررسی و پیگیری با مدیریت'
+            : 'غیرفعال‌سازی حساب کاربری به‌دلیل ثبت فیش نامعتبر/جعلی یا نقض قوانین اجاره'),
         ban: !isCurrentlyBanned,
       });
       await loadOverview();
-      onShowToast(isCurrentlyBanned ? 'کاربر از لیست سیاه خارج شد.' : 'کاربر در لیست سیاه قرار گرفت.');
+      onShowToast(
+        isCurrentlyBanned
+          ? 'حساب کاربری مجدداً فعال شد و از لیست سیاه خارج گردید.'
+          : 'حساب کاربری غیرفعال شد و تمامی نشست‌های فعال آن بسته شدند.'
+      );
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'تغییر وضعیت مسدودیت ناموفق بود.');
+      setError(err instanceof Error ? err.message : 'تغییر وضعیت حساب کاربری ناموفق بود.');
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handleRejectAndDeactivateUser = async (order: PaymentOrder) => {
+    if (!order.userId) return;
+    setBusyKey(`ord-${order.id}-reject-ban`);
+    setError('');
+    try {
+      const note =
+        orderNotes[order.id]?.trim() ||
+        'فیش یا کد پیگیری ارسالی جعلی/نامعتبر تشخیص داده شد و حساب کاربری غیرفعال گردید. برای پیگیری با مدیریت تماس بگیرید.';
+      await apiAdminReviewOrder(order.id, 'reject', note);
+      await apiAdminSetBlacklist({
+        userId: order.userId,
+        phone: order.userPhone,
+        reason: `غیرفعال‌سازی به‌دلیل فیش جعلی/نامعتبر در سفارش ${order.orderCode}`,
+        ban: true,
+      });
+      await loadOverview();
+      onShowToast('فیش رد شد، حساب کاربر غیرفعال گردید و نشست‌های فعال آن بسته شدند.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'رد فیش و غیرفعال‌سازی حساب ناموفق بود.');
     } finally {
       setBusyKey(null);
     }
@@ -854,24 +892,112 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                 ))}
               </div>
 
-              <div className="pt-4 border-t border-slate-100 dark:border-slate-800 grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
-                <label className="flex items-start gap-2.5 p-3.5 rounded-xl bg-slate-50 dark:bg-slate-900 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={settingsForm.firstListingFree}
-                    onChange={(e) =>
-                      setSettingsForm((prev) =>
-                        prev ? { ...prev, firstListingFree: e.target.checked } : prev
-                      )
-                    }
-                    className="w-4 h-4 mt-0.5 accent-[#14B8A6]"
-                  />
-                  <span>
-                    <strong className="block">اولین آگهی هر کاربر رایگان باشد</strong>
-                    <span className="text-slate-500">برای جذب سریع آگهی‌دهندگان در شروع کار سایت</span>
-                  </span>
-                </label>
+              {/* Dynamic Free Quota Settings */}
+              <div className="pt-4 border-t border-slate-100 dark:border-slate-800 space-y-3 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h4 className="font-bold text-sm text-[#0F766E] dark:text-[#2DD4BF]">
+                      مدیریت سهمیه‌های رایگان (قابل تغییر در هر زمان)
+                    </h4>
+                    <p className="text-[11px] text-slate-500 mt-0.5">
+                      بازه زمانی بر اساس روز پس از عضویت کاربر محاسبه می‌شود (عدد ۰ = غیرفعال). برای سقف ثبت آگهی، مقدار ۰ یعنی نامحدود در طول بازه.
+                    </p>
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                  {(
+                    [
+                      {
+                        title: 'ثبت آگهی جدید (رایگان)',
+                        daysKey: 'freeListingDays',
+                        countKey: 'freeListingMaxCount',
+                        countLabel: 'سقف تعداد کل (۰ = نامحدود)',
+                      },
+                      {
+                        title: 'پله رایگان (به‌ازای هر آگهی)',
+                        daysKey: 'freePelleDays',
+                        countKey: 'freePellePerListingCount',
+                        countLabel: 'تعداد برای هر آگهی',
+                      },
+                      {
+                        title: 'نردبان رایگان (به‌ازای هر آگهی)',
+                        daysKey: 'freeLadderDays',
+                        countKey: 'freeLadderCount',
+                        countLabel: 'تعداد برای هر آگهی (۰ = پولی)',
+                      },
+                      {
+                        title: 'فوری رایگان (به‌ازای هر آگهی)',
+                        daysKey: 'freeUrgentDays',
+                        countKey: 'freeUrgentCount',
+                        countLabel: 'تعداد برای هر آگهی (۰ = پولی)',
+                      },
+                      {
+                        title: 'تمدید رایگان (به‌ازای هر آگهی)',
+                        daysKey: 'freeRenewDays',
+                        countKey: 'freeRenewCount',
+                        countLabel: 'تعداد برای هر آگهی (۰ = پولی)',
+                      },
+                    ] as const
+                  ).map((q) => (
+                    <div
+                      key={q.daysKey}
+                      className="p-3.5 rounded-xl bg-teal-50/50 dark:bg-teal-950/20 border border-teal-200/70 dark:border-teal-900/50 space-y-2.5"
+                    >
+                      <strong className="block text-[#0F766E] dark:text-[#2DD4BF]">{q.title}</strong>
+                      <div className="grid grid-cols-2 gap-2">
+                        <label className="space-y-1">
+                          <span className="text-[11px] text-slate-600 dark:text-slate-300 block">
+                            بازه اعتبار (روز)
+                          </span>
+                          <input
+                            type="number"
+                            min={0}
+                            max={3650}
+                            dir="ltr"
+                            value={settingsForm[q.daysKey] ?? 0}
+                            onChange={(e) =>
+                              setSettingsForm((prev) =>
+                                prev
+                                  ? {
+                                      ...prev,
+                                      [q.daysKey]: Math.max(0, Math.min(3650, Math.round(Number(e.target.value) || 0))),
+                                    }
+                                  : prev
+                              )
+                            }
+                            className="w-full h-9 px-2.5 rounded-lg bg-white dark:bg-slate-900 border border-[#CBD5E1] dark:border-slate-700 outline-none tabular-nums focus:border-[#14B8A6]"
+                          />
+                        </label>
+                        <label className="space-y-1">
+                          <span className="text-[11px] text-slate-600 dark:text-slate-300 block">
+                            {q.countLabel}
+                          </span>
+                          <input
+                            type="number"
+                            min={0}
+                            max={1000}
+                            dir="ltr"
+                            value={settingsForm[q.countKey] ?? 0}
+                            onChange={(e) =>
+                              setSettingsForm((prev) =>
+                                prev
+                                  ? {
+                                      ...prev,
+                                      [q.countKey]: Math.max(0, Math.min(1000, Math.round(Number(e.target.value) || 0))),
+                                    }
+                                  : prev
+                              )
+                            }
+                            className="w-full h-9 px-2.5 rounded-lg bg-white dark:bg-slate-900 border border-[#CBD5E1] dark:border-slate-700 outline-none tabular-nums focus:border-[#14B8A6]"
+                          />
+                        </label>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
 
+              <div className="pt-4 border-t border-slate-100 dark:border-slate-800 grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
                 <label className="flex items-start gap-2.5 p-3.5 rounded-xl bg-slate-50 dark:bg-slate-900 cursor-pointer">
                   <input
                     type="checkbox"
@@ -1015,12 +1141,12 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                     }
                     className="w-full h-10 px-3 rounded-xl bg-slate-50 dark:bg-slate-900 border border-[#E2E8F0] dark:border-[#1E293B] outline-none"
                   >
-                    <option value="manual">کارت‌به‌کارت و تأیید دستی (بدون درگاه)</option>
+                    <option value="manual">فقط کارت‌به‌کارت و تأیید دستی (بدون درگاه)</option>
                     <option value="zarinpal">
-                      درگاه زرین‌پال ({data.readiness?.zarinpalConfigured ? 'کلید تنظیم شده' : 'نیازمند ZARINPAL_MERCHANT_ID'})
+                      انتخاب کاربر: زرین‌پال یا کارت‌به‌کارت ({data.readiness?.zarinpalConfigured ? 'کلید تنظیم شده' : 'نیازمند ZARINPAL_MERCHANT_ID'})
                     </option>
                     <option value="zibal">
-                      درگاه زیبال ({data.readiness?.zibalConfigured ? 'کلید تنظیم شده' : 'نیازمند ZIBAL_MERCHANT_ID'})
+                      انتخاب کاربر: زیبال یا کارت‌به‌کارت ({data.readiness?.zibalConfigured ? 'کلید تنظیم شده' : 'نیازمند ZIBAL_MERCHANT_ID'})
                     </option>
                   </select>
                 </label>
@@ -1301,6 +1427,12 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                         <div className="font-semibold text-slate-500">
                           {ORDER_STATUS_LABEL[order.status] || order.status}
                         </div>
+                        {order.userIsBlacklisted && (
+                          <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-100 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 text-[10px] font-bold">
+                            <Ban className="w-3 h-3" />
+                            <span>حساب غیرفعال است</span>
+                          </div>
+                        )}
                       </div>
                     </div>
 
@@ -1349,6 +1481,30 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                             >
                               <XCircle className="w-3.5 h-3.5" />
                               <span>رد (فیش/کد نامعتبر)</span>
+                            </button>
+                          )}
+                          {order.trackingRef && order.userId && !order.userIsBlacklisted && (
+                            <button
+                              type="button"
+                              disabled={busyKey === `ord-${order.id}-reject-ban`}
+                              onClick={() => void handleRejectAndDeactivateUser(order)}
+                              className="h-9 px-3.5 rounded-lg bg-slate-900 hover:bg-black dark:bg-rose-950 dark:border dark:border-rose-700 text-white font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                            >
+                              <Ban className="w-3.5 h-3.5" />
+                              <span>رد فیش و غیرفعال‌سازی حساب</span>
+                            </button>
+                          )}
+                          {order.userId && order.userIsBlacklisted && (
+                            <button
+                              type="button"
+                              disabled={busyKey === `ban-${order.userId}`}
+                              onClick={() =>
+                                void handleToggleUserBan(order.userId!, order.userPhone, undefined, true)
+                              }
+                              className="h-9 px-3.5 rounded-lg border border-emerald-500 text-emerald-700 dark:text-emerald-300 font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                            >
+                              <CheckCircle2 className="w-3.5 h-3.5" />
+                              <span>فعال‌سازی مجدد حساب</span>
                             </button>
                           )}
                           <button
@@ -1494,7 +1650,7 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                             {u.isBlacklisted && (
                               <span className="inline-flex items-center gap-1 text-xs text-rose-600">
                                 <Ban className="w-3.5 h-3.5" />
-                                مسدود
+                                غیرفعال / مسدود
                               </span>
                             )}
                           </div>
@@ -1592,7 +1748,7 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                                 : 'border border-rose-300 text-rose-600 dark:text-rose-400'
                             }`}
                           >
-                            {u.isBlacklisted ? 'رفع مسدودیت' : 'مسدودسازی'}
+                            {u.isBlacklisted ? 'فعال‌سازی مجدد حساب' : 'غیرفعال‌سازی حساب'}
                           </button>
                         </div>
                       </div>
