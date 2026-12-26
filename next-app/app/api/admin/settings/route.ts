@@ -30,6 +30,8 @@ const schema = z.object({
   freeUrgentCount: z.number().int().min(0).max(100).optional(),
   freeRenewDays: z.number().int().min(0).max(3650).optional(),
   freeRenewCount: z.number().int().min(0).max(100).optional(),
+  freeApprovedRentalsPerMonth: z.number().int().min(0).max(1000).optional(),
+  rentalCommissionPercent: z.number().min(0).max(100).optional(),
   requirePaymentBeforePublish: z.boolean().optional(),
   requireAdminApproval: z.boolean().optional(),
   autoApproveVerifiedUsers: z.boolean().optional(),

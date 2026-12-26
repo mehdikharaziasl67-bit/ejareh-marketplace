@@ -1,13 +1,17 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import {
+  DEFAULT_FREE_APPROVED_RENTALS_PER_MONTH,
   DEFAULT_PELLE_DAYS,
+  DEFAULT_RENTAL_COMMISSION_PERCENT,
   FREE_LISTING_WINDOW_DAYS,
   FREE_PELLE_WINDOW_DAYS,
   MAX_PELLE_DAYS,
   computeCappedPromotionEnd,
+  evaluateRentalApprovalCommission,
   getFreeListingEndsAt,
   getFreePelleEndsAt,
+  getJalaliYearMonthKey,
   getRemainingListingFreeCount,
   getRemainingPromotionFreeCount,
   isFreePelleEligible,
@@ -216,5 +220,80 @@ describe('billingPolicy', () => {
     );
     assert.equal(computeCappedPromotionEnd(now, 3, pastExpiry), null);
     assert.equal(computeCappedPromotionEnd(now, 3, null), null);
+  });
+
+  test('rental commission defaults are 5 free approvals/month and 3% fee', () => {
+    assert.equal(DEFAULT_FREE_APPROVED_RENTALS_PER_MONTH, 5);
+    assert.equal(DEFAULT_RENTAL_COMMISSION_PERCENT, 3);
+  });
+
+  test('getJalaliYearMonthKey returns YYYY-MM formatted Jalali month key', () => {
+    const key = getJalaliYearMonthKey(new Date('2026-12-26T12:00:00Z'));
+    assert.match(key, /^\d{4}-\d{2}$/);
+    assert.equal(key, '1405-10');
+  });
+
+  test('evaluateRentalApprovalCommission keeps first 5 approvals free and charges 3% from the 6th', () => {
+    for (let count = 0; count < 5; count += 1) {
+      assert.deepEqual(
+        evaluateRentalApprovalCommission({
+          currentMonthlyApprovedCount: count,
+          freeApprovedRentalsPerMonth: 5,
+          commissionPercent: 3,
+          rentalFee: 1_000_000,
+        }),
+        {
+          requiresCommission: false,
+          commissionAmount: 0,
+          commissionPercent: 3,
+          freeMonthlyLimit: 5,
+          nextApprovalNumber: count + 1,
+        }
+      );
+    }
+
+    assert.deepEqual(
+      evaluateRentalApprovalCommission({
+        currentMonthlyApprovedCount: 5,
+        freeApprovedRentalsPerMonth: 5,
+        commissionPercent: 3,
+        rentalFee: 1_000_000,
+      }),
+      {
+        requiresCommission: true,
+        commissionAmount: 30_000,
+        commissionPercent: 3,
+        freeMonthlyLimit: 5,
+        nextApprovalNumber: 6,
+      }
+    );
+
+    // Supports admin-configured custom percent (e.g. 2.5%) and limit (e.g. 0 = always charge)
+    assert.deepEqual(
+      evaluateRentalApprovalCommission({
+        currentMonthlyApprovedCount: 0,
+        freeApprovedRentalsPerMonth: 0,
+        commissionPercent: 2.5,
+        rentalFee: 400_000,
+      }),
+      {
+        requiresCommission: true,
+        commissionAmount: 10_000,
+        commissionPercent: 2.5,
+        freeMonthlyLimit: 0,
+        nextApprovalNumber: 1,
+      }
+    );
+
+    // Setting commissionPercent to 0 disables commission even past monthly limit
+    assert.equal(
+      evaluateRentalApprovalCommission({
+        currentMonthlyApprovedCount: 12,
+        freeApprovedRentalsPerMonth: 5,
+        commissionPercent: 0,
+        rentalFee: 1_000_000,
+      }).requiresCommission,
+      false
+    );
   });
 });

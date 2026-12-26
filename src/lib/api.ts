@@ -395,11 +395,53 @@ export async function apiCreateRentalRequest(payload: {
   return res.json();
 }
 
+export class RentalCommissionPaymentError extends Error {
+  readonly orderId: string;
+  readonly orderCode: string;
+  readonly commissionAmount: number;
+  readonly commissionPercent: number;
+  readonly monthlyApprovedCount: number;
+  readonly freeMonthlyLimit: number;
+
+  constructor(payload: {
+    message: string;
+    orderId: string;
+    orderCode: string;
+    commissionAmount: number;
+    commissionPercent: number;
+    monthlyApprovedCount: number;
+    freeMonthlyLimit: number;
+  }) {
+    super(payload.message);
+    this.name = 'RentalCommissionPaymentError';
+    this.orderId = payload.orderId;
+    this.orderCode = payload.orderCode;
+    this.commissionAmount = payload.commissionAmount;
+    this.commissionPercent = payload.commissionPercent;
+    this.monthlyApprovedCount = payload.monthlyApprovedCount;
+    this.freeMonthlyLimit = payload.freeMonthlyLimit;
+  }
+}
+
 export async function apiUpdateRequestStatus(requestId: string, status: RentalRequest['status']) {
   const res = await smartAuthFetch(`/api/requests/${requestId}/status`, {
     method: 'PATCH',
     body: JSON.stringify({ status }),
   });
+  if (res.status === 402) {
+    const err = await res.json().catch(() => ({}));
+    if (err.requiresCommissionPayment && err.orderCode) {
+      throw new RentalCommissionPaymentError({
+        message: err.error || 'برای تأیید این درخواست ابتدا باید کارمزد سایت پرداخت شود.',
+        orderId: String(err.orderId ?? ''),
+        orderCode: String(err.orderCode),
+        commissionAmount: Number(err.commissionAmount ?? 0),
+        commissionPercent: Number(err.commissionPercent ?? 3),
+        monthlyApprovedCount: Number(err.monthlyApprovedCount ?? 0),
+        freeMonthlyLimit: Number(err.freeMonthlyLimit ?? 5),
+      });
+    }
+  }
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
     throw new Error(err.error || 'تغییر وضعیت درخواست ناموفق بود.');
@@ -562,6 +604,8 @@ export interface UserBillingPayload {
   freeListingUntil?: string | null;
   freeListingRemaining?: number | null;
   freePelleWindowActive?: boolean;
+  freePelleUserRemaining?: number;
+  freePelleUsedCount?: number;
   freePelleUntil?: string | null;
   kycStatus: 'unverified' | 'pending' | 'verified' | 'rejected';
   nationalCodeMasked: string | null;
@@ -760,6 +804,7 @@ export interface AdminOverviewPayload {
     expiresAt?: string;
     createdAt: string;
     requestsCount?: number;
+    monthlyApprovedRentals?: number;
     reviewsCount?: number;
     favoritesCount?: number;
     openReportsCount?: number;
@@ -818,6 +863,11 @@ export interface AdminOverviewPayload {
     deliveryMethod: string;
     status: string;
     note?: string;
+    approvedAt?: string;
+    commissionAmount?: number;
+    commissionStatus?: string;
+    monthlyApprovedCount?: number;
+    freeMonthlyApprovedLimit?: number;
     createdAt: string;
   }[];
   reports: {

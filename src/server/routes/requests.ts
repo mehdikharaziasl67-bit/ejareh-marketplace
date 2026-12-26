@@ -1,6 +1,7 @@
 import type { Express } from 'express';
 import { z } from 'zod';
 import {
+  RentalCommissionRequiredError,
   addMessageRecord,
   createRentalRequestRecord,
   getOrCreateConversationRecord,
@@ -97,6 +98,20 @@ export function registerRequestsRoutes(app: Express): void {
       }
       res.json({ request: updated });
     } catch (error) {
+      if (error instanceof RentalCommissionRequiredError) {
+        res.status(402).json({
+          error: error.message,
+          requiresCommissionPayment: true,
+          orderId: error.orderId,
+          orderCode: error.orderCode,
+          commissionAmount: error.commissionAmount,
+          commissionPercent: error.commissionPercent,
+          monthlyApprovedCount: error.monthlyApprovedCount,
+          freeMonthlyLimit: error.freeMonthlyLimit,
+          periodKey: error.periodKey,
+        });
+        return;
+      }
       if (error instanceof Error && error.message === 'FORBIDDEN') {
         res.status(403).json({ error: 'شما اجازه تغییر وضعیت این درخواست را ندارید.' });
         return;

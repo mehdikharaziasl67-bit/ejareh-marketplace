@@ -1,17 +1,26 @@
+import { getJalaliParts } from '../utils/jalali.ts';
+
 /**
  * Billing & free-quota policy helpers (pure functions, unit-tested).
- * Defaults match the initial policy, while all windows & counts can be
+ * Defaults match the initial policy, while all windows, counts & rates can be
  * changed at any time by the admin from /admin -> Settings:
  *   - New listing (listing_fee): free for `freeListingDays` days from signup,
  *     up to `freeListingMaxCount` listings (0 = unlimited within window).
- *   - Pelle (pelle): free up to `freePellePerListingCount` times per listing
- *     within `freePelleDays` days from signup (default: 1 time in first year).
+ *   - Pelle (pelle): free up to `freePellePerListingCount` times per USER
+ *     across all their listings within `freePelleDays` days from signup
+ *     (default: 1 time in first year, usable on one listing of choice).
  *   - Ladder / Urgent / Renew: paid by default (count 0), configurable by admin.
+ *   - Rental approval commission: each listing gets `freeApprovedRentalsPerMonth`
+ *     free approved rentals per Jalali month (default: 5). From the next approval
+ *     onward, the owner must pay `rentalCommissionPercent`% of the rental fee
+ *     (default: 3%) before approval is completed.
  */
 export const FREE_LISTING_WINDOW_DAYS = 30;
 export const FREE_PELLE_WINDOW_DAYS = 365;
 export const DEFAULT_PELLE_DAYS = 5;
 export const MAX_PELLE_DAYS = 5;
+export const DEFAULT_FREE_APPROVED_RENTALS_PER_MONTH = 5;
+export const DEFAULT_RENTAL_COMMISSION_PERCENT = 3;
 const MS_PER_DAY = 86_400_000;
 
 export interface FreeQuotaPolicy {
@@ -173,4 +182,76 @@ export function computeCappedPromotionEnd(
   if (!listingEnd) return null;
   if (listingEnd.getTime() <= now.getTime()) return null;
   return new Date(Math.min(rawEnd.getTime(), listingEnd.getTime()));
+}
+
+/**
+ * Jalali calendar month key (e.g. '1405-10') used to bucket monthly free
+ * approved rental quotas per listing.
+ */
+export function getJalaliYearMonthKey(date: Date = new Date()): string {
+  const { jy, jm } = getJalaliParts(date);
+  return `${jy}-${String(jm).padStart(2, '0')}`;
+}
+
+export interface RentalApprovalCommissionInput {
+  currentMonthlyApprovedCount: number;
+  freeApprovedRentalsPerMonth: number;
+  commissionPercent: number;
+  rentalFee: number;
+}
+
+export interface RentalApprovalCommissionResult {
+  requiresCommission: boolean;
+  commissionAmount: number;
+  commissionPercent: number;
+  freeMonthlyLimit: number;
+  nextApprovalNumber: number;
+}
+
+/**
+ * Determine whether approving a rental request requires paying a site
+ * commission based on how many approvals the listing already has in the
+ * current Jalali month. Commission is always computed on `rentalFee`
+ * (never on the refundable deposit).
+ */
+export function evaluateRentalApprovalCommission(
+  input: RentalApprovalCommissionInput
+): RentalApprovalCommissionResult {
+  const currentCount = Math.max(0, Math.floor(Number(input.currentMonthlyApprovedCount) || 0));
+  const freeMonthlyLimit = Math.max(0, Math.floor(Number(input.freeApprovedRentalsPerMonth) || 0));
+  const rawPercent = Number(input.commissionPercent);
+  const commissionPercent = Number.isFinite(rawPercent)
+    ? Math.max(0, Math.min(100, Number(rawPercent.toFixed(2))))
+    : 0;
+  const safeRentalFee = Math.max(0, Math.round(Number(input.rentalFee) || 0));
+  const nextApprovalNumber = currentCount + 1;
+
+  if (currentCount < freeMonthlyLimit || commissionPercent <= 0 || safeRentalFee <= 0) {
+    return {
+      requiresCommission: false,
+      commissionAmount: 0,
+      commissionPercent,
+      freeMonthlyLimit,
+      nextApprovalNumber,
+    };
+  }
+
+  const commissionAmount = Math.round((safeRentalFee * commissionPercent) / 100);
+  if (commissionAmount <= 0) {
+    return {
+      requiresCommission: false,
+      commissionAmount: 0,
+      commissionPercent,
+      freeMonthlyLimit,
+      nextApprovalNumber,
+    };
+  }
+
+  return {
+    requiresCommission: true,
+    commissionAmount,
+    commissionPercent,
+    freeMonthlyLimit,
+    nextApprovalNumber,
+  };
 }

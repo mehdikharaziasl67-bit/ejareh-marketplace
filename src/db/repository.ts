@@ -5,6 +5,7 @@ import {
   categories,
   conversations,
   favorites,
+  listingMonthlyRentalStats,
   listings,
   listingSpecs,
   messages,
@@ -21,8 +22,45 @@ import {
 import { dispatchSmsNotification } from './promoAndSmsRepo.ts';
 import { doRentalDateRangesOverlap } from '../utils/jalali.ts';
 import { evaluateListingModeration } from '../lib/autoModeration.ts';
-import { getRemainingListingFreeCount } from '../lib/billingPolicy.ts';
+import {
+  DEFAULT_FREE_APPROVED_RENTALS_PER_MONTH,
+  DEFAULT_RENTAL_COMMISSION_PERCENT,
+  evaluateRentalApprovalCommission,
+  getJalaliYearMonthKey,
+  getRemainingListingFreeCount,
+} from '../lib/billingPolicy.ts';
 import { getMonetizationSettingsRow, isIdentityBlacklisted, makeOrderCode } from './trustAndRevenueRepo.ts';
+
+export class RentalCommissionRequiredError extends Error {
+  readonly orderId: string;
+  readonly orderCode: string;
+  readonly commissionAmount: number;
+  readonly commissionPercent: number;
+  readonly monthlyApprovedCount: number;
+  readonly freeMonthlyLimit: number;
+  readonly periodKey: string;
+
+  constructor(params: {
+    message: string;
+    orderId: string;
+    orderCode: string;
+    commissionAmount: number;
+    commissionPercent: number;
+    monthlyApprovedCount: number;
+    freeMonthlyLimit: number;
+    periodKey: string;
+  }) {
+    super(params.message);
+    this.name = 'RentalCommissionRequiredError';
+    this.orderId = params.orderId;
+    this.orderCode = params.orderCode;
+    this.commissionAmount = params.commissionAmount;
+    this.commissionPercent = params.commissionPercent;
+    this.monthlyApprovedCount = params.monthlyApprovedCount;
+    this.freeMonthlyLimit = params.freeMonthlyLimit;
+    this.periodKey = params.periodKey;
+  }
+}
 
 function handleDbError(context: string, error: unknown): never {
   console.error(`Database error [${context}]:`, error);
@@ -1309,42 +1347,72 @@ export async function getUserRequestsAndNotifications(userId: number) {
     const counterpartyIds = Array.from(
       new Set(reqRows.map((r) => (r.ownerId === userId ? r.renterId : r.ownerId)))
     );
-    const [userRows, listingRows, renterRevRows] = await Promise.all([
-      counterpartyIds.length > 0
-        ? db
-            .select({
-              id: users.id,
-              fullName: users.fullName,
-              verified: users.verified,
-              renterRating: users.renterRating,
-              renterReviewCount: users.renterReviewCount,
-            })
-            .from(users)
-            .where(inArray(users.id, counterpartyIds))
-        : [],
-      listingIds.length > 0
-        ? db
-            .select({
-              id: listings.id,
-              title: listings.title,
-              images: listings.images,
-              guaranteeType: listings.guaranteeType,
-            })
-            .from(listings)
-            .where(inArray(listings.id, listingIds))
-        : [],
-      reqRows.length > 0
-        ? db
-            .select({ requestId: renterReviews.requestId })
-            .from(renterReviews)
-            .where(
-              inArray(
-                renterReviews.requestId,
-                reqRows.map((r) => r.id)
+    const currentPeriodKey = getJalaliYearMonthKey(new Date());
+    const commissionOrderIds = Array.from(
+      new Set(
+        reqRows
+          .map((r) => r.commissionOrderId)
+          .filter((v): v is number => typeof v === 'number' && v > 0)
+      )
+    );
+    const [userRows, listingRows, renterRevRows, monthlyStatRows, commissionOrderRows, settings] =
+      await Promise.all([
+        counterpartyIds.length > 0
+          ? db
+              .select({
+                id: users.id,
+                fullName: users.fullName,
+                verified: users.verified,
+                renterRating: users.renterRating,
+                renterReviewCount: users.renterReviewCount,
+              })
+              .from(users)
+              .where(inArray(users.id, counterpartyIds))
+          : [],
+        listingIds.length > 0
+          ? db
+              .select({
+                id: listings.id,
+                title: listings.title,
+                images: listings.images,
+                guaranteeType: listings.guaranteeType,
+              })
+              .from(listings)
+              .where(inArray(listings.id, listingIds))
+          : [],
+        reqRows.length > 0
+          ? db
+              .select({ requestId: renterReviews.requestId })
+              .from(renterReviews)
+              .where(
+                inArray(
+                  renterReviews.requestId,
+                  reqRows.map((r) => r.id)
+                )
               )
-            )
-        : [],
-    ]);
+          : [],
+        listingIds.length > 0
+          ? db
+              .select({
+                listingId: listingMonthlyRentalStats.listingId,
+                approvedCount: listingMonthlyRentalStats.approvedCount,
+              })
+              .from(listingMonthlyRentalStats)
+              .where(
+                and(
+                  inArray(listingMonthlyRentalStats.listingId, listingIds),
+                  eq(listingMonthlyRentalStats.periodKey, currentPeriodKey)
+                )
+              )
+          : [],
+        commissionOrderIds.length > 0
+          ? db
+              .select({ id: paymentOrders.id, orderCode: paymentOrders.orderCode })
+              .from(paymentOrders)
+              .where(inArray(paymentOrders.id, commissionOrderIds))
+          : [],
+        getMonetizationSettingsRow(),
+      ]);
 
     const userMap = new Map<number, (typeof userRows)[number]>(
       userRows.map((u) => [u.id, u] as [number, (typeof userRows)[number]])
@@ -1353,6 +1421,16 @@ export async function getUserRequestsAndNotifications(userId: number) {
       listingRows.map((l) => [l.id, l] as [number, (typeof listingRows)[number]])
     );
     const reviewedRequestIds = new Set(renterRevRows.map((r) => r.requestId));
+    const monthlyApprovedMap = new Map<number, number>(
+      monthlyStatRows.map((s) => [s.listingId, Number(s.approvedCount ?? 0)] as [number, number])
+    );
+    const commissionOrderCodeMap = new Map<number, string>(
+      commissionOrderRows.map((o) => [o.id, o.orderCode] as [number, string])
+    );
+    const freeMonthlyApprovedLimit =
+      settings.freeApprovedRentalsPerMonth ?? DEFAULT_FREE_APPROVED_RENTALS_PER_MONTH;
+    const commissionPercent =
+      settings.rentalCommissionPercent ?? DEFAULT_RENTAL_COMMISSION_PERCENT;
 
     const mappedRequests = reqRows.map((r) => {
       const l = listingMap.get(r.listingId);
@@ -1393,6 +1471,19 @@ export async function getUserRequestsAndNotifications(userId: number) {
         extensionStatus: r.extensionStatus as 'none' | 'pending' | 'approved' | 'rejected',
         reminderSent: Boolean(r.reminderSent),
         renterReviewed: reviewedRequestIds.has(r.id),
+        approvedAt: r.approvedAt ? r.approvedAt.toLocaleDateString('fa-IR') : undefined,
+        commissionAmount: Number(r.commissionAmount ?? 0),
+        commissionStatus: (r.commissionStatus ?? 'none') as 'none' | 'pending_payment' | 'paid' | 'waived',
+        commissionOrderCode: r.commissionOrderId
+          ? commissionOrderCodeMap.get(r.commissionOrderId) ?? undefined
+          : undefined,
+        ...(isOwner
+          ? {
+              monthlyApprovedCount: monthlyApprovedMap.get(r.listingId) ?? 0,
+              freeMonthlyApprovedLimit,
+              commissionPercent,
+            }
+          : {}),
       };
     });
 
@@ -1446,25 +1537,158 @@ export async function updateRequestStatusAuthorized(
       throw new Error('INVALID_TRANSITION');
     }
 
-    const updated = await db.transaction(async (tx) => {
+    const isOwnerApproving =
+      isOwner && existing.status === 'در انتظار تایید' && nextStatus === 'تایید شده';
+    const settings = isOwnerApproving ? await getMonetizationSettingsRow() : null;
+    const now = new Date();
+    const periodKey = getJalaliYearMonthKey(now);
+
+    const txResult = await db.transaction(async (tx) => {
+      if (isOwnerApproving && settings) {
+        await tx
+          .insert(listingMonthlyRentalStats)
+          .values({
+            listingId: existing.listingId,
+            periodKey,
+            approvedCount: 0,
+            updatedAt: now,
+          })
+          .onConflictDoNothing();
+        const [statRow] = await tx
+          .select()
+          .from(listingMonthlyRentalStats)
+          .where(
+            and(
+              eq(listingMonthlyRentalStats.listingId, existing.listingId),
+              eq(listingMonthlyRentalStats.periodKey, periodKey)
+            )
+          )
+          .for('update');
+        const currentApprovedCount = Number(statRow?.approvedCount ?? 0);
+        const alreadySettled =
+          existing.commissionStatus === 'paid' || existing.commissionStatus === 'waived';
+
+        if (!alreadySettled) {
+          const evalResult = evaluateRentalApprovalCommission({
+            currentMonthlyApprovedCount: currentApprovedCount,
+            freeApprovedRentalsPerMonth:
+              settings.freeApprovedRentalsPerMonth ?? DEFAULT_FREE_APPROVED_RENTALS_PER_MONTH,
+            commissionPercent:
+              settings.rentalCommissionPercent ?? DEFAULT_RENTAL_COMMISSION_PERCENT,
+            rentalFee: Number(existing.rentalFee),
+          });
+
+          if (evalResult.requiresCommission) {
+            const [item] = await tx
+              .select({ title: listings.title })
+              .from(listings)
+              .where(eq(listings.id, existing.listingId));
+            const listingTitle = item?.title ?? 'کالا';
+
+            const [existingOrder] = await tx
+              .select()
+              .from(paymentOrders)
+              .where(
+                and(
+                  eq(paymentOrders.rentalRequestId, existing.id),
+                  eq(paymentOrders.orderType, 'rental_commission'),
+                  inArray(paymentOrders.status, ['pending', 'awaiting_review'])
+                )
+              )
+              .orderBy(desc(paymentOrders.createdAt))
+              .limit(1);
+
+            const order =
+              existingOrder ??
+              (
+                await tx
+                  .insert(paymentOrders)
+                  .values({
+                    orderCode: makeOrderCode(),
+                    userId: existing.ownerId,
+                    listingId: existing.listingId,
+                    rentalRequestId: existing.id,
+                    orderType: 'rental_commission',
+                    amount: evalResult.commissionAmount,
+                    discountAmount: 0,
+                    status: 'pending',
+                    paymentMethod: 'manual_card',
+                  })
+                  .returning()
+              )[0];
+
+            await tx
+              .update(rentalRequests)
+              .set({
+                commissionAmount: Number(order.amount),
+                commissionStatus: 'pending_payment',
+                commissionOrderId: order.id,
+                updatedAt: now,
+              })
+              .where(eq(rentalRequests.id, requestId));
+
+            if (!existingOrder) {
+              await tx.insert(notifications).values({
+                userId: existing.ownerId,
+                title: `پرداخت کارمزد تأیید اجاره «${listingTitle}» لازم است`,
+                description:
+                  `سهمیه رایگان تأیید اجاره این آگهی در این ماه (${evalResult.freeMonthlyLimit.toLocaleString('fa-IR')} مورد) تکمیل شده است. ` +
+                  `برای تأیید درخواست ${existing.startDateLabel} تا ${existing.endDateLabel}، کارمزد ${evalResult.commissionPercent.toLocaleString('fa-IR')}٪ مبلغ اجاره (${Number(order.amount).toLocaleString('fa-IR')} تومان) را پرداخت کنید. کد سفارش: ${order.orderCode}`,
+                type: 'payment',
+              });
+            }
+
+            return {
+              kind: 'commission_required' as const,
+              orderId: String(order.id),
+              orderCode: order.orderCode,
+              commissionAmount: Number(order.amount),
+              commissionPercent: evalResult.commissionPercent,
+              monthlyApprovedCount: currentApprovedCount,
+              freeMonthlyLimit: evalResult.freeMonthlyLimit,
+              periodKey,
+            };
+          }
+        }
+      }
+
       // Conditional transition: the update only applies from the status we
       // validated above, so concurrent transitions cannot both succeed
-      // (and the completed-rentals counter cannot double-increment).
+      // (and the completed-rentals / monthly-approved counters cannot double-increment).
       const [row] = await tx
         .update(rentalRequests)
-        .set({ status: nextStatus, updatedAt: new Date() })
+        .set({
+          status: nextStatus,
+          ...(isOwnerApproving ? { approvedAt: now } : {}),
+          updatedAt: now,
+        })
         .where(
           and(eq(rentalRequests.id, requestId), eq(rentalRequests.status, existing.status))
         )
         .returning();
       if (!row) throw new Error('INVALID_TRANSITION');
 
+      if (isOwnerApproving) {
+        await tx
+          .update(listingMonthlyRentalStats)
+          .set({
+            approvedCount: sql`${listingMonthlyRentalStats.approvedCount} + 1`,
+            updatedAt: now,
+          })
+          .where(
+            and(
+              eq(listingMonthlyRentalStats.listingId, existing.listingId),
+              eq(listingMonthlyRentalStats.periodKey, periodKey)
+            )
+          );
+      }
+
       if (nextStatus === 'پایان‌یافته') {
         await tx
           .update(users)
           .set({
             completedRentals: sql`${users.completedRentals} + 1`,
-            updatedAt: new Date(),
+            updatedAt: now,
           })
           .where(inArray(users.id, [existing.ownerId, existing.renterId]));
       }
@@ -1483,12 +1707,30 @@ export async function updateRequestStatusAuthorized(
         type: 'request',
       });
 
-      return row;
+      return { kind: 'updated' as const, row };
     });
 
-    return updated;
+    if (txResult.kind === 'commission_required') {
+      throw new RentalCommissionRequiredError({
+        message:
+          `سهمیه رایگان تأیید اجاره این آگهی در این ماه (${txResult.freeMonthlyLimit.toLocaleString('fa-IR')} مورد) تکمیل شده است. ` +
+          `برای اجازه تأیید اجاره، ابتدا کارمزد ${txResult.commissionPercent.toLocaleString('fa-IR')}٪ مبلغ اجاره (${txResult.commissionAmount.toLocaleString('fa-IR')} تومان) را پرداخت کنید.`,
+        orderId: txResult.orderId,
+        orderCode: txResult.orderCode,
+        commissionAmount: txResult.commissionAmount,
+        commissionPercent: txResult.commissionPercent,
+        monthlyApprovedCount: txResult.monthlyApprovedCount,
+        freeMonthlyLimit: txResult.freeMonthlyLimit,
+        periodKey: txResult.periodKey,
+      });
+    }
+
+    return txResult.row;
   } catch (error) {
-    if (error instanceof Error && (error.message === 'FORBIDDEN' || error.message === 'INVALID_TRANSITION')) {
+    if (
+      error instanceof RentalCommissionRequiredError ||
+      (error instanceof Error && (error.message === 'FORBIDDEN' || error.message === 'INVALID_TRANSITION'))
+    ) {
       throw error;
     }
     handleDbError('updateRequestStatusAuthorized', error);

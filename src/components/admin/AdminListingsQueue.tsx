@@ -616,7 +616,7 @@ export const AdminListingsQueue: React.FC<AdminListingsQueueProps> = ({
                           <div>برند/مدل: {[item.brand, item.model].filter(Boolean).join(' ') || '—'} · وضعیت کالا: {item.condition || '—'}</div>
                           <div>تحویل: {item.pickupAvailable ? 'حضوری ✓' : 'حضوری ✕'} · {item.deliveryAvailable ? 'ارسال ✓' : 'ارسال ✕'}</div>
                           <div>ضمانت: {item.guaranteeType || '—'} · هزینه ثبت: {formatToman(item.listingFeeAmount)}</div>
-                          <div>آمار: {toPersianDigits(item.requestsCount ?? 0)} درخواست · {toPersianDigits(item.reviewsCount ?? 0)} نظر · {toPersianDigits(item.favoritesCount ?? 0)} نشان‌شده</div>
+                          <div>آمار: {toPersianDigits(item.requestsCount ?? 0)} درخواست ({toPersianDigits(item.monthlyApprovedRentals ?? 0)} تأیید این ماه) · {toPersianDigits(item.reviewsCount ?? 0)} نظر · {toPersianDigits(item.favoritesCount ?? 0)} نشان‌شده</div>
                         </div>
                       </div>
 

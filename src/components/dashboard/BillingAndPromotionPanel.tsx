@@ -61,6 +61,7 @@ const ORDER_TYPE_LABEL: Record<PaymentOrder['orderType'], string> = {
   renew: 'تمدید اعتبار آگهی',
   package_pro: 'بسته حرفه‌ای (۱۰ آگهی)',
   package_agency: 'بسته املاک و فروشگاه (۳۵ آگهی)',
+  rental_commission: 'کارمزد تأیید درخواست اجاره',
 };
 
 const ORDER_STATUS_LABEL: Record<PaymentOrder['status'], { text: string; cls: string }> = {
@@ -815,9 +816,17 @@ export const BillingAndPromotionPanel: React.FC<BillingAndPromotionPanelProps> =
             </span>
             <span className="text-slate-300 dark:text-slate-700">|</span>
             <span className="inline-flex items-center gap-1">
-              <strong className={billing.freePelleWindowActive ? 'text-teal-700 dark:text-teal-300' : 'text-slate-500'}>
+              <strong
+                className={
+                  billing.freePelleWindowActive && (billing.freePelleUserRemaining ?? 0) > 0
+                    ? 'text-teal-700 dark:text-teal-300'
+                    : 'text-slate-500'
+                }
+              >
                 {billing.freePelleWindowActive
-                  ? `سهمیه پله رایگان فعال${billing.freePelleUntil ? ` تا ${billing.freePelleUntil}` : ''}`
+                  ? (billing.freePelleUserRemaining ?? 0) > 0
+                    ? `سهمیه پله رایگان: ${toPersianDigits(billing.freePelleUserRemaining ?? 0)} بار (قابل استفاده روی یکی از آگهی‌ها${billing.freePelleUntil ? ` تا ${billing.freePelleUntil}` : ''})`
+                    : 'سهمیه پله رایگان شما استفاده شده است'
                   : 'سهمیه پله رایگان غیرفعال / منقضی‌شده است'}
               </strong>
             </span>
@@ -1089,15 +1098,15 @@ export const BillingAndPromotionPanel: React.FC<BillingAndPromotionPanelProps> =
                     }
                     onClick={() => void handleOrder('pelle', item.id, `pelle-${item.id}`)}
                     className={`inline-flex items-center gap-1 px-3 py-2 rounded-xl border font-semibold cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
-                      (item.freePelleRemaining ?? 0) > 0 || item.freePelleAvailable
+                      (item.freePelleRemaining ?? 0) > 0
                         ? 'border-emerald-400 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/40 hover:border-emerald-600 text-emerald-800 dark:text-emerald-300'
                         : 'border-amber-300 dark:border-amber-800 bg-amber-50/70 dark:bg-amber-950/30 hover:border-amber-500 text-amber-800 dark:text-amber-300'
                     }`}
                   >
                     <Layers className="w-3.5 h-3.5" />
                     <span>
-                      {(item.freePelleRemaining ?? 0) > 0 || item.freePelleAvailable
-                        ? `پله رایگان (${toPersianDigits(item.freePelleRemaining ?? 1)} باقی‌مانده)`
+                      {(item.freePelleRemaining ?? 0) > 0
+                        ? `پله رایگان (${toPersianDigits(item.freePelleRemaining ?? 0)} باقی‌مانده)`
                         : 'پله'}
                     </span>
                   </button>

@@ -190,6 +190,11 @@ export const rentalRequests = pgTable('rental_requests', {
   extensionRequestedDays: integer('extension_requested_days'),
   extensionStatus: text('extension_status').notNull().default('none'), // 'none' | 'pending' | 'approved' | 'rejected'
   reminderSent: boolean('reminder_sent').notNull().default(false),
+  // Approval tracking & monthly site commission (6th+ approved rental per listing per Jalali month)
+  approvedAt: timestamp('approved_at'),
+  commissionAmount: bigint('commission_amount', { mode: 'number' }).notNull().default(0),
+  commissionStatus: text('commission_status').notNull().default('none'), // 'none' | 'pending_payment' | 'paid' | 'waived'
+  commissionOrderId: integer('commission_order_id'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 }, (table) => [
@@ -198,6 +203,24 @@ export const rentalRequests = pgTable('rental_requests', {
   index('rental_requests_owner_idx').on(table.ownerId),
   index('rental_requests_status_created_idx').on(table.status, table.createdAt),
 ]);
+
+// Persisted monthly approved rental counter per listing (Jalali period key e.g. '1405-10')
+export const listingMonthlyRentalStats = pgTable(
+  'listing_monthly_rental_stats',
+  {
+    id: serial('id').primaryKey(),
+    listingId: integer('listing_id')
+      .references(() => listings.id, { onDelete: 'cascade' })
+      .notNull(),
+    periodKey: text('period_key').notNull(),
+    approvedCount: integer('approved_count').notNull().default(0),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('listing_monthly_rental_stats_listing_period_idx').on(table.listingId, table.periodKey),
+    index('listing_monthly_rental_stats_period_idx').on(table.periodKey),
+  ]
+);
 
 export const reviews = pgTable('reviews', {
   id: serial('id').primaryKey(),
@@ -387,6 +410,8 @@ export const monetizationSettings = pgTable('monetization_settings', {
   freeUrgentCount: integer('free_urgent_count').notNull().default(0),
   freeRenewDays: integer('free_renew_days').notNull().default(365),
   freeRenewCount: integer('free_renew_count').notNull().default(0),
+  freeApprovedRentalsPerMonth: integer('free_approved_rentals_per_month').notNull().default(5),
+  rentalCommissionPercent: real('rental_commission_percent').notNull().default(3),
   requirePaymentBeforePublish: boolean('require_payment_before_publish').notNull().default(true),
   requireAdminApproval: boolean('require_admin_approval').notNull().default(true),
   autoApproveVerifiedUsers: boolean('auto_approve_verified_users').notNull().default(false),
@@ -406,7 +431,8 @@ export const paymentOrders = pgTable('payment_orders', {
     .references(() => users.id, { onDelete: 'cascade' })
     .notNull(),
   listingId: integer('listing_id').references(() => listings.id, { onDelete: 'set null' }),
-  orderType: text('order_type').notNull(), // 'listing_fee' | 'ladder' | 'pelle' | 'urgent' | 'renew' | 'package_pro' | 'package_agency'
+  rentalRequestId: integer('rental_request_id').references(() => rentalRequests.id, { onDelete: 'set null' }),
+  orderType: text('order_type').notNull(), // 'listing_fee' | 'ladder' | 'pelle' | 'urgent' | 'renew' | 'package_pro' | 'package_agency' | 'rental_commission'
   amount: bigint('amount', { mode: 'number' }).notNull(),
   discountAmount: bigint('discount_amount', { mode: 'number' }).notNull().default(0),
   couponCode: text('coupon_code'),
@@ -424,6 +450,7 @@ export const paymentOrders = pgTable('payment_orders', {
   index('payment_orders_user_created_idx').on(table.userId, table.createdAt),
   index('payment_orders_status_created_idx').on(table.status, table.createdAt),
   index('payment_orders_listing_idx').on(table.listingId),
+  index('payment_orders_rental_request_idx').on(table.rentalRequestId),
 ]);
 
 // SMS notification audit log (tracks Melipayamak deliveries & queued reminders)

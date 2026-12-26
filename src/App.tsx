@@ -24,6 +24,7 @@ import {
   apiToggleFavorite,
   apiUpdateListing,
   apiUpdateProfile,
+  RentalCommissionPaymentError,
   apiUpdateRequestStatus,
   fetchCurrentUserData,
   fetchExistingCookieSession,
@@ -1003,6 +1004,19 @@ export default function App() {
         showToast(`وضعیت درخواست به «${status}» تغییر کرد.`);
         return;
       } catch (err) {
+        if (err instanceof RentalCommissionPaymentError) {
+          try {
+            const refreshed = await fetchCurrentUserData();
+            setRequests(refreshed.requests);
+            setNotifications(refreshed.notifications);
+          } catch {
+            // Keep existing state if refresh fails
+          }
+          setBillingFocusOrderCode(err.orderCode);
+          setDashboardTab('billing');
+          showToast(err.message);
+          return;
+        }
         showToast(err instanceof Error ? err.message : 'تغییر وضعیت ناموفق بود.');
         return;
       }

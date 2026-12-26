@@ -239,6 +239,14 @@ export interface RentalRequest {
   counterpartyVerified?: boolean;
   counterpartyRenterRating?: number;
   counterpartyRenterReviewCount?: number;
+  // Monthly approval quota & commission fields
+  approvedAt?: string;
+  commissionAmount?: number;
+  commissionStatus?: 'none' | 'pending_payment' | 'paid' | 'waived';
+  commissionOrderCode?: string;
+  monthlyApprovedCount?: number;
+  freeMonthlyApprovedLimit?: number;
+  commissionPercent?: number;
 }
 
 export interface MessageItem {
@@ -340,6 +348,8 @@ export interface MonetizationSettings {
   freeUrgentCount?: number;
   freeRenewDays?: number;
   freeRenewCount?: number;
+  freeApprovedRentalsPerMonth?: number;
+  rentalCommissionPercent?: number;
   requirePaymentBeforePublish: boolean;
   requireAdminApproval?: boolean;
   autoApproveVerifiedUsers?: boolean;
@@ -361,7 +371,7 @@ export interface PaymentOrder {
   userBlacklistReason?: string;
   listingId?: string;
   listingTitle?: string;
-  orderType: 'listing_fee' | 'ladder' | 'pelle' | 'urgent' | 'renew' | 'package_pro' | 'package_agency';
+  orderType: 'listing_fee' | 'ladder' | 'pelle' | 'urgent' | 'renew' | 'package_pro' | 'package_agency' | 'rental_commission';
   amount: number;
   discountAmount?: number;
   couponCode?: string;
