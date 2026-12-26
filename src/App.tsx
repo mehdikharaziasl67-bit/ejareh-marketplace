@@ -2,7 +2,10 @@ import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useStat
 import { onAuthStateChanged } from 'firebase/auth';
 import { ArrowRight, Bell, Check, ChevronLeft, X } from 'lucide-react';
 import { auth, logOut, signInWithGoogle } from './lib/firebase.ts';
-import { extractOrderCodeFromReminderDescription } from './lib/paymentReminderPolicy.ts';
+import {
+  extractOrderCodeFromNotification,
+  isPaymentActionNotification,
+} from './lib/paymentReminderPolicy.ts';
 import {
   apiCreateListing,
   apiCreateRentalRequest,
@@ -1860,13 +1863,16 @@ export default function App() {
                     مشاهده مرکز اعتماد و امنیت
                   </button>
                 )}
-                {selectedNotification.type === 'payment' && (
+                {isPaymentActionNotification(selectedNotification) && (
                   <button
                     type="button"
                     onClick={() => {
                       handleCloseNotifications();
                       setBillingFocusOrderCode(
-                        extractOrderCodeFromReminderDescription(selectedNotification.description),
+                        extractOrderCodeFromNotification(
+                          selectedNotification.title,
+                          selectedNotification.description,
+                        ),
                       );
                       setDashboardTab('billing');
                       navigate('dashboard');

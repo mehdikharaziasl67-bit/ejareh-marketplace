@@ -777,11 +777,11 @@ export async function createPromotionOrPackageOrder(
         userId,
         title: `سفارش مالی ${createdOrder.orderCode} ثبت شد`,
         description: hasTracking
-          ? 'کد پیگیری کارت‌به‌کارت شما ثبت شد و پس از تأیید مدیر سایت اعمال می‌شود.'
+          ? `کد پیگیری کارت‌به‌کارت شما ثبت شد و پس از تأیید مدیر سایت اعمال می‌شود. کد سفارش: ${createdOrder.orderCode}`
           : appliedCoupon
-          ? `کد تخفیف ${appliedCoupon.code} (${discountAmount.toLocaleString('fa-IR')} تومان) اعمال شد. مبلغ قابل پرداخت: ${finalAmount.toLocaleString('fa-IR')} تومان. می‌توانید به‌صورت آنلاین یا کارت‌به‌کارت پرداخت کنید.`
-          : 'سفارش شما صادر شد. می‌توانید به انتخاب خود از طریق درگاه آنلاین یا کارت‌به‌کارت پرداخت کنید.',
-        type: 'payment',
+          ? `کد تخفیف ${appliedCoupon.code} (${discountAmount.toLocaleString('fa-IR')} تومان) اعمال شد. مبلغ قابل پرداخت: ${finalAmount.toLocaleString('fa-IR')} تومان. می‌توانید به‌صورت آنلاین یا کارت‌به‌کارت پرداخت کنید. کد سفارش: ${createdOrder.orderCode}`
+          : `سفارش شما صادر شد. می‌توانید به انتخاب خود از طریق درگاه آنلاین یا کارت‌به‌کارت پرداخت کنید. کد سفارش: ${createdOrder.orderCode}`,
+        type: hasTracking ? 'system' : 'payment',
       });
     }
 

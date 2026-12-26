@@ -5,6 +5,7 @@ import {
   ArrowUpCircle,
   Bell,
   CalendarPlus,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Clock,
@@ -25,7 +26,10 @@ import {
 } from 'lucide-react';
 import { CITIES } from '../../constants/marketplace';
 import { apiCreateOrder, apiFetchMyBilling, apiSubmitKyc, type UserBillingPayload } from '../../lib/api';
-import { extractOrderCodeFromReminderDescription } from '../../lib/paymentReminderPolicy';
+import {
+  extractOrderCodeFromNotification,
+  isPaymentActionNotification,
+} from '../../lib/paymentReminderPolicy';
 import type {
   DesignConcept,
   Listing,
@@ -1627,11 +1631,28 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           ) : (
             notifications.map((nt) => {
               const isOpen = openNotificationId === nt.id;
+              const needsPaymentAction = isPaymentActionNotification(nt);
+              const linkedOrderCode = extractOrderCodeFromNotification(nt.title, nt.description);
+              const typeBadge =
+                needsPaymentAction
+                  ? 'پرداخت'
+                  : nt.type === 'request'
+                  ? 'درخواست'
+                  : nt.type === 'message'
+                  ? 'پیام'
+                  : nt.type === 'safety'
+                  ? 'امنیت'
+                  : 'اطلاع‌رسانی';
+
               return (
                 <div
                   key={nt.id}
                   className={`transition-colors ${
-                    nt.read ? 'bg-white dark:bg-[#111827]' : 'bg-teal-50/40 dark:bg-teal-950/20'
+                    isOpen
+                      ? 'bg-teal-50/35 dark:bg-teal-950/20'
+                      : nt.read
+                      ? 'bg-white dark:bg-[#111827]'
+                      : 'bg-teal-50/40 dark:bg-teal-950/20'
                   }`}
                 >
                   <button
@@ -1658,61 +1679,86 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                           {nt.title}
                         </strong>
                       </span>
-                      <span className="text-[11px] text-slate-500 shrink-0">{nt.timeAgo}</span>
+                      <span className="flex items-center gap-1.5 shrink-0">
+                        <span className="text-[11px] text-slate-500">{nt.timeAgo}</span>
+                        <ChevronDown
+                          className={`w-4 h-4 text-slate-400 transition-transform ${
+                            isOpen ? 'rotate-180 text-[#0F766E] dark:text-[#2DD4BF]' : ''
+                          }`}
+                        />
+                      </span>
                     </div>
-                    <p
-                      className={`text-xs text-black dark:text-slate-100 leading-relaxed ${
-                        isOpen ? '' : 'line-clamp-1'
-                      }`}
-                    >
-                      {nt.description}
-                    </p>
+                    {!isOpen && (
+                      <p className="text-xs text-black dark:text-slate-100 leading-relaxed line-clamp-1">
+                        {nt.description}
+                      </p>
+                    )}
                   </button>
                   {isOpen && (
-                    <div className="px-4 pb-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100/80 dark:border-slate-800/60 pt-2.5 text-xs">
-                      <span className="text-slate-400">
-                        وضعیت: خوانده‌شده
-                      </span>
-                      {nt.type === 'request' && (
-                        <button
-                          type="button"
-                          onClick={() => setTab('requests')}
-                          className="font-semibold text-[#0F766E] dark:text-[#2DD4BF] hover:underline cursor-pointer"
-                        >
-                          مشاهده درخواست‌ها
-                        </button>
-                      )}
-                      {nt.type === 'message' && (
-                        <button
-                          type="button"
-                          onClick={onOpenMessages}
-                          className="font-semibold text-[#0F766E] dark:text-[#2DD4BF] hover:underline cursor-pointer"
-                        >
-                          مشاهده گفتگوها
-                        </button>
-                      )}
-                      {nt.type === 'safety' && (
-                        <button
-                          type="button"
-                          onClick={onOpenSafety}
-                          className="font-semibold text-[#0F766E] dark:text-[#2DD4BF] hover:underline cursor-pointer"
-                        >
-                          اعتماد و امنیت
-                        </button>
-                      )}
-                      {nt.type === 'payment' && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const orderCode = extractOrderCodeFromReminderDescription(nt.description);
-                            if (onOpenOrderPayment) onOpenOrderPayment(orderCode);
-                            else setTab('billing');
-                          }}
-                          className="font-semibold text-[#0F766E] dark:text-[#2DD4BF] hover:underline cursor-pointer"
-                        >
-                          پرداخت و تکمیل سفارش
-                        </button>
-                      )}
+                    <div className="px-4 pb-4 space-y-3 border-t border-teal-100/80 dark:border-slate-800 pt-3">
+                      <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                        <span className="px-2.5 py-0.5 rounded-full bg-teal-100/80 dark:bg-teal-900/50 text-[#0F766E] dark:text-[#2DD4BF] font-bold">
+                          {typeBadge}
+                        </span>
+                        <span className="text-slate-500 dark:text-slate-400">
+                          وضعیت: خوانده‌شده
+                        </span>
+                        {linkedOrderCode && (
+                          <span
+                            dir="ltr"
+                            className="px-2 py-0.5 rounded-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-semibold text-slate-700 dark:text-slate-200 tabular-nums"
+                          >
+                            {linkedOrderCode}
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="p-3.5 rounded-xl bg-white dark:bg-[#111827] border border-slate-200/80 dark:border-slate-800 text-xs text-black dark:text-slate-100 leading-7 whitespace-pre-line">
+                        {nt.description}
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-end gap-2">
+                        {nt.type === 'request' && (
+                          <button
+                            type="button"
+                            onClick={() => setTab('requests')}
+                            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0F766E] hover:bg-[#0D625B] dark:bg-[#14B8A6] text-white text-xs font-bold cursor-pointer transition-colors"
+                          >
+                            <span>مشاهده درخواست‌ها</span>
+                          </button>
+                        )}
+                        {nt.type === 'message' && (
+                          <button
+                            type="button"
+                            onClick={onOpenMessages}
+                            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0F766E] hover:bg-[#0D625B] dark:bg-[#14B8A6] text-white text-xs font-bold cursor-pointer transition-colors"
+                          >
+                            <span>مشاهده گفتگوها</span>
+                          </button>
+                        )}
+                        {nt.type === 'safety' && (
+                          <button
+                            type="button"
+                            onClick={onOpenSafety}
+                            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0F766E] hover:bg-[#0D625B] dark:bg-[#14B8A6] text-white text-xs font-bold cursor-pointer transition-colors"
+                          >
+                            <span>اعتماد و امنیت</span>
+                          </button>
+                        )}
+                        {needsPaymentAction && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (onOpenOrderPayment) onOpenOrderPayment(linkedOrderCode);
+                              else setTab('billing');
+                            }}
+                            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#0F766E] hover:bg-[#0D625B] dark:bg-[#14B8A6] text-white text-xs font-bold cursor-pointer transition-colors shadow-sm"
+                          >
+                            <Wallet className="w-4 h-4" />
+                            <span>پرداخت و تکمیل سفارش</span>
+                          </button>
+                        )}
+                      </div>
                     </div>
                   )}
                 </div>
