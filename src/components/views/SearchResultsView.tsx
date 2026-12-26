@@ -95,7 +95,7 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
   initialVerifiedOnly = false,
   initialCondition = 'all',
   initialAvailableDate = '',
-  initialSortBy = 'newest',
+  initialSortBy = 'priority',
   initialViewMode = 'grid',
   initialPage = 1,
   onFiltersChange,
@@ -195,6 +195,7 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
       initialMaxDeposit,
       initialVerifiedOnly,
       initialCondition,
+      initialAvailableDate,
       initialSortBy,
     ].join('|')
   );
@@ -753,17 +754,42 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
               <div className="w-14 h-14 rounded-2xl bg-slate-100 dark:bg-slate-800 text-slate-400 mx-auto flex items-center justify-center">
                 <Search className="w-7 h-7" />
               </div>
-              <h3 className="text-lg font-bold">موردی با فیلترهای انتخابی پیدا نشد</h3>
+              <h3 className="text-lg font-bold">
+                {sortBy === 'urgent'
+                  ? 'آگهی فوری فعالی در این فیلتر وجود ندارد'
+                  : sortBy === 'pelle'
+                  ? 'آگهی پله فعالی در این فیلتر وجود ندارد'
+                  : sortBy === 'ladder'
+                  ? 'آگهی نردبان‌شده‌ای در این فیلتر وجود ندارد'
+                  : 'موردی با فیلترهای انتخابی پیدا نشد'}
+              </h3>
               <p className="text-sm text-slate-500 dark:text-slate-400 max-w-md mx-auto">
-                فیلتر قیمت، شهر یا دسته‌بندی را کمی آزادتر کنید تا آگهی‌های بیشتری نمایش داده شود.
+                {sortBy === 'urgent' || sortBy === 'pelle' || sortBy === 'ladder'
+                  ? 'می‌توانید حالت مرتب‌سازی را به «پیش‌فرض» برگردانید تا همه آگهی‌های موجود نمایش داده شوند.'
+                  : 'فیلتر قیمت، شهر یا دسته‌بندی را کمی آزادتر کنید تا آگهی‌های بیشتری نمایش داده شود.'}
               </p>
-              <button
-                type="button"
-                onClick={resetFilters}
-                className="px-5 py-2.5 rounded-xl bg-[#0F766E] text-white text-sm font-semibold cursor-pointer"
-              >
-                بازنشانی همه فیلترها
-              </button>
+              <div className="flex flex-wrap items-center justify-center gap-2.5">
+                {(sortBy === 'urgent' || sortBy === 'pelle' || sortBy === 'ladder') && (
+                  <button
+                    type="button"
+                    onClick={() => setSortBy('priority')}
+                    className="px-5 py-2.5 rounded-xl bg-[#0F766E] hover:bg-[#0D625B] text-white text-sm font-semibold cursor-pointer"
+                  >
+                    نمایش همه آگهی‌ها
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={resetFilters}
+                  className={`px-5 py-2.5 rounded-xl text-sm font-semibold cursor-pointer ${
+                    sortBy === 'urgent' || sortBy === 'pelle' || sortBy === 'ladder'
+                      ? 'border border-[#E2E8F0] dark:border-[#1E293B] bg-white dark:bg-[#111827] hover:border-[#14B8A6]'
+                      : 'bg-[#0F766E] hover:bg-[#0D625B] text-white'
+                  }`}
+                >
+                  بازنشانی همه فیلترها
+                </button>
+              </div>
             </div>
           ) : compactMobile ? (
             <div className={`space-y-3 ${loading ? 'opacity-60 pointer-events-none' : ''}`}>

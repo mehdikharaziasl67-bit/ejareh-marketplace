@@ -422,6 +422,9 @@ async function fetchActiveCountsByOwner(ownerIds: number[]): Promise<Map<number,
   return new Map(rows.map((r) => [r.ownerId, Number(r.value)]));
 }
 
+const ACTIVE_URGENT_SQL = sql`(${listings.isUrgent} = true AND (${listings.urgentUntil} IS NULL OR ${listings.urgentUntil} > NOW()))`;
+const ACTIVE_PELLE_SQL = sql`(${listings.pelleUntil} IS NOT NULL AND ${listings.pelleUntil} > NOW())`;
+
 function buildMarketplaceConditions(params: MarketplaceQueryParams) {
   const conditions = [eq(listings.status, 'active')];
 
@@ -492,40 +495,63 @@ function buildMarketplaceConditions(params: MarketplaceQueryParams) {
       sql`EXISTS (SELECT 1 FROM ${users} WHERE ${users.id} = ${listings.ownerId} AND ${users.verified} = true)`
     );
   }
+  if (params.sort === 'urgent') {
+    conditions.push(ACTIVE_URGENT_SQL);
+  } else if (params.sort === 'pelle') {
+    conditions.push(ACTIVE_PELLE_SQL);
+  } else if (params.sort === 'ladder') {
+    conditions.push(isNotNull(listings.ladderedAt));
+  }
 
   return conditions;
 }
 
-function buildMarketplaceOrder(sort?: MarketplaceQueryParams['sort']) {
-  const isActiveUrgent = sql`(${listings.isUrgent} = true AND (${listings.urgentUntil} IS NULL OR ${listings.urgentUntil} > NOW()))`;
-  const isActivePelle = sql`(${listings.pelleUntil} IS NOT NULL AND ${listings.pelleUntil} > NOW())`;
-  const urgentFirstAsc = sql`CASE WHEN ${isActiveUrgent} THEN 0 ELSE 1 END ASC`;
-  const pelleFirstAsc = sql`CASE WHEN ${isActivePelle} THEN 0 ELSE 1 END ASC`;
-  const hasLadderFirstAsc = sql`CASE WHEN ${listings.ladderedAt} IS NOT NULL THEN 0 ELSE 1 END ASC`;
+function buildMarketplaceOrder(sort?: MarketplaceQueryParams['sort'], rentalUnit?: string) {
+  const urgentFirstAsc = sql`CASE WHEN ${ACTIVE_URGENT_SQL} THEN 0 ELSE 1 END ASC`;
+  const pelleFirstAsc = sql`CASE WHEN ${ACTIVE_PELLE_SQL} THEN 0 ELSE 1 END ASC`;
   // Home & default marketplace priority:
   // 0: urgent + pelle, 1: urgent, 2: pelle, 3: normal (laddered/newest)
   const promotionRankAsc = sql`CASE
-    WHEN ${isActiveUrgent} AND ${isActivePelle} THEN 0
-    WHEN ${isActiveUrgent} THEN 1
-    WHEN ${isActivePelle} THEN 2
+    WHEN ${ACTIVE_URGENT_SQL} AND ${ACTIVE_PELLE_SQL} THEN 0
+    WHEN ${ACTIVE_URGENT_SQL} THEN 1
+    WHEN ${ACTIVE_PELLE_SQL} THEN 2
     ELSE 3
   END ASC`;
   const ladderDesc = sql`COALESCE(${listings.ladderedAt}, ${listings.createdAt}) DESC`;
+  const priceAsc =
+    rentalUnit === 'weekly'
+      ? asc(sql`COALESCE(${listings.priceWeekly}, ${listings.priceDaily} * 7)`)
+      : rentalUnit === 'monthly'
+      ? asc(sql`COALESCE(${listings.priceMonthly}, ${listings.priceDaily} * 30)`)
+      : asc(listings.priceDaily);
+  const hasReviewsFirstAsc = sql`CASE WHEN ${listings.reviewCount} > 0 THEN 0 ELSE 1 END ASC`;
+
   switch (sort) {
     case 'urgent':
-      return [urgentFirstAsc, pelleFirstAsc, ladderDesc, desc(listings.id)];
+      return [pelleFirstAsc, ladderDesc, desc(listings.id)];
     case 'pelle':
-      return [pelleFirstAsc, urgentFirstAsc, ladderDesc, desc(listings.id)];
+      return [urgentFirstAsc, ladderDesc, desc(listings.id)];
     case 'ladder':
-      return [hasLadderFirstAsc, ladderDesc, promotionRankAsc, desc(listings.id)];
+      return [desc(listings.ladderedAt), desc(listings.id)];
     case 'newest':
       return [desc(listings.createdAt), desc(listings.id)];
     case 'cheapest':
-      return [asc(listings.priceDaily), promotionRankAsc, ladderDesc, desc(listings.id)];
+      return [priceAsc, desc(listings.createdAt), desc(listings.id)];
     case 'popular':
-      return [desc(listings.reviewCount), promotionRankAsc, ladderDesc, desc(listings.id)];
+      return [
+        desc(listings.reviewCount),
+        desc(listings.rating),
+        desc(listings.createdAt),
+        desc(listings.id),
+      ];
     case 'highest-rated':
-      return [desc(listings.rating), promotionRankAsc, ladderDesc, desc(listings.id)];
+      return [
+        hasReviewsFirstAsc,
+        desc(listings.rating),
+        desc(listings.reviewCount),
+        desc(listings.createdAt),
+        desc(listings.id),
+      ];
     case 'priority':
     default:
       return [
@@ -549,7 +575,7 @@ function buildMarketplaceOrder(sort?: MarketplaceQueryParams['sort']) {
 export async function getMarketplaceData(params: MarketplaceQueryParams = {}) {
   try {
     const whereClause = and(...buildMarketplaceConditions(params));
-    const orderBy = buildMarketplaceOrder(params.sort);
+    const orderBy = buildMarketplaceOrder(params.sort, params.rentalUnit);
 
     const paginated = params.page !== undefined || params.limit !== undefined;
     const limit = paginated ? Math.min(100, Math.max(1, params.limit ?? 24)) : undefined;
