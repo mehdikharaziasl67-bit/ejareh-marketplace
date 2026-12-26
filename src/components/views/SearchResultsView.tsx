@@ -517,7 +517,7 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
       {/* Main Split: Right Filters Sidebar (RTL start) + Results */}
       <div className={`grid grid-cols-1 ${compactMobile ? '' : 'lg:grid-cols-12'} gap-6 items-start`}>
         {!compactMobile && (
-          <aside className="hidden lg:block lg:col-span-3 rounded-2xl border border-[#E2E8F0] dark:border-[#1E293B] bg-white dark:bg-[#111827] p-5 sticky top-24">
+          <aside className="hidden lg:block lg:col-span-3 rounded-2xl border border-[#E2E8F0] dark:border-[#1E293B] bg-white dark:bg-[#111827] p-5 sticky top-28">
             <div className="flex items-center justify-between pb-4 mb-5 border-b border-slate-100 dark:border-slate-800">
               <h2 className="text-sm font-bold inline-flex items-center gap-2">
                 <SlidersHorizontal className="w-4 h-4 text-[#0F766E] dark:text-[#2DD4BF]" />
