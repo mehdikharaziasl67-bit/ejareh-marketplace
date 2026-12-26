@@ -6,6 +6,7 @@ import '../../core/persian_format.dart';
 import '../../models/request.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/dashboard_provider.dart';
+import '../../providers/billing_provider.dart';
 import '../../api/api_exception.dart';
 import '../../api/ejareh_api.dart';
 import '../../widgets/confirm_dialog.dart';
@@ -169,6 +170,20 @@ class _RequestList extends StatelessWidget {
                         icon: const Icon(Icons.notification_add_outlined, size: 15),
                         label: const Text('یادآوری', style: TextStyle(fontSize: 11)),
                       ),
+                    if (asOwner && r.commissionStatus == 'pending_payment') ...[
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 4),
+                        child: Text(
+                          'کارمزد تأیید اجاره ${formatToman(r.commissionAmount)} در انتظار پرداخت است؛ پس از پرداخت، درخواست نهایی می‌شود.',
+                          style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: scheme.error),
+                        ),
+                      ),
+                      FilledButton.tonalIcon(
+                        onPressed: () => _openCommissionPayment(context, r),
+                        icon: const Icon(Icons.payments_outlined, size: 15),
+                        label: const Text('پرداخت کارمزد', style: TextStyle(fontSize: 11)),
+                      ),
+                    ],
                     if (asOwner && r.extensionStatus == 'pending') ...[
                       FilledButton(
                         style: FilledButton.styleFrom(minimumSize: const Size(72, 36), padding: const EdgeInsets.symmetric(horizontal: 12)),
@@ -233,10 +248,69 @@ class _RequestList extends StatelessWidget {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('وضعیت درخواست به‌روزرسانی شد.')));
       }
+    } on RentalCommissionRequiredException catch (e) {
+      if (context.mounted) await _showCommissionDialog(context, e);
     } catch (e) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(_msg(e))));
       }
+    }
+  }
+
+  /// پرداخت کارمزد تأیید اجاره: برجسته‌کردن سفارش کارمزد در تب صورتحساب (ایندکس ۴)
+  Future<void> _openCommissionPayment(BuildContext context, RentalRequest r) async {
+    final billing = context.read<BillingProvider>();
+    await billing.load();
+    if (!context.mounted) return;
+    String? matchId;
+    for (final o in billing.orders) {
+      if (r.commissionOrderCode != null && o.orderCode == r.commissionOrderCode) {
+        matchId = o.id;
+        break;
+      }
+    }
+    if (matchId == null) {
+      for (final o in billing.orders) {
+        if (o.orderType == 'rental_commission' && o.listingId == r.listingId && o.isPendingPayment) {
+          matchId = o.id;
+          break;
+        }
+      }
+    }
+    billing.setHighlight(matchId);
+    DefaultTabController.of(context).animateTo(4);
+  }
+
+  /// دیالوگ پرداخت کارمزد پس از پاسخ ۴۰۲ سرور هنگام تأیید درخواست
+  Future<void> _showCommissionDialog(BuildContext context, RentalCommissionRequiredException e) async {
+    final pct = e.commissionPercent == e.commissionPercent.truncateToDouble()
+        ? e.commissionPercent.toInt().toString()
+        : e.commissionPercent.toString();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('پرداخت کارمزد تأیید اجاره'),
+        content: Text(
+          'تأییدهای رایگان این آگهی در ماه جاری تکمیل شده است (${toPersianDigits(e.freeMonthlyLimit.toString())} تأیید رایگان). '
+          'برای نهایی شدن تأیید، کارمزد سایت (${toPersianDigits(pct)}٪ از مبلغ اجاره) به مبلغ ${formatToman(e.commissionAmount)} باید پرداخت شود.\n\n'
+          'پس از پرداخت از بخش صورتحساب، درخواست به‌صورت خودکار تأیید می‌شود.',
+          style: const TextStyle(fontSize: 12.5, height: 1.9),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('بعداً')),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('پرداخت کارمزد'),
+          ),
+        ],
+      ),
+    );
+    if (ok == true && context.mounted) {
+      final billing = context.read<BillingProvider>();
+      await billing.load();
+      if (!context.mounted) return;
+      billing.setHighlight(e.orderId.isNotEmpty ? e.orderId : null);
+      DefaultTabController.of(context).animateTo(4);
     }
   }
 

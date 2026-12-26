@@ -12,6 +12,11 @@ class DashboardProvider extends ChangeNotifier {
   final EjarehApi api;
 
   List<Listing> myListings = [];
+
+  final Map<String, ListingMeta> _metaById = {};
+
+  /// فراداده آگهی (سهمیه ارتقا/ثبت) از listingsMeta صورتحساب سرور
+  ListingMeta? metaFor(String listingId) => _metaById[listingId];
   List<RentalRequest> incomingRequests = []; // درخواست‌هایی که من به عنوان مالک دریافت کرده‌ام
   List<RentalRequest> outgoingRequests = []; // درخواست‌هایی که من ثبت کرده‌ام
   List<RentalRequest> requestHistory = [];
@@ -48,7 +53,9 @@ class DashboardProvider extends ChangeNotifier {
       };
       try {
         final overview = await api.myBillingOverview();
+        _metaById.clear();
         for (final meta in overview.listingsMeta) {
+          _metaById[meta.id] = meta;
           byId.putIfAbsent(meta.id, () => Listing.fromJson(meta.toListingJson()));
         }
       } catch (_) {/* listingsMeta ضروری نیست؛ فهرست بازار کافی است */}

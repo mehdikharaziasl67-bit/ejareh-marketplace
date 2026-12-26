@@ -47,6 +47,7 @@ class _Step4PricingState extends State<Step4Pricing> {
     final billing = context.watch<BillingProvider>();
     final isRealEstate = w.categorySlug == 'real-estate';
     final fee = (w.isLongTerm ? billing.longTermFee : billing.shortStayFee) ?? billing.listingFeePreview ?? 90000;
+    final isFreeListing = billing.freeListingEligible;
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
@@ -130,10 +131,10 @@ class _Step4PricingState extends State<Step4Pricing> {
                 ],
               ),
               const SizedBox(height: 8),
-              _line('هزینه ثبت آگهی (${w.isLongTerm ? 'بلندمدت' : 'کوتاه‌مدت'})', formatToman(fee)),
+              _line('هزینه ثبت آگهی (${w.isLongTerm ? 'بلندمدت' : 'کوتاه‌مدت'})', isFreeListing ? 'رایگان' : formatToman(fee)),
               _line('کمیسیون اجاره‌گیرنده از مالک', '۰٪'),
               const Divider(height: 14),
-              _line('مبلغ قابل پرداخت پس از انتشار', formatToman(fee), bold: true),
+              _line('مبلغ قابل پرداخت پس از انتشار', formatToman(isFreeListing ? 0 : fee), bold: true),
               const SizedBox(height: 6),
               Text(
                 'پس از ثبت، آگهی بین ۱ تا ۲۴ ساعت بررسی می‌شود و پس از تایید مدیر، در سایت نمایش داده می‌شود.',

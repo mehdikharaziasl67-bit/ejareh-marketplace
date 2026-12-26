@@ -76,14 +76,22 @@ class TabMyListings extends StatelessWidget {
                   ),
                   PopupMenuButton<String>(
                     onSelected: (action) => _handleAction(context, action, listing),
-                    itemBuilder: (_) => const [
-                      PopupMenuItem(value: 'pause', child: Text('توقف / فعال‌سازی')),
-                      PopupMenuItem(value: 'renew', child: Text('تمدید آگهی')),
-                      PopupMenuItem(value: 'pelle', child: Text('ارتقا به پله (جایگاه ویژه)')),
-                      PopupMenuItem(value: 'urgent', child: Text('تبدیل به آگهی فوری')),
-                      PopupMenuItem(value: 'resubmit', child: Text('ارسال مجدد برای بررسی')),
-                      PopupMenuItem(value: 'delete', child: Text('حذف آگهی', style: TextStyle(color: Color(0xFFF43F5E)))),
-                    ],
+                    itemBuilder: (_) {
+                      final meta = dash.metaFor(listing.id);
+                      final canPromote = meta?.canPromoteActive ?? true;
+                      String freeLabel(String base, bool free) => free ? '$base (رایگان)' : base;
+                      return [
+                        const PopupMenuItem(value: 'pause', child: Text('توقف / فعال‌سازی')),
+                        if (canPromote) ...[
+                          PopupMenuItem(value: 'renew', child: Text(freeLabel('تمدید آگهی', (meta?.freeRenewRemaining ?? 0) > 0))),
+                          PopupMenuItem(value: 'pelle', child: Text(freeLabel('ارتقا به پله (جایگاه ویژه)', meta?.freePelleAvailable == true || (meta?.freePelleRemaining ?? 0) > 0))),
+                          PopupMenuItem(value: 'urgent', child: Text(freeLabel('تبدیل به آگهی فوری', (meta?.freeUrgentRemaining ?? 0) > 0))),
+                          PopupMenuItem(value: 'ladder', child: Text(freeLabel('نردبان (جایگاه بالاتر)', (meta?.freeLadderRemaining ?? 0) > 0))),
+                        ],
+                        const PopupMenuItem(value: 'resubmit', child: Text('ارسال مجدد برای بررسی')),
+                        const PopupMenuItem(value: 'delete', child: Text('حذف آگهی', style: TextStyle(color: Color(0xFFF43F5E)))),
+                      ];
+                    },
                   ),
                 ],
               ),
@@ -123,7 +131,8 @@ class TabMyListings extends StatelessWidget {
       case 'renew':
       case 'pelle':
       case 'urgent':
-        final orderType = switch (action) { 'renew' => 'renew', 'pelle' => 'pelle', _ => 'urgent' };
+      case 'ladder':
+        final orderType = switch (action) { 'renew' => 'renew', 'pelle' => 'pelle', 'ladder' => 'ladder', _ => 'urgent' };
         try {
           final orderId = await billing.createOrder(orderType: orderType, listingId: listing.id);
           if (orderId != null && context.mounted) {

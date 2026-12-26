@@ -38,6 +38,14 @@ class RentalRequest {
   final String extensionStatus; // none | pending | approved | rejected
   final bool reminderSent;
   final bool renterReviewed;
+  // کارمزد تأیید اجاره ماهانه (سهمیه رایگان ماهانه هر آگهی؛ مازاد با پرداخت کارمزد)
+  final String? approvedAt;
+  final int commissionAmount;
+  final String commissionStatus; // none | pending_payment | paid | waived
+  final String? commissionOrderCode;
+  final int? monthlyApprovedCount; // فقط مالک
+  final int? freeMonthlyApprovedLimit; // فقط مالک
+  final double? commissionPercent; // فقط مالک
 
   const RentalRequest({
     required this.id,
@@ -75,6 +83,13 @@ class RentalRequest {
     this.extensionStatus = 'none',
     this.reminderSent = false,
     this.renterReviewed = false,
+    this.approvedAt,
+    this.commissionAmount = 0,
+    this.commissionStatus = 'none',
+    this.commissionOrderCode,
+    this.monthlyApprovedCount,
+    this.freeMonthlyApprovedLimit,
+    this.commissionPercent,
   });
 
   /// نقش کاربر فعلی در این درخواست: مالک است یا اجاره‌گیرنده؟
@@ -134,6 +149,13 @@ class RentalRequest {
       extensionStatus: asStr(m['extensionStatus'], 'none'),
       reminderSent: asBool(m['reminderSent']),
       renterReviewed: asBool(m['renterReviewed']),
+      approvedAt: asStrOrNull(m['approvedAt']),
+      commissionAmount: asInt(m['commissionAmount']) ?? 0,
+      commissionStatus: asStr(m['commissionStatus'], 'none'),
+      commissionOrderCode: asStrOrNull(m['commissionOrderCode']),
+      monthlyApprovedCount: asInt(m['monthlyApprovedCount']),
+      freeMonthlyApprovedLimit: asInt(m['freeMonthlyApprovedLimit']),
+      commissionPercent: asDouble(m['commissionPercent']),
     );
   }
 }
@@ -324,6 +346,13 @@ class ListingMeta {
   final int? listingFeeAmount;
   final String? rejectionReason;
   final String? reviewedAt;
+  // سهمیه‌های ارتقای رایگان و امکان ارتقا (از listingsMeta سرور)
+  final bool canPromoteActive;
+  final bool freePelleAvailable;
+  final int? freePelleRemaining;
+  final int? freeLadderRemaining;
+  final int? freeUrgentRemaining;
+  final int? freeRenewRemaining;
 
   const ListingMeta({
     required this.id,
@@ -344,6 +373,12 @@ class ListingMeta {
     this.listingFeeAmount,
     this.rejectionReason,
     this.reviewedAt,
+    this.canPromoteActive = false,
+    this.freePelleAvailable = false,
+    this.freePelleRemaining,
+    this.freeLadderRemaining,
+    this.freeUrgentRemaining,
+    this.freeRenewRemaining,
   });
 
   bool get isLadder => ladderCount > 0;
@@ -369,6 +404,12 @@ class ListingMeta {
       listingFeeAmount: asInt(m['listingFeeAmount']),
       rejectionReason: asStrOrNull(m['rejectionReason']),
       reviewedAt: asStrOrNull(m['reviewedAt']),
+      canPromoteActive: asBool(m['canPromoteActive']),
+      freePelleAvailable: asBool(m['freePelleAvailable']),
+      freePelleRemaining: asInt(m['freePelleRemaining']),
+      freeLadderRemaining: asInt(m['freeLadderRemaining']),
+      freeUrgentRemaining: asInt(m['freeUrgentRemaining']),
+      freeRenewRemaining: asInt(m['freeRenewRemaining']),
     );
   }
 
@@ -408,6 +449,14 @@ class BillingOverview {
   final double renterRating;
   final int renterReviewCount;
   final bool isBlacklisted;
+  // سهمیه‌های ثبت و پله رایگان (سرور)
+  final bool freeListingEligible;
+  final String? freeListingUntil;
+  final int? freeListingRemaining;
+  final bool freePelleWindowActive;
+  final int? freePelleUserRemaining;
+  final int? freePelleUsedCount;
+  final String? freePelleUntil;
 
   const BillingOverview({
     this.orders = const [],
@@ -421,6 +470,13 @@ class BillingOverview {
     this.renterRating = 5,
     this.renterReviewCount = 0,
     this.isBlacklisted = false,
+    this.freeListingEligible = false,
+    this.freeListingUntil,
+    this.freeListingRemaining,
+    this.freePelleWindowActive = false,
+    this.freePelleUserRemaining,
+    this.freePelleUsedCount,
+    this.freePelleUntil,
   });
 
   factory BillingOverview.fromJson(Map<String, dynamic> json) {
@@ -441,6 +497,13 @@ class BillingOverview {
       renterRating: asDouble(m['renterRating']) ?? 5,
       renterReviewCount: asInt(m['renterReviewCount']) ?? 0,
       isBlacklisted: asBool(m['isBlacklisted']),
+      freeListingEligible: asBool(m['freeListingEligible']),
+      freeListingUntil: asStrOrNull(m['freeListingUntil']),
+      freeListingRemaining: asInt(m['freeListingRemaining']),
+      freePelleWindowActive: asBool(m['freePelleWindowActive']),
+      freePelleUserRemaining: asInt(m['freePelleUserRemaining']),
+      freePelleUsedCount: asInt(m['freePelleUsedCount']),
+      freePelleUntil: asStrOrNull(m['freePelleUntil']),
     );
   }
 }

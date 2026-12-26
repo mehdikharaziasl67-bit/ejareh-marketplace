@@ -12,3 +12,26 @@ class ApiException implements Exception {
   @override
   String toString() => 'ApiException($statusCode): $message';
 }
+
+/// پرداخت کارمزد تأیید اجاره لازم است (۴۰۲) — RentalCommissionPaymentError در وب:
+/// سرور برای تأیید این درخواست، سفارش کارمزد ساخته و پرداخت آن شرط نهایی شدن تأیید است.
+class RentalCommissionRequiredException extends ApiException {
+  final String orderId;
+  final String orderCode;
+  final int commissionAmount;
+  final double commissionPercent;
+  final int monthlyApprovedCount;
+  final int freeMonthlyLimit;
+
+  const RentalCommissionRequiredException({
+    required String message,
+    required this.orderId,
+    required this.orderCode,
+    required this.commissionAmount,
+    required this.commissionPercent,
+    required this.monthlyApprovedCount,
+    required this.freeMonthlyLimit,
+  }) : super(402, message);
+
+  bool get requiresCommissionPayment => true;
+}

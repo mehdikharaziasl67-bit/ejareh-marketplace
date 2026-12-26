@@ -44,6 +44,11 @@ class AuthProvider extends ChangeNotifier {
     try {
       _user = await api.me();
       _status = AuthStatus.authenticated;
+    } on ApiException catch (e) {
+      await client.setToken(null);
+      _status = AuthStatus.unauthenticated;
+      // حساب غیرفعال (۴۰۳ سرور): پیام دلیل را نگه می‌داریم تا در صفحه ورود دیده شود
+      if (e.statusCode == 403) _error = e.message;
     } catch (_) {
       await client.setToken(null);
       _status = AuthStatus.unauthenticated;

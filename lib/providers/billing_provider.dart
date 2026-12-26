@@ -15,6 +15,7 @@ class BillingProvider extends ChangeNotifier {
   MonetizationSettings? settings;
   String? monetizationPlan;
   int adCreditBalance = 0;
+  bool freeListingEligible = false; // سهمیه ثبت آگهی رایگان کاربر (از سرور)
   int? listingFeePreview;
   int? shortStayFee;
   int? longTermFee;
@@ -56,6 +57,7 @@ class BillingProvider extends ChangeNotifier {
       orders = overview.orders;
       monetizationPlan = overview.monetizationPlan;
       adCreditBalance = overview.adCreditBalance;
+      freeListingEligible = overview.freeListingEligible;
       for (final o in orders) {
         final used = await attemptsUsed(o.id);
         _attemptsCache[o.id] = used;

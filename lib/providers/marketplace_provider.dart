@@ -5,16 +5,24 @@ import '../api/ejareh_api.dart';
 import '../core/categories.dart';
 import '../models/listing.dart';
 
-enum MarketplaceSort { promoted, newest, cheapest, topRated }
+enum MarketplaceSort { promoted, urgent, pelle, ladder, newest, cheapest, popular, topRated }
 
 String marketplaceSortLabel(MarketplaceSort s) {
   switch (s) {
     case MarketplaceSort.promoted:
-      return 'پله اول';
+      return 'پیش‌فرض (فوری، پله، نردبان)';
+    case MarketplaceSort.urgent:
+      return 'فوری';
+    case MarketplaceSort.pelle:
+      return 'پله';
+    case MarketplaceSort.ladder:
+      return 'نردبان‌شده';
     case MarketplaceSort.newest:
       return 'جدیدترین';
     case MarketplaceSort.cheapest:
       return 'ارزان‌ترین';
+    case MarketplaceSort.popular:
+      return 'محبوب‌ترین';
     case MarketplaceSort.topRated:
       return 'بیشترین امتیاز';
   }
@@ -87,11 +95,19 @@ class MarketplaceProvider extends ChangeNotifier {
   String? get _serverSort {
     switch (filters.sort) {
       case MarketplaceSort.promoted:
-        return null; // ترتیب پیش‌فرض سرور (پله/ویژه اول، بعد جدیدترین)
+        return null; // ترتیب پیش‌فرض سرور = priority (فوری، پله، نردبان)
+      case MarketplaceSort.urgent:
+        return 'urgent';
+      case MarketplaceSort.pelle:
+        return 'pelle';
+      case MarketplaceSort.ladder:
+        return 'ladder';
       case MarketplaceSort.newest:
         return 'newest';
       case MarketplaceSort.cheapest:
         return 'cheapest';
+      case MarketplaceSort.popular:
+        return 'popular';
       case MarketplaceSort.topRated:
         return 'highest-rated';
     }

@@ -11,6 +11,19 @@ class MonetizationSettings {
   final int packageProPrice;   // بسته ۱۰ آگهی
   final int packageAgencyPrice; // بسته ۳۵ آگهی
   final int validityDays;
+  final int pelleDays; // مدت پله (روز) — سرور (پیش‌فرض ۵)
+  final int freeListingDays;
+  final int freeListingMaxCount;
+  final int freePelleDays;
+  final int freePellePerListingCount;
+  final int freeLadderDays;
+  final int freeLadderCount;
+  final int freeUrgentDays;
+  final int freeUrgentCount;
+  final int freeRenewDays;
+  final int freeRenewCount;
+  final int freeApprovedRentalsPerMonth;
+  final double rentalCommissionPercent;
   final bool autoApproveVerified;
   final int reportThreshold;
   final List<String> bannedKeywords;
@@ -29,6 +42,19 @@ class MonetizationSettings {
     this.packageProPrice = 150000,
     this.packageAgencyPrice = 400000,
     this.validityDays = 30,
+    this.pelleDays = 5,
+    this.freeListingDays = 30,
+    this.freeListingMaxCount = 0,
+    this.freePelleDays = 365,
+    this.freePellePerListingCount = 1,
+    this.freeLadderDays = 365,
+    this.freeLadderCount = 0,
+    this.freeUrgentDays = 365,
+    this.freeUrgentCount = 0,
+    this.freeRenewDays = 365,
+    this.freeRenewCount = 0,
+    this.freeApprovedRentalsPerMonth = 5,
+    this.rentalCommissionPercent = 3,
     this.autoApproveVerified = false,
     this.reportThreshold = 5,
     this.bannedKeywords = const [],
@@ -65,6 +91,19 @@ class MonetizationSettings {
       packageProPrice: asInt(m['packageProPrice'] ?? m['package_pro'] ?? m['proPackagePrice']) ?? 150000,
       packageAgencyPrice: asInt(m['packageAgencyPrice'] ?? m['package_agency'] ?? m['agencyPackagePrice']) ?? 400000,
       validityDays: asInt(m['validityDays'] ?? m['validity_days'] ?? m['listingValidityDays']) ?? 30,
+      pelleDays: asInt(m['pelleDays'] ?? m['pelle_days']) ?? 5,
+      freeListingDays: asInt(m['freeListingDays'] ?? m['free_listing_days']) ?? 30,
+      freeListingMaxCount: asInt(m['freeListingMaxCount'] ?? m['free_listing_max_count']) ?? 0,
+      freePelleDays: asInt(m['freePelleDays'] ?? m['free_pelle_days']) ?? 365,
+      freePellePerListingCount: asInt(m['freePellePerListingCount'] ?? m['free_pelle_per_listing_count']) ?? 1,
+      freeLadderDays: asInt(m['freeLadderDays'] ?? m['free_ladder_days']) ?? 365,
+      freeLadderCount: asInt(m['freeLadderCount'] ?? m['free_ladder_count']) ?? 0,
+      freeUrgentDays: asInt(m['freeUrgentDays'] ?? m['free_urgent_days']) ?? 365,
+      freeUrgentCount: asInt(m['freeUrgentCount'] ?? m['free_urgent_count']) ?? 0,
+      freeRenewDays: asInt(m['freeRenewDays'] ?? m['free_renew_days']) ?? 365,
+      freeRenewCount: asInt(m['freeRenewCount'] ?? m['free_renew_count']) ?? 0,
+      freeApprovedRentalsPerMonth: asInt(m['freeApprovedRentalsPerMonth'] ?? m['free_approved_rentals_per_month']) ?? 5,
+      rentalCommissionPercent: asDouble(m['rentalCommissionPercent'] ?? m['rental_commission_percent']) ?? 3,
       autoApproveVerified: asBool(m['autoApproveVerified'] ?? m['auto_approve_verified'] ?? m['autoApproveVerifiedUsers']),
       reportThreshold: asInt(m['reportThreshold'] ?? m['report_threshold'] ?? m['autoPauseReportThreshold']) ?? 5,
       bannedKeywords: _splitKeywords(m['bannedKeywords'] ?? m['banned_keywords']),
@@ -91,11 +130,37 @@ class MonetizationSettings {
     Map<String, int>? fees,
     int? shortStayListingFee,
     int? longTermListingFee,
+    int? pelleDays,
+    int? freeListingDays,
+    int? freeListingMaxCount,
+    int? freePelleDays,
+    int? freePellePerListingCount,
+    int? freeLadderDays,
+    int? freeLadderCount,
+    int? freeUrgentDays,
+    int? freeUrgentCount,
+    int? freeRenewDays,
+    int? freeRenewCount,
+    int? freeApprovedRentalsPerMonth,
+    double? rentalCommissionPercent,
   }) {
     return MonetizationSettings(
       fees: fees ?? this.fees,
       shortStayListingFee: shortStayListingFee ?? this.shortStayListingFee,
       longTermListingFee: longTermListingFee ?? this.longTermListingFee,
+      pelleDays: pelleDays ?? this.pelleDays,
+      freeListingDays: freeListingDays ?? this.freeListingDays,
+      freeListingMaxCount: freeListingMaxCount ?? this.freeListingMaxCount,
+      freePelleDays: freePelleDays ?? this.freePelleDays,
+      freePellePerListingCount: freePellePerListingCount ?? this.freePellePerListingCount,
+      freeLadderDays: freeLadderDays ?? this.freeLadderDays,
+      freeLadderCount: freeLadderCount ?? this.freeLadderCount,
+      freeUrgentDays: freeUrgentDays ?? this.freeUrgentDays,
+      freeUrgentCount: freeUrgentCount ?? this.freeUrgentCount,
+      freeRenewDays: freeRenewDays ?? this.freeRenewDays,
+      freeRenewCount: freeRenewCount ?? this.freeRenewCount,
+      freeApprovedRentalsPerMonth: freeApprovedRentalsPerMonth ?? this.freeApprovedRentalsPerMonth,
+      rentalCommissionPercent: rentalCommissionPercent ?? this.rentalCommissionPercent,
       ladderPrice: ladderPrice ?? this.ladderPrice,
       pellePrice: pellePrice ?? this.pellePrice,
       urgentPrice: urgentPrice ?? this.urgentPrice,

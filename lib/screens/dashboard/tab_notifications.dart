@@ -3,7 +3,9 @@ import 'package:provider/provider.dart';
 
 import '../../core/jalali.dart';
 import '../../core/persian_format.dart';
+import '../../providers/billing_provider.dart';
 import '../../providers/notifications_provider.dart';
+import '../../models/chat.dart';
 import '../../widgets/empty_state.dart';
 
 class TabNotifications extends StatelessWidget {
@@ -43,11 +45,11 @@ class TabNotifications extends StatelessWidget {
                     separatorBuilder: (_, __) => const SizedBox(height: 8),
                     itemBuilder: (context, i) {
                       final n = notifications.items[i];
-                      final isPayment = n.type == 'payment';
+                      final isPayment = n.isPaymentAction;
                       return ListTile(
                         onTap: () {
                           notifications.markRead(n.id);
-                          if (isPayment) _openBilling(context);
+                          if (isPayment) _openBilling(context, n);
                         },
                         tileColor: n.read ? null : scheme.primaryContainer.withValues(alpha: 0.35),
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
@@ -63,7 +65,7 @@ class TabNotifications extends StatelessWidget {
                             if (isPayment) ...[
                               const SizedBox(height: 6),
                               FilledButton.tonalIcon(
-                                onPressed: () => _openBilling(context),
+                                onPressed: () => _openBilling(context, n),
                                 icon: const Icon(Icons.payments_outlined, size: 16),
                                 label: const Text('پرداخت صورتحساب', style: TextStyle(fontSize: 11.5)),
                               ),
@@ -80,8 +82,23 @@ class TabNotifications extends StatelessWidget {
     );
   }
 
-  /// اعلان پرداخت (یادآوری پرداخت/در انتظار پرداخت) → تب صورتحساب داشبورد (ایندکس ۴)
-  void _openBilling(BuildContext context) {
+  /// اعلان پرداخت → تب صورتحساب داشبورد (ایندکس ۴)؛ سفارش مرتبط (از کد INV در متن اعلان) برجسته می‌شود
+  Future<void> _openBilling(BuildContext context, AppNotification n) async {
+    final billing = context.read<BillingProvider>();
+    final code = n.orderCode;
+    if (code != null) {
+      if (billing.orders.isEmpty) await billing.load();
+      if (!context.mounted) return;
+      String? matchId;
+      for (final o in billing.orders) {
+        if (o.orderCode == code) {
+          matchId = o.id;
+          break;
+        }
+      }
+      billing.setHighlight(matchId);
+    }
+    if (!context.mounted) return;
     DefaultTabController.of(context).animateTo(4);
   }
 

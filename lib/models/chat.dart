@@ -146,6 +146,22 @@ class AppNotification {
   /// متن نسبی آماده‌ی نمایش از سرور (مثل «۲ ساعت پیش»)؛ سرور createdAt خام نمی‌فرستد
   final String? timeAgo;
 
+  /// اعلان پرداخت است؟ — هم‌منطق با isPaymentActionNotification سایت:
+  /// type=payment، یا متن پرداختِ تسویه‌نشده (به‌جز اعلان‌های تسویه‌شده)
+  bool get isPaymentAction {
+    if (type == 'payment') return true;
+    final text = '$title $body';
+    final settled = RegExp(r'پرداخت.{0,12}تأیید شد|تایید شد|رسید کارت‌به‌کارت.{0,40}ثبت شد|رایگان|منتشر شد|فعال شد|تمدید شد').hasMatch(text);
+    if (settled) return false;
+    return RegExp(r'در انتظار پرداخت|باقی مانده است|هزینه ثبت.{0,30}تسویه کنید').hasMatch(text);
+  }
+
+  /// کد سفارش (مثل INV-123-456) استخراج‌شده از عنوان/متن اعلان، برای برجسته‌سازی در صورتحساب
+  String? get orderCode {
+    final m = RegExp(r'\b(INV-\d+-\d+)\b', caseSensitive: false).firstMatch('$title $body');
+    return m?.group(1)?.toUpperCase();
+  }
+
   const AppNotification({
     required this.id,
     required this.title,

@@ -577,9 +577,26 @@ class EjarehApi {
       }
       throw const ApiException(404, 'درخواست یافت نشد.');
     }
-    final r = await client.patch('/api/requests/$id/status',
-        body: {'status': requestStatusToSite(status)});
-    return RentalRequest.fromJson(asMap(r));
+    try {
+      final r = await client.patch('/api/requests/$id/status',
+          body: {'status': requestStatusToSite(status)});
+      return RentalRequest.fromJson(asMap(r));
+    } on ApiException catch (e) {
+      // کارمزد تأیید اجاره ماهانه (۴۰۲) — پرداخت کارمزد شرط نهایی شدن تأیید است
+      final d = e.details;
+      if (e.statusCode == 402 && d is Map && d['requiresCommissionPayment'] == true) {
+        throw RentalCommissionRequiredException(
+          message: e.message,
+          orderId: d['orderId']?.toString() ?? '',
+          orderCode: d['orderCode']?.toString() ?? '',
+          commissionAmount: (d['commissionAmount'] as num?)?.toInt() ?? 0,
+          commissionPercent: (d['commissionPercent'] as num?)?.toDouble() ?? 3,
+          monthlyApprovedCount: (d['monthlyApprovedCount'] as num?)?.toInt() ?? 0,
+          freeMonthlyLimit: (d['freeMonthlyLimit'] as num?)?.toInt() ?? 5,
+        );
+      }
+      rethrow;
+    }
   }
 
   /// صورت‌جلسه‌ی تحویل — سرور: {photos: dataURL[] (≤۶), note, confirm}
