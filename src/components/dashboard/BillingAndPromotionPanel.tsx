@@ -29,6 +29,9 @@ import {
   normalizeCardLast4,
   normalizeTrackingCode,
   validateCardTransferSubmission,
+  validatePayerCardLast4,
+  validatePayerName,
+  validateTrackingRef,
 } from '../../lib/paymentVerification';
 import type { DiscountCodeItem, MonetizationSettings, PaymentOrder } from '../../types/marketplace';
 import { formatToman, toPersianDigits } from '../../utils/format';
@@ -263,8 +266,18 @@ export const BillingAndPromotionPanel: React.FC<BillingAndPromotionPanelProps> =
       await loadBilling();
       await onChanged?.();
       if (res.autoApplied) {
+        const isFreeQuota =
+          res.order?.paymentMethod === 'free_quota' && !res.order?.couponCode;
         onShowToast(
-          orderType === 'pelle'
+          isFreeQuota && orderType === 'pelle'
+            ? 'پله رایگان برای این آگهی فعال شد و آگهی در صدر نتایج قرار گرفت.'
+            : isFreeQuota && orderType === 'ladder'
+            ? 'نردبان رایگان برای این آگهی انجام شد و به بالای لیست رفت.'
+            : isFreeQuota && orderType === 'urgent'
+            ? 'نشان فوری رایگان برای این آگهی فعال شد.'
+            : isFreeQuota && orderType === 'renew'
+            ? 'آگهی شما با استفاده از سهمیه رایگان تمدید شد.'
+            : orderType === 'pelle'
             ? 'پله آگهی فعال شد و آگهی در صدر نتایج قرار گرفت.'
             : orderType === 'ladder'
             ? 'نردبان انجام شد و آگهی به بالای لیست رفت.'
@@ -520,15 +533,23 @@ export const BillingAndPromotionPanel: React.FC<BillingAndPromotionPanelProps> =
                         </button>
                       )}
 
-                      {activeOnlineGateway && !showCardForm && (
+                      {activeOnlineGateway && (
                         <button
                           type="button"
                           onClick={() =>
-                            setExpandedCardOrders((prev) => ({ ...prev, [order.id]: true }))
+                            setExpandedCardOrders((prev) => ({
+                              ...prev,
+                              [order.id]: !showCardForm,
+                            }))
                           }
-                          className="h-9 px-3.5 rounded-lg border border-amber-300 dark:border-amber-800 bg-amber-50/70 dark:bg-amber-950/30 text-amber-900 dark:text-amber-300 font-semibold cursor-pointer"
+                          className={`h-9 px-3.5 rounded-lg border font-semibold cursor-pointer inline-flex items-center justify-center gap-1.5 ${
+                            showCardForm
+                              ? 'border-[#0F766E] bg-teal-50/70 dark:bg-teal-950/30 text-[#0F766E] dark:text-[#2DD4BF]'
+                              : 'border-[#CBD5E1] dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 hover:border-[#0F766E]'
+                          }`}
                         >
-                          درگاه مشکل دارد؟ پرداخت کارت‌به‌کارت
+                          <CreditCard className="w-4 h-4" />
+                          <span>{showCardForm ? 'مخفی کردن فرم کارت‌به‌کارت' : 'پرداخت کارت‌به‌کارت'}</span>
                         </button>
                       )}
                     </div>
@@ -552,73 +573,116 @@ export const BillingAndPromotionPanel: React.FC<BillingAndPromotionPanelProps> =
                         ) : (
                           <>
                             <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">
-                              مبلغ دقیق <strong className="text-slate-900 dark:text-slate-100">{formatToman(order.amount)}</strong> را به شماره کارت اعلام‌شده واریز کنید. کد پیگیری تکراری یا نامعتبر به‌صورت خودکار مسدود می‌شود و تأیید نهایی تنها پس از تطبیق با گردش حساب بانکی انجام خواهد شد.
+                              مبلغ دقیق <strong className="text-slate-900 dark:text-slate-100">{formatToman(order.amount)}</strong> را به شماره کارت اعلام‌شده واریز کنید. کد پیگیری، ۴ رقم آخر کارت، نام و نام خانوادگی واقعی صاحب کارت و تصویر واضح فیش همگی الزامی هستند.
                             </p>
-
-                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                              <div className="space-y-1">
-                                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
-                                  کد پیگیری / شماره مرجع بانکی *
-                                </label>
-                                <input
-                                  type="text"
-                                  inputMode="numeric"
-                                  dir="ltr"
-                                  value={form.trackingRef}
-                                  onChange={(e) =>
-                                    updateFormField(
-                                      order.id,
-                                      'trackingRef',
-                                      normalizeTrackingCode(e.target.value).slice(0, 24)
-                                    )
-                                  }
-                                  placeholder="۶ تا ۲۴ رقم واقعی"
-                                  className="w-full h-9 px-3 rounded-lg bg-white dark:bg-slate-950 border border-[#CBD5E1] dark:border-slate-700 outline-none focus:border-[#14B8A6] tabular-nums"
-                                />
-                              </div>
-
-                              <div className="space-y-1">
-                                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
-                                  ۴ رقم آخر کارت مبدأ *
-                                </label>
-                                <input
-                                  type="text"
-                                  inputMode="numeric"
-                                  dir="ltr"
-                                  maxLength={4}
-                                  value={form.payerCardLast4}
-                                  onChange={(e) =>
-                                    updateFormField(
-                                      order.id,
-                                      'payerCardLast4',
-                                      normalizeCardLast4(e.target.value)
-                                    )
-                                  }
-                                  placeholder="مثلاً 4821"
-                                  className="w-full h-9 px-3 rounded-lg bg-white dark:bg-slate-950 border border-[#CBD5E1] dark:border-slate-700 outline-none focus:border-[#14B8A6] tabular-nums"
-                                />
-                              </div>
-
-                              <div className="space-y-1">
-                                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
-                                  نام صاحب کارت واریزکننده *
-                                </label>
-                                <input
-                                  type="text"
-                                  value={form.payerName}
-                                  onChange={(e) => updateFormField(order.id, 'payerName', e.target.value)}
-                                  placeholder="مثلاً علی رضایی"
-                                  className="w-full h-9 px-3 rounded-lg bg-white dark:bg-slate-950 border border-[#CBD5E1] dark:border-slate-700 outline-none focus:border-[#14B8A6]"
-                                />
-                              </div>
+                            <div className="p-2.5 rounded-lg bg-rose-50/80 dark:bg-rose-950/35 border border-rose-200/90 dark:border-rose-900 text-[11px] text-rose-700 dark:text-rose-300 leading-relaxed">
+                              <strong>هشدار ضدتقلب:</strong> ثبت اطلاعات ساختگی، تکراری یا تصویر فیش جعلی به‌صورت خودکار رد می‌شود و در صورت مشاهده توسط مدیریت، حساب کاربری شما <strong>غیرفعال</strong> خواهد شد.
                             </div>
+
+                            {(() => {
+                              const trackingErr = form.trackingRef ? validateTrackingRef(form.trackingRef) : null;
+                              const cardErr = form.payerCardLast4 ? validatePayerCardLast4(form.payerCardLast4) : null;
+                              const nameErr = form.payerName ? validatePayerName(form.payerName) : null;
+                              return (
+                                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                                  <div className="space-y-1">
+                                    <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                                      کد پیگیری / شماره مرجع بانکی *
+                                    </label>
+                                    <input
+                                      type="text"
+                                      inputMode="numeric"
+                                      dir="ltr"
+                                      value={form.trackingRef}
+                                      onChange={(e) =>
+                                        updateFormField(
+                                          order.id,
+                                          'trackingRef',
+                                          normalizeTrackingCode(e.target.value).slice(0, 24)
+                                        )
+                                      }
+                                      placeholder="۶ تا ۲۴ رقم واقعی"
+                                      className={`w-full h-9 px-3 rounded-lg bg-white dark:bg-slate-950 border outline-none tabular-nums ${
+                                        trackingErr
+                                          ? 'border-rose-500 focus:border-rose-500'
+                                          : 'border-[#CBD5E1] dark:border-slate-700 focus:border-[#14B8A6]'
+                                      }`}
+                                    />
+                                    {trackingErr && (
+                                      <p className="text-[10px] text-rose-600 dark:text-rose-400 leading-snug">
+                                        {trackingErr}
+                                      </p>
+                                    )}
+                                  </div>
+
+                                  <div className="space-y-1">
+                                    <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                                      ۴ رقم آخر کارت مبدأ *
+                                    </label>
+                                    <input
+                                      type="text"
+                                      inputMode="numeric"
+                                      dir="ltr"
+                                      maxLength={4}
+                                      value={form.payerCardLast4}
+                                      onChange={(e) =>
+                                        updateFormField(
+                                          order.id,
+                                          'payerCardLast4',
+                                          normalizeCardLast4(e.target.value)
+                                        )
+                                      }
+                                      placeholder="مثلاً 4821"
+                                      className={`w-full h-9 px-3 rounded-lg bg-white dark:bg-slate-950 border outline-none tabular-nums ${
+                                        cardErr
+                                          ? 'border-rose-500 focus:border-rose-500'
+                                          : 'border-[#CBD5E1] dark:border-slate-700 focus:border-[#14B8A6]'
+                                      }`}
+                                    />
+                                    {cardErr && (
+                                      <p className="text-[10px] text-rose-600 dark:text-rose-400 leading-snug">
+                                        {cardErr}
+                                      </p>
+                                    )}
+                                  </div>
+
+                                  <div className="space-y-1">
+                                    <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                                      نام و نام خانوادگی صاحب کارت *
+                                    </label>
+                                    <input
+                                      type="text"
+                                      value={form.payerName}
+                                      onChange={(e) => updateFormField(order.id, 'payerName', e.target.value)}
+                                      placeholder="مثلاً علی رضایی"
+                                      className={`w-full h-9 px-3 rounded-lg bg-white dark:bg-slate-950 border outline-none ${
+                                        nameErr
+                                          ? 'border-rose-500 focus:border-rose-500'
+                                          : 'border-[#CBD5E1] dark:border-slate-700 focus:border-[#14B8A6]'
+                                      }`}
+                                    />
+                                    {nameErr && (
+                                      <p className="text-[10px] text-rose-600 dark:text-rose-400 leading-snug">
+                                        {nameErr}
+                                      </p>
+                                    )}
+                                  </div>
+                                </div>
+                              );
+                            })()}
 
                             <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
                               <div className="flex flex-wrap items-center gap-2">
-                                <label className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-dashed border-slate-400 dark:border-slate-600 bg-white dark:bg-slate-950 hover:border-[#14B8A6] text-slate-700 dark:text-slate-200 font-semibold cursor-pointer">
+                                <label
+                                  className={`inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-dashed bg-white dark:bg-slate-950 hover:border-[#14B8A6] text-slate-700 dark:text-slate-200 font-semibold cursor-pointer ${
+                                    form.receiptImageUrl
+                                      ? 'border-emerald-400 dark:border-emerald-700'
+                                      : 'border-rose-400 dark:border-rose-700'
+                                  }`}
+                                >
                                   <ImagePlus className="w-4 h-4 text-[#0F766E] dark:text-[#2DD4BF]" />
                                   <span>
-                                    {form.receiptImageUrl ? 'تغییر تصویر فیش' : 'پیوست اسکرین‌شات فیش (توصیه‌شده)'}
+                                    {form.receiptImageUrl ? 'تغییر تصویر فیش' : 'پیوست تصویر واضح فیش بانکی *'}
                                   </span>
                                   <input
                                     type="file"
@@ -728,18 +792,39 @@ export const BillingAndPromotionPanel: React.FC<BillingAndPromotionPanelProps> =
         </div>
       </div>
 
-      {/* Payment Mode Notice (Gateway + Card-to-Card Fallback Ready) */}
+      {/* Payment Mode Notice (User-Selected Online Gateway or Card-to-Card) */}
       <div className="rounded-2xl border border-teal-200/80 dark:border-teal-900/70 bg-teal-50/70 dark:bg-teal-950/30 p-5 space-y-2.5 text-xs">
         <div className="flex items-center gap-2 font-bold text-[#0F766E] dark:text-[#2DD4BF]">
           <CreditCard className="w-4 h-4 shrink-0" />
           <span>
             {activeOnlineGateway
-              ? `روش تسویه فعال: پرداخت آنلاین امن از طریق درگاه ${activeOnlineGateway === 'zarinpal' ? 'زرین‌پال' : 'زیبال'} (با پشتیبان کارت‌به‌کارت در صورت اختلال درگاه)`
-              : settings?.requirePaymentBeforePublish
-              ? 'روش تسویه فعلی: کارت‌به‌کارت با تطبیق بانکی مدیر'
-              : 'حالت راه‌اندازی اولیه: ثبت آگهی و ارتقا تا فعال‌سازی الزام پرداخت یا درگاه آنلاین در دسترس است'}
+              ? `روش‌های پرداخت فعال (به انتخاب شما): پرداخت آنلاین از طریق درگاه ${activeOnlineGateway === 'zarinpal' ? 'زرین‌پال' : 'زیبال'} یا پرداخت کارت‌به‌کارت با تأیید مدیر`
+              : 'روش پرداخت فعلی: کارت‌به‌کارت با تطبیق بانکی مدیر'}
           </span>
         </div>
+        {billing && (
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 pt-1 text-[11px] text-slate-700 dark:text-slate-200">
+            <span className="inline-flex items-center gap-1">
+              <strong className={billing.freeListingEligible ? 'text-emerald-700 dark:text-emerald-400' : 'text-slate-500'}>
+                {billing.freeListingEligible
+                  ? billing.freeListingRemaining === null
+                    ? `ثبت آگهی رایگان فعال${billing.freeListingUntil ? ` تا ${billing.freeListingUntil}` : ''} (نامحدود در بازه)`
+                    : `ثبت آگهی رایگان فعال (${toPersianDigits(billing.freeListingRemaining ?? 0)} عدد باقی‌مانده${billing.freeListingUntil ? ` تا ${billing.freeListingUntil}` : ''})`
+                  : 'سهمیه ثبت آگهی رایگان در دسترس نیست'}
+              </strong>
+            </span>
+            <span className="text-slate-300 dark:text-slate-700">|</span>
+            <span className="inline-flex items-center gap-1">
+              <strong className={billing.freePelleWindowActive ? 'text-teal-700 dark:text-teal-300' : 'text-slate-500'}>
+                {billing.freePelleWindowActive
+                  ? `سهمیه پله رایگان فعال${billing.freePelleUntil ? ` تا ${billing.freePelleUntil}` : ''}`
+                  : 'سهمیه پله رایگان غیرفعال / منقضی‌شده است'}
+              </strong>
+            </span>
+            <span className="text-slate-300 dark:text-slate-700">|</span>
+            <span>تمدید و سایر ارتقاها مطابق تعرفه و سهمیه فعال در پنل مدیریت محاسبه می‌شوند.</span>
+          </div>
+        )}
         {settings?.manualCardNumber ? (
           <div className="flex flex-wrap items-center gap-3 pt-1">
             <span className="text-slate-700 dark:text-slate-200">
@@ -995,37 +1080,69 @@ export const BillingAndPromotionPanel: React.FC<BillingAndPromotionPanelProps> =
                     type="button"
                     disabled={busyKey === `pelle-${item.id}`}
                     onClick={() => void handleOrder('pelle', item.id, `pelle-${item.id}`)}
-                    className="inline-flex items-center gap-1 px-3 py-2 rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50/70 dark:bg-amber-950/30 hover:border-amber-500 text-amber-800 dark:text-amber-300 font-semibold cursor-pointer disabled:opacity-50"
+                    className={`inline-flex items-center gap-1 px-3 py-2 rounded-xl border font-semibold cursor-pointer disabled:opacity-50 ${
+                      (item.freePelleRemaining ?? 0) > 0 || item.freePelleAvailable
+                        ? 'border-emerald-400 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/40 hover:border-emerald-600 text-emerald-800 dark:text-emerald-300'
+                        : 'border-amber-300 dark:border-amber-800 bg-amber-50/70 dark:bg-amber-950/30 hover:border-amber-500 text-amber-800 dark:text-amber-300'
+                    }`}
                   >
                     <Layers className="w-3.5 h-3.5" />
-                    <span>پله</span>
+                    <span>
+                      {(item.freePelleRemaining ?? 0) > 0 || item.freePelleAvailable
+                        ? `پله رایگان (${toPersianDigits(item.freePelleRemaining ?? 1)} باقی‌مانده)`
+                        : 'پله'}
+                    </span>
                   </button>
                   <button
                     type="button"
                     disabled={busyKey === `ladder-${item.id}`}
                     onClick={() => void handleOrder('ladder', item.id, `ladder-${item.id}`)}
-                    className="inline-flex items-center gap-1 px-3 py-2 rounded-xl border border-[#E2E8F0] dark:border-[#1E293B] hover:border-[#14B8A6] font-semibold cursor-pointer disabled:opacity-50"
+                    className={`inline-flex items-center gap-1 px-3 py-2 rounded-xl border font-semibold cursor-pointer disabled:opacity-50 ${
+                      (item.freeLadderRemaining ?? 0) > 0
+                        ? 'border-emerald-400 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/40 hover:border-emerald-600 text-emerald-800 dark:text-emerald-300'
+                        : 'border-[#E2E8F0] dark:border-[#1E293B] hover:border-[#14B8A6]'
+                    }`}
                   >
                     <ArrowUpCircle className="w-3.5 h-3.5 text-[#0F766E] dark:text-[#2DD4BF]" />
-                    <span>نردبان</span>
+                    <span>
+                      {(item.freeLadderRemaining ?? 0) > 0
+                        ? `نردبان رایگان (${toPersianDigits(item.freeLadderRemaining ?? 0)})`
+                        : 'نردبان'}
+                    </span>
                   </button>
                   <button
                     type="button"
                     disabled={busyKey === `urgent-${item.id}`}
                     onClick={() => void handleOrder('urgent', item.id, `urgent-${item.id}`)}
-                    className="inline-flex items-center gap-1 px-3 py-2 rounded-xl border border-[#E2E8F0] dark:border-[#1E293B] hover:border-rose-400 font-semibold cursor-pointer disabled:opacity-50"
+                    className={`inline-flex items-center gap-1 px-3 py-2 rounded-xl border font-semibold cursor-pointer disabled:opacity-50 ${
+                      (item.freeUrgentRemaining ?? 0) > 0
+                        ? 'border-emerald-400 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/40 hover:border-emerald-600 text-emerald-800 dark:text-emerald-300'
+                        : 'border-[#E2E8F0] dark:border-[#1E293B] hover:border-rose-400'
+                    }`}
                   >
                     <Flame className="w-3.5 h-3.5 text-rose-500" />
-                    <span>فوری</span>
+                    <span>
+                      {(item.freeUrgentRemaining ?? 0) > 0
+                        ? `فوری رایگان (${toPersianDigits(item.freeUrgentRemaining ?? 0)})`
+                        : 'فوری'}
+                    </span>
                   </button>
                   <button
                     type="button"
                     disabled={busyKey === `renew-${item.id}`}
                     onClick={() => void handleOrder('renew', item.id, `renew-${item.id}`)}
-                    className="inline-flex items-center gap-1 px-3 py-2 rounded-xl border border-[#E2E8F0] dark:border-[#1E293B] hover:border-[#14B8A6] font-semibold cursor-pointer disabled:opacity-50"
+                    className={`inline-flex items-center gap-1 px-3 py-2 rounded-xl border font-semibold cursor-pointer disabled:opacity-50 ${
+                      (item.freeRenewRemaining ?? 0) > 0
+                        ? 'border-emerald-400 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/40 hover:border-emerald-600 text-emerald-800 dark:text-emerald-300'
+                        : 'border-[#E2E8F0] dark:border-[#1E293B] hover:border-[#14B8A6]'
+                    }`}
                   >
                     <RefreshCw className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
-                    <span>تمدید</span>
+                    <span>
+                      {(item.freeRenewRemaining ?? 0) > 0
+                        ? `تمدید رایگان (${toPersianDigits(item.freeRenewRemaining ?? 0)})`
+                        : 'تمدید'}
+                    </span>
                   </button>
                 </div>
               </div>

@@ -32,6 +32,12 @@ export async function POST(req: Request) {
     const autoApplied = order.status === 'paid' || order.status === 'waived';
     return Response.json({ order, autoApplied }, { status: 201 });
   } catch (error) {
+    if (error instanceof Error && error.message === 'BLACKLISTED') {
+      return jsonError(
+        403,
+        'حساب کاربری شما غیرفعال شده است و امکان ثبت سفارش جدید ندارید. برای پیگیری با مدیریت تماس بگیرید.'
+      );
+    }
     if (error instanceof Error && error.message === 'LISTING_NOT_FOUND') {
       return jsonError(404, 'آگهی یافت نشد یا متعلق به شما نیست.');
     }

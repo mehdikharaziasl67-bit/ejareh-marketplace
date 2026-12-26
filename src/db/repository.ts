@@ -21,6 +21,7 @@ import {
 import { dispatchSmsNotification } from './promoAndSmsRepo.ts';
 import { doRentalDateRangesOverlap } from '../utils/jalali.ts';
 import { evaluateListingModeration } from '../lib/autoModeration.ts';
+import { getRemainingListingFreeCount } from '../lib/billingPolicy.ts';
 import { getMonetizationSettingsRow, isIdentityBlacklisted, makeOrderCode } from './trustAndRevenueRepo.ts';
 
 function handleDbError(context: string, error: unknown): never {
@@ -663,11 +664,6 @@ export async function createListingRecord(
       ? Number(settings.shortStayListingFee)
       : Number(settings.itemListingFee);
 
-    const existingOwnerListings = await db
-      .select({ id: listings.id })
-      .from(listings)
-      .where(eq(listings.ownerId, ownerId));
-
     const safeImages = input.images.filter(isSafeImageUrl).slice(0, 8);
     const moderation = evaluateListingModeration(
       {
@@ -681,9 +677,28 @@ export async function createListingRecord(
       settings.bannedKeywords
     );
 
-    const eligibleFirstFree = settings.firstListingFree && existingOwnerListings.length === 0;
+    const usedFreeListingRows = await db
+      .select({ total: count() })
+      .from(paymentOrders)
+      .where(
+        and(
+          eq(paymentOrders.userId, ownerId),
+          eq(paymentOrders.orderType, 'listing_fee'),
+          eq(paymentOrders.paymentMethod, 'free_quota'),
+          isNull(paymentOrders.couponCode),
+          inArray(paymentOrders.status, ['paid', 'waived'])
+        )
+      );
+    const usedFreeListingCount = Number(usedFreeListingRows[0]?.total ?? 0);
+    const listingQuota = getRemainingListingFreeCount({
+      userCreatedAt: ownerRow.createdAt,
+      freeListingDays: settings.freeListingDays,
+      freeListingMaxCount: settings.freeListingMaxCount,
+      usedFreeListingCount,
+    });
+    const eligibleFirstMonthFree = listingQuota.eligible;
     const hasCredit = ownerRow.adCreditBalance > 0;
-    const needsPayment = settings.requirePaymentBeforePublish && !eligibleFirstFree && !hasCredit;
+    const needsPayment = settings.requirePaymentBeforePublish && !eligibleFirstMonthFree && !hasCredit;
     const canAutoPublishTrusted =
       Boolean(settings.autoApproveVerifiedUsers) &&
       Boolean(ownerRow.verified) &&
@@ -696,7 +711,7 @@ export async function createListingRecord(
       : needsAdminReview
       ? 'pending_review'
       : 'active';
-    const paymentStatus = eligibleFirstFree || hasCredit ? 'waived' : needsPayment ? 'pending_payment' : 'paid';
+    const paymentStatus = eligibleFirstMonthFree || hasCredit ? 'waived' : needsPayment ? 'pending_payment' : 'paid';
     const now = new Date();
     const validityDays = Math.max(7, settings.listingValidityDays || 30);
     const expiresAt =
@@ -746,7 +761,7 @@ export async function createListingRecord(
           isNew: true,
           status: initialStatus,
           paymentStatus,
-          listingFeeAmount: eligibleFirstFree ? 0 : feeAmount,
+          listingFeeAmount: eligibleFirstMonthFree ? 0 : feeAmount,
           expiresAt,
         })
         .returning();
@@ -765,7 +780,7 @@ export async function createListingRecord(
         );
       }
 
-      if (hasCredit && !eligibleFirstFree) {
+      if (hasCredit && !eligibleFirstMonthFree) {
         await tx
           .update(users)
           .set({ adCreditBalance: sql`GREATEST(0, ${users.adCreditBalance} - 1)` })
@@ -781,9 +796,9 @@ export async function createListingRecord(
           userId: ownerId,
           listingId: created.id,
           orderType: 'listing_fee',
-          amount: eligibleFirstFree || hasCredit ? 0 : feeAmount,
-          status: eligibleFirstFree || hasCredit ? 'waived' : needsPayment ? 'pending' : 'waived',
-          paymentMethod: eligibleFirstFree || hasCredit ? 'free_quota' : needsPayment ? 'manual_card' : 'admin_waived',
+          amount: eligibleFirstMonthFree || hasCredit ? 0 : feeAmount,
+          status: eligibleFirstMonthFree || hasCredit ? 'waived' : needsPayment ? 'pending' : 'waived',
+          paymentMethod: eligibleFirstMonthFree || hasCredit ? 'free_quota' : needsPayment ? 'manual_card' : 'admin_waived',
           paidAt: needsPayment ? null : now,
         })
         .returning();
@@ -797,11 +812,13 @@ export async function createListingRecord(
           ? `آگهی «${created.title}» در صف بررسی ۱ تا ۲۴ ساعته`
           : `آگهی «${created.title}» منتشر شد`,
         description: needsPayment
-          ? `برای ارسال آگهی به مرحله بررسی، هزینه ثبت (${feeAmount.toLocaleString('fa-IR')} تومان) را در بخش «مالی و ارتقا» پرداخت و کد پیگیری را ثبت کنید. پس از تأیید پرداخت، آگهی بین ۱ تا ۲۴ ساعت از نظر تطابق با قوانین و ضوابط پلتفرم بررسی و منتشر می‌شود.`
+          ? `برای ارسال آگهی به مرحله بررسی، هزینه ثبت (${feeAmount.toLocaleString('fa-IR')} تومان) را در بخش «مالی و ارتقا» به صورت پرداخت آنلاین یا کارت‌به‌کارت تسویه کنید. پس از تأیید پرداخت، آگهی بین ۱ تا ۲۴ ساعت از نظر تطابق با قوانین و ضوابط پلتفرم بررسی و منتشر می‌شود.`
           : needsAdminReview
-          ? 'آگهی شما با موفقیت ثبت شد و بین ۱ تا ۲۴ ساعت آینده از نظر تطابق با قوانین و ضوابط سایت اجاره بررسی و در صورت تأیید منتشر خواهد شد.'
-          : eligibleFirstFree
-          ? `آگهی اول شما رایگان منتشر شد و تا ${validityDays.toLocaleString('fa-IR')} روز فعال است.`
+          ? eligibleFirstMonthFree
+            ? 'آگهی شما با استفاده از امتیاز ثبت رایگان ماه اول ثبت شد و بین ۱ تا ۲۴ ساعت آینده از نظر تطابق با قوانین و ضوابط سایت اجاره بررسی و در صورت تأیید منتشر خواهد شد.'
+            : 'آگهی شما با موفقیت ثبت شد و بین ۱ تا ۲۴ ساعت آینده از نظر تطابق با قوانین و ضوابط سایت اجاره بررسی و در صورت تأیید منتشر خواهد شد.'
+          : eligibleFirstMonthFree
+          ? `آگهی شما با استفاده از امتیاز ثبت رایگان ماه اول منتشر شد و تا ${validityDays.toLocaleString('fa-IR')} روز فعال است. (تمدید و ارتقاها شامل هزینه هستند.)`
           : `آگهی شما در ${created.city} (${created.neighborhood}) در نتایج جستجو نمایش داده می‌شود.`,
         type: 'system',
       });

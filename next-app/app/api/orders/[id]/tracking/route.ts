@@ -59,6 +59,12 @@ export async function POST(
     }
     return Response.json({ ok: true, order: updated });
   } catch (error) {
+    if (error instanceof Error && error.message === 'BLACKLISTED') {
+      return jsonError(
+        403,
+        'حساب کاربری شما غیرفعال شده است و امکان ثبت فیش ندارید. برای پیگیری با مدیریت تماس بگیرید.',
+      );
+    }
     if (error instanceof Error && error.message === 'ALREADY_SETTLED') {
       return jsonError(400, 'این سفارش قبلاً تسویه یا تأیید شده است.');
     }

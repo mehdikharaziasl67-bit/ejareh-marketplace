@@ -1,5 +1,5 @@
 import { randomBytes } from 'crypto';
-import { and, asc, count, desc, eq, inArray, like, lt, max, ne, or, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray, isNull, like, lt, max, ne, or, sql } from 'drizzle-orm';
 import { db } from './index.ts';
 import {
   dispatchSmsNotification,
@@ -8,6 +8,12 @@ import {
 } from './promoAndSmsRepo.ts';
 import { addDays, formatJalaliFull, parseJalaliLabel } from '../utils/jalali.ts';
 import { evaluateListingModeration } from '../lib/autoModeration.ts';
+import {
+  getQuotaEndsAt,
+  getRemainingListingFreeCount,
+  getRemainingPromotionFreeCount,
+  isWithinQuotaDays,
+} from '../lib/billingPolicy.ts';
 import {
   PAYMENT_NOTIFICATION_TYPE,
   PAYMENT_REMINDER_MARKER_PREFIX,
@@ -34,6 +40,7 @@ import {
   safetyReports,
   smsLogs,
   users,
+  userSessions,
 } from './schema.ts';
 
 type DbTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -96,6 +103,16 @@ export async function updateMonetizationSettingsRow(patch: {
   smsNotificationsEnabled?: boolean;
   welcomeCreditAmount?: number;
   firstListingFree?: boolean;
+  freeListingDays?: number;
+  freeListingMaxCount?: number;
+  freePelleDays?: number;
+  freePellePerListingCount?: number;
+  freeLadderDays?: number;
+  freeLadderCount?: number;
+  freeUrgentDays?: number;
+  freeUrgentCount?: number;
+  freeRenewDays?: number;
+  freeRenewCount?: number;
   requirePaymentBeforePublish?: boolean;
   requireAdminApproval?: boolean;
   autoApproveVerifiedUsers?: boolean;
@@ -145,6 +162,36 @@ export async function updateMonetizationSettingsRow(patch: {
         ? { welcomeCreditAmount: Math.max(0, Math.min(20, Math.round(patch.welcomeCreditAmount))) }
         : {}),
       ...(patch.firstListingFree !== undefined ? { firstListingFree: patch.firstListingFree } : {}),
+      ...(patch.freeListingDays !== undefined
+        ? { freeListingDays: Math.max(0, Math.min(3650, Math.round(patch.freeListingDays))) }
+        : {}),
+      ...(patch.freeListingMaxCount !== undefined
+        ? { freeListingMaxCount: Math.max(0, Math.min(1000, Math.round(patch.freeListingMaxCount))) }
+        : {}),
+      ...(patch.freePelleDays !== undefined
+        ? { freePelleDays: Math.max(0, Math.min(3650, Math.round(patch.freePelleDays))) }
+        : {}),
+      ...(patch.freePellePerListingCount !== undefined
+        ? { freePellePerListingCount: Math.max(0, Math.min(100, Math.round(patch.freePellePerListingCount))) }
+        : {}),
+      ...(patch.freeLadderDays !== undefined
+        ? { freeLadderDays: Math.max(0, Math.min(3650, Math.round(patch.freeLadderDays))) }
+        : {}),
+      ...(patch.freeLadderCount !== undefined
+        ? { freeLadderCount: Math.max(0, Math.min(100, Math.round(patch.freeLadderCount))) }
+        : {}),
+      ...(patch.freeUrgentDays !== undefined
+        ? { freeUrgentDays: Math.max(0, Math.min(3650, Math.round(patch.freeUrgentDays))) }
+        : {}),
+      ...(patch.freeUrgentCount !== undefined
+        ? { freeUrgentCount: Math.max(0, Math.min(100, Math.round(patch.freeUrgentCount))) }
+        : {}),
+      ...(patch.freeRenewDays !== undefined
+        ? { freeRenewDays: Math.max(0, Math.min(3650, Math.round(patch.freeRenewDays))) }
+        : {}),
+      ...(patch.freeRenewCount !== undefined
+        ? { freeRenewCount: Math.max(0, Math.min(100, Math.round(patch.freeRenewCount))) }
+        : {}),
       ...(patch.requirePaymentBeforePublish !== undefined
         ? { requirePaymentBeforePublish: patch.requirePaymentBeforePublish }
         : {}),
@@ -518,6 +565,14 @@ export async function createPromotionOrPackageOrder(
   }
 ) {
   const settings = await getMonetizationSettingsRow();
+  const [ownerRow] = await db
+    .select({ id: users.id, createdAt: users.createdAt, isBlacklisted: users.isBlacklisted })
+    .from(users)
+    .where(eq(users.id, userId))
+    .limit(1);
+  if (!ownerRow) throw new Error('USER_NOT_FOUND');
+  if (ownerRow.isBlacklisted) throw new Error('BLACKLISTED');
+
   let listingRow: typeof listings.$inferSelect | null = null;
   if (input.listingId) {
     const [found] = await db
@@ -561,32 +616,128 @@ export async function createPromotionOrPackageOrder(
       : Number(settings.itemListingFee);
   }
 
-  let appliedCoupon: { discountCodeId: number; code: string; discountAmount: number; finalAmount: number } | null = null;
-  if (input.couponCode && input.couponCode.trim()) {
-    const check = await validateAndComputeDiscount(userId, input.couponCode, input.orderType, baseAmount);
-    if (!check.valid) {
-      throw new Error(`COUPON:${'error' in check ? check.error : 'کد تخفیف نامعتبر است.'}`);
-    }
-    appliedCoupon = {
-      discountCodeId: check.discountCodeId,
-      code: check.code,
-      discountAmount: check.discountAmount,
-      finalAmount: check.finalAmount,
-    };
-  }
-
-  const finalAmount = appliedCoupon ? appliedCoupon.finalAmount : baseAmount;
-  const discountAmount = appliedCoupon ? appliedCoupon.discountAmount : 0;
-
-  const hasTracking = Boolean(input.trackingRef && input.trackingRef.trim().length >= 3);
-  const autoApply =
-    (!settings.requirePaymentBeforePublish && settings.gatewayMode === 'manual' && !hasTracking) ||
-    (Boolean(appliedCoupon) && finalAmount === 0);
-  const orderStatus = hasTracking ? 'awaiting_review' : autoApply ? 'paid' : 'pending';
-  const method = autoApply ? (appliedCoupon && finalAmount === 0 ? 'free_quota' : 'admin_waived') : 'manual_card';
-
   const pendingSms: PendingSms[] = [];
   const order = await db.transaction(async (tx) => {
+    const now = new Date();
+    let freeQuotaApplied = false;
+
+    // Enforce admin-configurable free-quota policies atomically inside the transaction:
+    //   1) listing_fee: free within freeListingDays (max count 0 = unlimited in window).
+    //   2) pelle / ladder / urgent / renew: free per listing up to configured count within configured days.
+    //      (Rows are locked with FOR UPDATE to prevent concurrent double-claims.)
+    if (input.orderType === 'listing_fee') {
+      await tx.select({ id: users.id }).from(users).where(eq(users.id, userId)).for('update');
+      const [usedRows] = await tx
+        .select({ total: count() })
+        .from(paymentOrders)
+        .where(
+          and(
+            eq(paymentOrders.userId, userId),
+            eq(paymentOrders.orderType, 'listing_fee'),
+            eq(paymentOrders.paymentMethod, 'free_quota'),
+            isNull(paymentOrders.couponCode),
+            inArray(paymentOrders.status, ['paid', 'waived'])
+          )
+        );
+      const q = getRemainingListingFreeCount({
+        userCreatedAt: ownerRow.createdAt,
+        freeListingDays: settings.freeListingDays,
+        freeListingMaxCount: settings.freeListingMaxCount,
+        usedFreeListingCount: Number(usedRows?.total ?? 0),
+        now,
+      });
+      if (q.eligible) {
+        freeQuotaApplied = true;
+      }
+    } else if (
+      listingRow &&
+      (input.orderType === 'pelle' ||
+        input.orderType === 'ladder' ||
+        input.orderType === 'urgent' ||
+        input.orderType === 'renew')
+    ) {
+      const quotaConfig =
+        input.orderType === 'pelle'
+          ? { days: settings.freePelleDays, maxCount: settings.freePellePerListingCount }
+          : input.orderType === 'ladder'
+          ? { days: settings.freeLadderDays, maxCount: settings.freeLadderCount }
+          : input.orderType === 'urgent'
+          ? { days: settings.freeUrgentDays, maxCount: settings.freeUrgentCount }
+          : { days: settings.freeRenewDays, maxCount: settings.freeRenewCount };
+
+      if (quotaConfig.maxCount > 0 && quotaConfig.days > 0) {
+        const [lockedListing] = await tx
+          .select({ id: listings.id })
+          .from(listings)
+          .where(and(eq(listings.id, listingRow.id), eq(listings.ownerId, userId)))
+          .for('update');
+        if (!lockedListing) throw new Error('LISTING_NOT_FOUND');
+
+        const [usedRows] = await tx
+          .select({ total: count() })
+          .from(paymentOrders)
+          .where(
+            and(
+              eq(paymentOrders.userId, userId),
+              eq(paymentOrders.listingId, lockedListing.id),
+              eq(paymentOrders.orderType, input.orderType),
+              eq(paymentOrders.paymentMethod, 'free_quota'),
+              isNull(paymentOrders.couponCode),
+              inArray(paymentOrders.status, ['paid', 'waived'])
+            )
+          );
+
+        const q = getRemainingPromotionFreeCount({
+          userCreatedAt: ownerRow.createdAt,
+          days: quotaConfig.days,
+          maxCountPerListing: quotaConfig.maxCount,
+          usedCountForListing: Number(usedRows?.total ?? 0),
+          now,
+        });
+        if (q.eligible) {
+          freeQuotaApplied = true;
+        }
+      }
+    }
+
+    let appliedCoupon: {
+      discountCodeId: number;
+      code: string;
+      discountAmount: number;
+      finalAmount: number;
+    } | null = null;
+    if (!freeQuotaApplied && input.couponCode && input.couponCode.trim()) {
+      const check = await validateAndComputeDiscount(
+        userId,
+        input.couponCode,
+        input.orderType,
+        baseAmount
+      );
+      if (!check.valid) {
+        throw new Error(`COUPON:${'error' in check ? check.error : 'کد تخفیف نامعتبر است.'}`);
+      }
+      appliedCoupon = {
+        discountCodeId: check.discountCodeId,
+        code: check.code,
+        discountAmount: check.discountAmount,
+        finalAmount: check.finalAmount,
+      };
+    }
+
+    const finalAmount = freeQuotaApplied ? 0 : appliedCoupon ? appliedCoupon.finalAmount : baseAmount;
+    const discountAmount = freeQuotaApplied ? 0 : appliedCoupon ? appliedCoupon.discountAmount : 0;
+
+    const hasTracking =
+      !freeQuotaApplied && Boolean(input.trackingRef && input.trackingRef.trim().length >= 3);
+    const couponWaived = Boolean(appliedCoupon) && finalAmount === 0;
+    const autoApply = freeQuotaApplied || couponWaived;
+    const orderStatus = hasTracking
+      ? 'awaiting_review'
+      : freeQuotaApplied || couponWaived
+      ? 'waived'
+      : 'pending';
+    const method = freeQuotaApplied || couponWaived ? 'free_quota' : 'manual_card';
+
     const [createdOrder] = await tx
       .insert(paymentOrders)
       .values({
@@ -594,13 +745,13 @@ export async function createPromotionOrPackageOrder(
         userId,
         listingId: listingRow?.id ?? null,
         orderType: input.orderType,
-        amount: autoApply && !appliedCoupon ? 0 : finalAmount,
+        amount: finalAmount,
         discountAmount,
         couponCode: appliedCoupon?.code ?? null,
         status: orderStatus,
         paymentMethod: method,
         trackingRef: hasTracking ? input.trackingRef!.trim().slice(0, 80) : null,
-        paidAt: autoApply ? new Date() : null,
+        paidAt: autoApply ? now : null,
       })
       .returning();
 
@@ -628,9 +779,9 @@ export async function createPromotionOrPackageOrder(
         description: hasTracking
           ? 'کد پیگیری کارت‌به‌کارت شما ثبت شد و پس از تأیید مدیر سایت اعمال می‌شود.'
           : appliedCoupon
-          ? `کد تخفیف ${appliedCoupon.code} (${discountAmount.toLocaleString('fa-IR')} تومان) اعمال شد. مبلغ قابل پرداخت: ${finalAmount.toLocaleString('fa-IR')} تومان.`
-          : 'سفارش شما در انتظار ثبت کد پیگیری کارت‌به‌کارت یا پرداخت از درگاه بانکی است.',
-        type: 'system',
+          ? `کد تخفیف ${appliedCoupon.code} (${discountAmount.toLocaleString('fa-IR')} تومان) اعمال شد. مبلغ قابل پرداخت: ${finalAmount.toLocaleString('fa-IR')} تومان. می‌توانید به‌صورت آنلاین یا کارت‌به‌کارت پرداخت کنید.`
+          : 'سفارش شما صادر شد. می‌توانید به انتخاب خود از طریق درگاه آنلاین یا کارت‌به‌کارت پرداخت کنید.',
+        type: 'payment',
       });
     }
 
@@ -654,6 +805,15 @@ export async function submitOrderTrackingRef(
     receiptImageUrl?: string | null;
   }
 ) {
+  const [ownerRow] = await db
+    .select({ id: users.id, isBlacklisted: users.isBlacklisted })
+    .from(users)
+    .where(eq(users.id, userId))
+    .limit(1);
+  if (ownerRow?.isBlacklisted) {
+    throw new Error('BLACKLISTED');
+  }
+
   const [order] = await db
     .select()
     .from(paymentOrders)
@@ -981,10 +1141,15 @@ async function applyPaidOrderEffectsTx(
       .where(eq(listings.id, order.listingId))
       .returning({ title: listings.title });
     if (l) {
+      const isFreeQuota = order.paymentMethod === 'free_quota' && !order.couponCode;
       await tx.insert(notifications).values({
         userId: order.userId,
-        title: `نردبان آگهی «${l.title}» انجام شد`,
-        description: 'آگهی شما با موفقیت به بالای فهرست آگهی‌های عادی منتقل شد.',
+        title: isFreeQuota
+          ? `نردبان رایگان آگهی «${l.title}» انجام شد`
+          : `نردبان آگهی «${l.title}» انجام شد`,
+        description: isFreeQuota
+          ? 'آگهی شما با استفاده از سهمیه رایگان نردبان به بالای فهرست آگهی‌های عادی منتقل شد.'
+          : 'آگهی شما با موفقیت به بالای فهرست آگهی‌های عادی منتقل شد.',
         type: 'system',
       });
       pendingSms.push({
@@ -1007,10 +1172,15 @@ async function applyPaidOrderEffectsTx(
       .where(eq(listings.id, order.listingId))
       .returning({ title: listings.title });
     if (l) {
+      const isFreeQuota = order.paymentMethod === 'free_quota' && !order.couponCode;
       await tx.insert(notifications).values({
         userId: order.userId,
-        title: `پله آگهی «${l.title}» فعال شد`,
-        description: `آگهی شما به مدت ${pelleDays.toLocaleString('fa-IR')} روز با نشان «پله» در بالای فهرست نمایش داده می‌شود.`,
+        title: isFreeQuota
+          ? `پله رایگان آگهی «${l.title}» فعال شد`
+          : `پله آگهی «${l.title}» فعال شد`,
+        description: isFreeQuota
+          ? `آگهی شما به مدت ${pelleDays.toLocaleString('fa-IR')} روز با استفاده از سهمیه رایگان پله با نشان «پله» در بالای فهرست نمایش داده می‌شود.`
+          : `آگهی شما به مدت ${pelleDays.toLocaleString('fa-IR')} روز با نشان «پله» در بالای فهرست نمایش داده می‌شود.`,
         type: 'system',
       });
       pendingSms.push({
@@ -1029,10 +1199,15 @@ async function applyPaidOrderEffectsTx(
       .where(eq(listings.id, order.listingId))
       .returning({ title: listings.title });
     if (l) {
+      const isFreeQuota = order.paymentMethod === 'free_quota' && !order.couponCode;
       await tx.insert(notifications).values({
         userId: order.userId,
-        title: `نشان فوری آگهی «${l.title}» فعال شد`,
-        description: 'نشان «فوری» به مدت ۷ روز روی آگهی شما نمایش داده می‌شود.',
+        title: isFreeQuota
+          ? `نشان فوری رایگان آگهی «${l.title}» فعال شد`
+          : `نشان فوری آگهی «${l.title}» فعال شد`,
+        description: isFreeQuota
+          ? 'نشان «فوری» با استفاده از سهمیه رایگان به مدت ۷ روز روی آگهی شما نمایش داده می‌شود.'
+          : 'نشان «فوری» به مدت ۷ روز روی آگهی شما نمایش داده می‌شود.',
         type: 'system',
       });
     }
@@ -1043,10 +1218,15 @@ async function applyPaidOrderEffectsTx(
       .where(eq(listings.id, order.listingId))
       .returning({ title: listings.title });
     if (l) {
+      const isFreeQuota = order.paymentMethod === 'free_quota' && !order.couponCode;
       await tx.insert(notifications).values({
         userId: order.userId,
-        title: `آگهی «${l.title}» تمدید شد`,
-        description: `اعتبار آگهی شما به مدت ${validityDays.toLocaleString('fa-IR')} روز دیگر تمدید شد.`,
+        title: isFreeQuota
+          ? `آگهی «${l.title}» به‌صورت رایگان تمدید شد`
+          : `آگهی «${l.title}» تمدید شد`,
+        description: isFreeQuota
+          ? `اعتبار آگهی شما با استفاده از سهمیه رایگان به مدت ${validityDays.toLocaleString('fa-IR')} روز دیگر تمدید شد.`
+          : `اعتبار آگهی شما به مدت ${validityDays.toLocaleString('fa-IR')} روز دیگر تمدید شد.`,
         type: 'system',
       });
       pendingSms.push({
@@ -1204,7 +1384,7 @@ export async function applyPaidOrderEffects(order: typeof paymentOrders.$inferSe
 }
 
 export async function getUserOrdersAndListings(userId: number) {
-  const [orderRows, myListingRows, userRow, listingTitleRows] = await Promise.all([
+  const [orderRows, myListingRows, userRow, listingTitleRows, settings] = await Promise.all([
     db
       .select()
       .from(paymentOrders)
@@ -1239,15 +1419,55 @@ export async function getUserOrdersAndListings(userId: number) {
       .select({ id: listings.id, title: listings.title })
       .from(listings)
       .where(eq(listings.ownerId, userId)),
+    getMonetizationSettingsRow(),
   ]);
 
   const listingMap = new Map(listingTitleRows.map((l) => [l.id, l.title]));
   const u = userRow[0];
   const now = new Date();
+  const isFreeQuotaOrder = (o: typeof orderRows[number]) =>
+    o.paymentMethod === 'free_quota' &&
+    !o.couponCode &&
+    (o.status === 'paid' || o.status === 'waived');
+
+  const usedFreeListingCount = orderRows.filter(
+    (o) => o.orderType === 'listing_fee' && isFreeQuotaOrder(o)
+  ).length;
+  const listingQuota = getRemainingListingFreeCount({
+    userCreatedAt: u?.createdAt,
+    freeListingDays: settings.freeListingDays,
+    freeListingMaxCount: settings.freeListingMaxCount,
+    usedFreeListingCount,
+    now,
+  });
+  const freeListingEndsAt = getQuotaEndsAt(u?.createdAt, settings.freeListingDays);
+  const freePelleWindowActive =
+    settings.freePellePerListingCount > 0 &&
+    isWithinQuotaDays(u?.createdAt, settings.freePelleDays, now);
+  const freePelleEndsAt = getQuotaEndsAt(u?.createdAt, settings.freePelleDays);
+
+  const countUsedPromoByListing = (orderType: 'pelle' | 'ladder' | 'urgent' | 'renew') => {
+    const map = new Map<number, number>();
+    for (const o of orderRows) {
+      if (o.orderType === orderType && o.listingId != null && isFreeQuotaOrder(o)) {
+        map.set(o.listingId, (map.get(o.listingId) ?? 0) + 1);
+      }
+    }
+    return map;
+  };
+  const usedPelleMap = countUsedPromoByListing('pelle');
+  const usedLadderMap = countUsedPromoByListing('ladder');
+  const usedUrgentMap = countUsedPromoByListing('urgent');
+  const usedRenewMap = countUsedPromoByListing('renew');
 
   return {
     monetizationPlan: u?.monetizationPlan ?? 'free',
     adCreditBalance: u?.adCreditBalance ?? 0,
+    freeListingEligible: listingQuota.eligible,
+    freeListingUntil: freeListingEndsAt ? freeListingEndsAt.toLocaleDateString('fa-IR') : null,
+    freeListingRemaining: listingQuota.remaining,
+    freePelleWindowActive,
+    freePelleUntil: freePelleEndsAt ? freePelleEndsAt.toLocaleDateString('fa-IR') : null,
     smsOptIn: u?.smsOptIn ?? true,
     kycStatus: u?.kycStatus ?? 'unverified',
     nationalCodeMasked:
@@ -1278,26 +1498,61 @@ export async function getUserOrdersAndListings(userId: number) {
       paidAt: o.paidAt ? o.paidAt.toISOString() : undefined,
       createdAt: o.createdAt.toLocaleDateString('fa-IR'),
     })),
-    listingsMeta: myListingRows.map((l) => ({
-      id: String(l.id),
-      title: l.title,
-      description: l.description,
-      city: l.city,
-      neighborhood: l.neighborhood,
-      priceDaily: Number(l.priceDaily),
-      deposit: Number(l.deposit),
-      status: l.status,
-      paymentStatus: l.paymentStatus,
-      isUrgent: l.isUrgent,
-      isPelle: Boolean(l.pelleUntil && l.pelleUntil > now),
-      pelleUntil: l.pelleUntil && l.pelleUntil > now ? l.pelleUntil.toLocaleDateString('fa-IR') : undefined,
-      ladderCount: l.ladderCount ?? 0,
-      ladderedAt: l.ladderedAt ? l.ladderedAt.toLocaleDateString('fa-IR') : undefined,
-      expiresAt: l.expiresAt ? l.expiresAt.toLocaleDateString('fa-IR') : undefined,
-      listingFeeAmount: Number(l.listingFeeAmount),
-      rejectionReason: l.rejectionReason ?? undefined,
-      reviewedAt: l.reviewedAt ? l.reviewedAt.toLocaleDateString('fa-IR') : undefined,
-    })),
+    listingsMeta: myListingRows.map((l) => {
+      const pelleQ = getRemainingPromotionFreeCount({
+        userCreatedAt: u?.createdAt,
+        days: settings.freePelleDays,
+        maxCountPerListing: settings.freePellePerListingCount,
+        usedCountForListing: usedPelleMap.get(l.id) ?? 0,
+        now,
+      });
+      const ladderQ = getRemainingPromotionFreeCount({
+        userCreatedAt: u?.createdAt,
+        days: settings.freeLadderDays,
+        maxCountPerListing: settings.freeLadderCount,
+        usedCountForListing: usedLadderMap.get(l.id) ?? 0,
+        now,
+      });
+      const urgentQ = getRemainingPromotionFreeCount({
+        userCreatedAt: u?.createdAt,
+        days: settings.freeUrgentDays,
+        maxCountPerListing: settings.freeUrgentCount,
+        usedCountForListing: usedUrgentMap.get(l.id) ?? 0,
+        now,
+      });
+      const renewQ = getRemainingPromotionFreeCount({
+        userCreatedAt: u?.createdAt,
+        days: settings.freeRenewDays,
+        maxCountPerListing: settings.freeRenewCount,
+        usedCountForListing: usedRenewMap.get(l.id) ?? 0,
+        now,
+      });
+      return {
+        id: String(l.id),
+        title: l.title,
+        description: l.description,
+        city: l.city,
+        neighborhood: l.neighborhood,
+        priceDaily: Number(l.priceDaily),
+        deposit: Number(l.deposit),
+        status: l.status,
+        paymentStatus: l.paymentStatus,
+        isUrgent: l.isUrgent,
+        isPelle: Boolean(l.pelleUntil && l.pelleUntil > now),
+        pelleUntil: l.pelleUntil && l.pelleUntil > now ? l.pelleUntil.toLocaleDateString('fa-IR') : undefined,
+        freePelleAvailable: pelleQ.eligible,
+        freePelleRemaining: pelleQ.remaining,
+        freeLadderRemaining: ladderQ.remaining,
+        freeUrgentRemaining: urgentQ.remaining,
+        freeRenewRemaining: renewQ.remaining,
+        ladderCount: l.ladderCount ?? 0,
+        ladderedAt: l.ladderedAt ? l.ladderedAt.toLocaleDateString('fa-IR') : undefined,
+        expiresAt: l.expiresAt ? l.expiresAt.toLocaleDateString('fa-IR') : undefined,
+        listingFeeAmount: Number(l.listingFeeAmount),
+        rejectionReason: l.rejectionReason ?? undefined,
+        reviewedAt: l.reviewedAt ? l.reviewedAt.toLocaleDateString('fa-IR') : undefined,
+      };
+    }),
   };
 }
 
@@ -1539,6 +1794,16 @@ export async function getAdminDashboardData() {
       smsNotificationsEnabled: settings.smsNotificationsEnabled,
       welcomeCreditAmount: settings.welcomeCreditAmount,
       firstListingFree: settings.firstListingFree,
+      freeListingDays: settings.freeListingDays,
+      freeListingMaxCount: settings.freeListingMaxCount,
+      freePelleDays: settings.freePelleDays,
+      freePellePerListingCount: settings.freePellePerListingCount,
+      freeLadderDays: settings.freeLadderDays,
+      freeLadderCount: settings.freeLadderCount,
+      freeUrgentDays: settings.freeUrgentDays,
+      freeUrgentCount: settings.freeUrgentCount,
+      freeRenewDays: settings.freeRenewDays,
+      freeRenewCount: settings.freeRenewCount,
       requirePaymentBeforePublish: settings.requirePaymentBeforePublish,
       requireAdminApproval: settings.requireAdminApproval,
       autoApproveVerifiedUsers: settings.autoApproveVerifiedUsers,
@@ -1571,6 +1836,8 @@ export async function getAdminDashboardData() {
         userId: String(o.userId),
         userName: userMap.get(o.userId)?.fullName ?? 'کاربر',
         userPhone: userMap.get(o.userId)?.phone ?? undefined,
+        userIsBlacklisted: userMap.get(o.userId)?.isBlacklisted ?? false,
+        userBlacklistReason: userMap.get(o.userId)?.blacklistReason ?? undefined,
         listingId: o.listingId ? String(o.listingId) : undefined,
         listingTitle: o.listingId ? listingMap.get(o.listingId)?.title : undefined,
         orderType: o.orderType,
@@ -1854,26 +2121,35 @@ export async function adminSetBlacklist(
   input: { userId?: number; phone?: string; nationalCode?: string; reason: string; ban: boolean }
 ) {
   await db.transaction(async (tx) => {
+    const now = new Date();
     if (input.ban) {
       let targetPhone = input.phone?.trim() || null;
       let targetNational = input.nationalCode?.trim() || null;
+      const cleanReason =
+        input.reason.trim() ||
+        'غیرفعال‌سازی حساب کاربری به‌دلیل ثبت فیش نامعتبر/جعلی یا نقض قوانین اجاره';
       if (input.userId) {
         const [u] = await tx
           .update(users)
           .set({
             isBlacklisted: true,
-            blacklistReason: input.reason.trim(),
-            updatedAt: new Date(),
+            blacklistReason: cleanReason,
+            updatedAt: now,
           })
           .where(eq(users.id, input.userId))
           .returning();
         if (u) {
           targetPhone = targetPhone || u.phone || null;
           targetNational = targetNational || u.nationalCode || null;
+          // Immediately revoke all active sessions so a deactivated account is logged out everywhere.
+          await tx
+            .update(userSessions)
+            .set({ revokedAt: now })
+            .where(and(eq(userSessions.userId, u.id), isNull(userSessions.revokedAt)));
           await tx.insert(notifications).values({
             userId: u.id,
-            title: 'حساب کاربری مسدود شد',
-            description: input.reason.trim(),
+            title: 'حساب کاربری غیرفعال شد',
+            description: `${cleanReason} — در صورت رفع مشکل یا برای پیگیری، با مدیریت/پشتیبانی سایت تماس بگیرید.`,
             type: 'safety',
           });
         }
@@ -1882,7 +2158,7 @@ export async function adminSetBlacklist(
         await tx.insert(blacklistEntries).values({
           phone: targetPhone,
           nationalCode: targetNational,
-          reason: input.reason.trim(),
+          reason: cleanReason,
           addedByUserId: adminUserId,
         });
       }
@@ -1892,12 +2168,22 @@ export async function adminSetBlacklist(
     if (input.userId) {
       const [u] = await tx
         .update(users)
-        .set({ isBlacklisted: false, blacklistReason: null, updatedAt: new Date() })
+        .set({ isBlacklisted: false, blacklistReason: null, updatedAt: now })
         .where(eq(users.id, input.userId))
         .returning();
       if (u?.phone) await tx.delete(blacklistEntries).where(eq(blacklistEntries.phone, u.phone));
       if (u?.nationalCode) {
         await tx.delete(blacklistEntries).where(eq(blacklistEntries.nationalCode, u.nationalCode));
+      }
+      if (u) {
+        await tx.insert(notifications).values({
+          userId: u.id,
+          title: 'حساب کاربری مجدداً فعال شد',
+          description:
+            input.reason.trim() ||
+            'پس از بررسی و پیگیری با مدیریت، حساب کاربری شما مجدداً فعال شد و می‌توانید از خدمات سایت استفاده کنید.',
+          type: 'system',
+        });
       }
     }
   });

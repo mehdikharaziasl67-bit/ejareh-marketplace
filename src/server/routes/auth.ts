@@ -171,6 +171,15 @@ export function registerAuthRoutes(app: Express): void {
 
       const uid = `phone:${phone}`;
       const user = await getOrCreateUser(uid, '', `کاربر ${phone.slice(-4)}`, phone);
+      if (user.isBlacklisted) {
+        const reason = user.blacklistReason?.trim();
+        res.status(403).json({
+          error: reason
+            ? `حساب کاربری شما غیرفعال شده است (${reason}). برای بررسی و فعال‌سازی مجدد با مدیریت/پشتیبانی تماس بگیرید.`
+            : 'حساب کاربری شما غیرفعال شده است. برای بررسی و فعال‌سازی مجدد با مدیریت/پشتیبانی تماس بگیرید.',
+        });
+        return;
+      }
 
       // Create a 14-day revocable opaque session; store only SHA-256 hash in PostgreSQL
       const rawSessionToken = generateSessionToken();

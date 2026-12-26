@@ -179,6 +179,16 @@ export async function requireAuth(req: Request): Promise<RequireAuthResult> {
     if (!sessionRecord) {
       return { response: jsonError(401, 'نشست کاربری معتبر نیست یا منقضی شده است.') };
     }
+    if (sessionRecord.user.isBlacklisted) {
+      return {
+        response: jsonError(
+          403,
+          sessionRecord.user.blacklistReason?.trim()
+            ? `حساب کاربری شما غیرفعال شده است (${sessionRecord.user.blacklistReason.trim()}). برای بررسی و فعال‌سازی مجدد با مدیریت/پشتیبانی تماس بگیرید.`
+            : 'حساب کاربری شما غیرفعال شده است. برای بررسی و فعال‌سازی مجدد با مدیریت/پشتیبانی تماس بگیرید.'
+        ),
+      };
+    }
 
     return {
       user: {

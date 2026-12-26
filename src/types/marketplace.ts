@@ -330,6 +330,16 @@ export interface MonetizationSettings {
   smsNotificationsEnabled?: boolean;
   welcomeCreditAmount?: number;
   firstListingFree: boolean;
+  freeListingDays?: number;
+  freeListingMaxCount?: number;
+  freePelleDays?: number;
+  freePellePerListingCount?: number;
+  freeLadderDays?: number;
+  freeLadderCount?: number;
+  freeUrgentDays?: number;
+  freeUrgentCount?: number;
+  freeRenewDays?: number;
+  freeRenewCount?: number;
   requirePaymentBeforePublish: boolean;
   requireAdminApproval?: boolean;
   autoApproveVerifiedUsers?: boolean;
@@ -347,6 +357,8 @@ export interface PaymentOrder {
   userId?: string;
   userName?: string;
   userPhone?: string;
+  userIsBlacklisted?: boolean;
+  userBlacklistReason?: string;
   listingId?: string;
   listingTitle?: string;
   orderType: 'listing_fee' | 'ladder' | 'pelle' | 'urgent' | 'renew' | 'package_pro' | 'package_agency';

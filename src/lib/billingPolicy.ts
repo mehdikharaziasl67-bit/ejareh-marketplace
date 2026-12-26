@@ -1,0 +1,141 @@
+/**
+ * Billing & free-quota policy helpers (pure functions, unit-tested).
+ * Defaults match the initial policy, while all windows & counts can be
+ * changed at any time by the admin from /admin -> Settings:
+ *   - New listing (listing_fee): free for `freeListingDays` days from signup,
+ *     up to `freeListingMaxCount` listings (0 = unlimited within window).
+ *   - Pelle (pelle): free up to `freePellePerListingCount` times per listing
+ *     within `freePelleDays` days from signup (default: 1 time in first year).
+ *   - Ladder / Urgent / Renew: paid by default (count 0), configurable by admin.
+ */
+export const FREE_LISTING_WINDOW_DAYS = 30;
+export const FREE_PELLE_WINDOW_DAYS = 365;
+const MS_PER_DAY = 86_400_000;
+
+export interface FreeQuotaPolicy {
+  freeListingDays: number;
+  freeListingMaxCount: number; // 0 = unlimited within freeListingDays
+  freePelleDays: number;
+  freePellePerListingCount: number;
+  freeLadderDays: number;
+  freeLadderCount: number;
+  freeUrgentDays: number;
+  freeUrgentCount: number;
+  freeRenewDays: number;
+  freeRenewCount: number;
+}
+
+export const DEFAULT_FREE_QUOTA_POLICY: FreeQuotaPolicy = {
+  freeListingDays: FREE_LISTING_WINDOW_DAYS,
+  freeListingMaxCount: 0,
+  freePelleDays: FREE_PELLE_WINDOW_DAYS,
+  freePellePerListingCount: 1,
+  freeLadderDays: 365,
+  freeLadderCount: 0,
+  freeUrgentDays: 365,
+  freeUrgentCount: 0,
+  freeRenewDays: 365,
+  freeRenewCount: 0,
+};
+
+function toValidDate(raw: Date | string | null | undefined): Date | null {
+  if (!raw) return null;
+  const date = raw instanceof Date ? raw : new Date(raw);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+export function isWithinQuotaDays(
+  userCreatedAt: Date | string | null | undefined,
+  days: number,
+  now: Date = new Date()
+): boolean {
+  const safeDays = Math.max(0, Math.floor(Number(days) || 0));
+  if (safeDays <= 0) return false;
+  const created = toValidDate(userCreatedAt);
+  if (!created) return false;
+  return now.getTime() - created.getTime() < safeDays * MS_PER_DAY;
+}
+
+export function getQuotaEndsAt(
+  userCreatedAt: Date | string | null | undefined,
+  days: number
+): Date | null {
+  const safeDays = Math.max(0, Math.floor(Number(days) || 0));
+  if (safeDays <= 0) return null;
+  const created = toValidDate(userCreatedAt);
+  if (!created) return null;
+  return new Date(created.getTime() + safeDays * MS_PER_DAY);
+}
+
+export function isWithinFirstMonth(
+  userCreatedAt: Date | string | null | undefined,
+  now: Date = new Date()
+): boolean {
+  return isWithinQuotaDays(userCreatedAt, FREE_LISTING_WINDOW_DAYS, now);
+}
+
+export function isWithinFirstYear(
+  userCreatedAt: Date | string | null | undefined,
+  now: Date = new Date()
+): boolean {
+  return isWithinQuotaDays(userCreatedAt, FREE_PELLE_WINDOW_DAYS, now);
+}
+
+export function getFreeListingEndsAt(
+  userCreatedAt: Date | string | null | undefined
+): Date | null {
+  return getQuotaEndsAt(userCreatedAt, FREE_LISTING_WINDOW_DAYS);
+}
+
+export function getFreePelleEndsAt(
+  userCreatedAt: Date | string | null | undefined
+): Date | null {
+  return getQuotaEndsAt(userCreatedAt, FREE_PELLE_WINDOW_DAYS);
+}
+
+export function isFreePelleEligible(input: {
+  userCreatedAt: Date | string | null | undefined;
+  alreadyUsedFreePelleForListing: boolean;
+  now?: Date;
+}): boolean {
+  if (input.alreadyUsedFreePelleForListing) return false;
+  return isWithinFirstYear(input.userCreatedAt, input.now ?? new Date());
+}
+
+export function getRemainingListingFreeCount(input: {
+  userCreatedAt: Date | string | null | undefined;
+  freeListingDays: number;
+  freeListingMaxCount: number;
+  usedFreeListingCount: number;
+  now?: Date;
+}): { eligible: boolean; remaining: number | null } {
+  if (!isWithinQuotaDays(input.userCreatedAt, input.freeListingDays, input.now ?? new Date())) {
+    return { eligible: false, remaining: 0 };
+  }
+  const maxCount = Math.max(0, Math.floor(Number(input.freeListingMaxCount) || 0));
+  if (maxCount === 0) {
+    return { eligible: true, remaining: null }; // unlimited within window
+  }
+  const used = Math.max(0, Math.floor(Number(input.usedFreeListingCount) || 0));
+  const remaining = Math.max(0, maxCount - used);
+  return { eligible: remaining > 0, remaining };
+}
+
+export function getRemainingPromotionFreeCount(input: {
+  userCreatedAt: Date | string | null | undefined;
+  days: number;
+  maxCountPerListing: number;
+  usedCountForListing: number;
+  now?: Date;
+}): { eligible: boolean; remaining: number } {
+  const maxCount = Math.max(0, Math.floor(Number(input.maxCountPerListing) || 0));
+  if (maxCount === 0) {
+    return { eligible: false, remaining: 0 };
+  }
+  if (!isWithinQuotaDays(input.userCreatedAt, input.days, input.now ?? new Date())) {
+    return { eligible: false, remaining: 0 };
+  }
+  const used = Math.max(0, Math.floor(Number(input.usedCountForListing) || 0));
+  const remaining = Math.max(0, maxCount - used);
+  return { eligible: remaining > 0, remaining };
+}
