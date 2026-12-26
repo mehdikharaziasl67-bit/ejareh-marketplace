@@ -1,13 +1,16 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  ArrowUp,
   Clock,
   FileCheck2,
+  Loader2,
   MapPin,
   Search,
   ShieldCheck,
   Wallet,
 } from 'lucide-react';
+import { fetchMarketplace } from '../../lib/api';
 import { IRAN_CITIES, IRAN_PROVINCES } from '../../constants/iranCities';
 import { HERO_IMAGE } from '../../constants/marketplace';
 import type {
@@ -43,6 +46,9 @@ interface HomeViewProps {
   heroSubtitle?: string;
 }
 
+const HOME_VISIBLE_STEP = 6;
+const HOME_FETCH_PAGE_SIZE = 24;
+
 export const HomeView: React.FC<HomeViewProps> = ({
   categories,
   listings,
@@ -66,26 +72,156 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const [categoryId, setCategoryId] = useState<CategoryId | 'all'>('all');
   const [city, setCity] = useState('همه شهرها');
   const [activeTab, setActiveTab] = useState<'popular' | 'new' | 'nearby' | 'recommended'>('popular');
+  const [visibleCount, setVisibleCount] = useState<number>(HOME_VISIBLE_STEP);
+  const [extraListings, setExtraListings] = useState<Listing[]>([]);
+  const [extraOwners, setExtraOwners] = useState<Record<string, OwnerProfile>>({});
+  const [serverPage, setServerPage] = useState<number>(1);
+  const [serverTotal, setServerTotal] = useState<number>(totalListings ?? listings.length);
+  const [loadingMore, setLoadingMore] = useState<boolean>(false);
+  const [showBackToTop, setShowBackToTop] = useState<boolean>(false);
+
+  const listingsSectionRef = useRef<HTMLElement | null>(null);
+  const sentinelRef = useRef<HTMLDivElement | null>(null);
+  const fetchingRef = useRef<boolean>(false);
 
   const isClassic = concept === 'classic';
   const isForcedDark = concept === 'dark';
+
+  useEffect(() => {
+    setServerTotal((prev) => Math.max(prev, totalListings ?? listings.length));
+  }, [totalListings, listings.length]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     onSearchSubmit({ query, categoryId, city });
   };
 
-  const tabListings = listings
-    .filter((item) => {
+  // Merge initial prop listings with any additionally paginated pages without duplicates
+  const allListings = useMemo(() => {
+    const seen = new Set<string>();
+    const merged: Listing[] = [];
+    for (const item of [...listings, ...extraListings]) {
+      if (!seen.has(item.id)) {
+        seen.add(item.id);
+        merged.push(item);
+      }
+    }
+    return merged;
+  }, [listings, extraListings]);
+
+  const allOwners = useMemo(
+    () => ({ ...owners, ...extraOwners }),
+    [owners, extraOwners]
+  );
+
+  const filteredTabListings = useMemo(() => {
+    const filtered = allListings.filter((item) => {
       if (activeTab === 'popular') return item.featured;
       if (activeTab === 'new') return item.isNew;
       if (activeTab === 'nearby') return item.city === 'تهران' || item.city === 'کرج';
       if (activeTab === 'recommended') return item.recommended;
       return true;
-    })
-    .slice(0, 6);
+    });
+    return filtered.length > 0 ? filtered : allListings;
+  }, [allListings, activeTab]);
 
-  const displayListings = tabListings.length > 0 ? tabListings : listings.slice(0, 6);
+  const displayListings = filteredTabListings.slice(0, visibleCount);
+  const hasMoreLocal = visibleCount < filteredTabListings.length;
+  const hasMoreRemote = allListings.length < serverTotal;
+  const hasMore = hasMoreLocal || hasMoreRemote;
+
+  const loadMoreListings = useCallback(async () => {
+    if (fetchingRef.current) return;
+    if (hasMoreLocal) {
+      setVisibleCount((prev) => prev + HOME_VISIBLE_STEP);
+      return;
+    }
+    if (!hasMoreRemote) return;
+
+    fetchingRef.current = true;
+    setLoadingMore(true);
+    try {
+      const nextPage = serverPage + 1;
+      const data = await fetchMarketplace({
+        page: nextPage,
+        limit: HOME_FETCH_PAGE_SIZE,
+      });
+      if (data.listings.length > 0) {
+        const existingIds = new Set(allListings.map((x) => x.id));
+        const fresh = data.listings.filter((x) => !existingIds.has(x.id));
+        setExtraListings((prev) => {
+          const seen = new Set(prev.map((x) => x.id));
+          return [...prev, ...fresh.filter((x) => !seen.has(x.id))];
+        });
+        setExtraOwners((prev) => ({ ...prev, ...data.owners }));
+        setServerPage(nextPage);
+        setVisibleCount((prev) => prev + HOME_VISIBLE_STEP);
+        if (fresh.length === 0) {
+          setServerTotal(allListings.length);
+        } else if (data.pagination?.total !== undefined) {
+          setServerTotal(data.pagination.total);
+        }
+      } else {
+        setServerTotal(allListings.length);
+      }
+    } catch {
+      // Silently ignore transient scroll fetch failures; next scroll will retry
+    } finally {
+      fetchingRef.current = false;
+      setLoadingMore(false);
+    }
+  }, [allListings, hasMoreLocal, hasMoreRemote, serverPage]);
+
+  // Reset visible slice when user switches tabs so each tab starts neatly at the first row
+  const handleSelectTab = (nextTab: typeof activeTab) => {
+    setActiveTab(nextTab);
+    setVisibleCount(HOME_VISIBLE_STEP);
+  };
+
+  // Infinite scroll observer near the bottom of the home listings grid
+  useEffect(() => {
+    if (compactMobile || !hasMore) return;
+    const node = sentinelRef.current;
+    if (!node || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          void loadMoreListings();
+        }
+      },
+      { rootMargin: '280px 0px' }
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [compactMobile, hasMore, loadMoreListings]);
+
+  // Track scroll position to reveal the floating "back to first/newest listings" arrow
+  useEffect(() => {
+    if (compactMobile || typeof window === 'undefined') return;
+    const handleScroll = () => {
+      const section = listingsSectionRef.current;
+      if (!section) {
+        setShowBackToTop(window.scrollY > 520);
+        return;
+      }
+      const rect = section.getBoundingClientRect();
+      // Show arrow once user has scrolled down past the header/first row of listings
+      setShowBackToTop(rect.top < -180);
+    };
+    handleScroll();
+    window.addEventListener('scroll', handleScroll, { passive: true });
+    return () => window.removeEventListener('scroll', handleScroll);
+  }, [compactMobile]);
+
+  const handleBackToNewestRow = () => {
+    setActiveTab('new');
+    setVisibleCount(HOME_VISIBLE_STEP);
+    if (listingsSectionRef.current) {
+      listingsSectionRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    } else if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
 
   const surfaceText = isForcedDark ? 'text-white' : 'text-[#111827] dark:text-white';
   const mutedText = isForcedDark ? 'text-slate-400' : 'text-[#64748B] dark:text-slate-400';
@@ -390,8 +526,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
         </div>
       </section>
 
-      {/* CURATED LISTINGS (Popular / New / Nearby / Recommended tabs) */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
+      {/* CURATED LISTINGS (Popular / New / Nearby / Recommended tabs + Infinite Scroll) */}
+      <section
+        ref={listingsSectionRef}
+        className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6 scroll-mt-24"
+      >
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
           <div>
             <h2 className={`text-xl sm:text-2xl font-extrabold ${surfaceText}`}>
@@ -412,7 +551,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
               <button
                 key={tab.id}
                 type="button"
-                onClick={() => setActiveTab(tab.id as typeof activeTab)}
+                onClick={() => handleSelectTab(tab.id as typeof activeTab)}
                 className={`px-3.5 py-2 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                   activeTab === tab.id
                     ? 'bg-white dark:bg-[#111827] text-[#0F766E] dark:text-[#2DD4BF] shadow-xs'
@@ -431,7 +570,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
             <ListingCard
               key={item.id}
               listing={item}
-              owner={owners[item.ownerId]}
+              owner={allOwners[item.ownerId]}
               isFavorite={favorites.includes(item.id)}
               onToggleFavorite={onToggleFavorite}
               onSelect={onSelectListing}
@@ -446,7 +585,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
             <ListingCard
               key={item.id}
               listing={item}
-              owner={owners[item.ownerId]}
+              owner={allOwners[item.ownerId]}
               isFavorite={favorites.includes(item.id)}
               onToggleFavorite={onToggleFavorite}
               onSelect={onSelectListing}
@@ -456,17 +595,40 @@ export const HomeView: React.FC<HomeViewProps> = ({
           ))}
         </div>
 
-        <div className="flex justify-center pt-2">
-          <button
-            type="button"
-            onClick={() => onSearchSubmit({ query: '', categoryId: 'all', city: 'همه شهرها' })}
-            className="inline-flex items-center gap-2 px-6 py-3 rounded-xl border border-[#CBD5E1] dark:border-[#334155] hover:border-[#0F766E] text-sm font-semibold transition-colors cursor-pointer"
-          >
-            <span>مشاهده تمامی {toPersianDigits(totalListings ?? listings.length)} آگهی</span>
-            <ArrowLeft className="w-4 h-4" />
-          </button>
+        {/* Infinite scroll sentinel & status */}
+        <div ref={sentinelRef} className="flex flex-col items-center justify-center pt-2 min-h-[2.5rem]">
+          {loadingMore ? (
+            <div className="inline-flex items-center gap-2 text-xs font-semibold text-[#0F766E] dark:text-[#2DD4BF]">
+              <Loader2 className="w-4 h-4 animate-spin" />
+              <span>در حال بارگذاری آگهی‌های بیشتر...</span>
+            </div>
+          ) : !hasMore && displayListings.length > 0 ? (
+            <p className={`text-xs ${mutedText}`}>
+              همه {toPersianDigits(displayListings.length)} آگهی نمایش داده شد
+            </p>
+          ) : null}
         </div>
       </section>
+
+      {/* Floating sleek arrow to jump back quickly to the first row & newest listings */}
+      <button
+        type="button"
+        onClick={handleBackToNewestRow}
+        aria-label="بازگشت به ردیف اول و جدیدترین آگهی‌ها"
+        title="بازگشت به ردیف اول و جدیدترین آگهی‌ها"
+        className={`fixed bottom-6 right-5 sm:right-7 z-40 inline-flex items-center gap-2 px-3.5 py-2.5 sm:px-4 sm:py-3 rounded-full bg-[#0F766E] hover:bg-[#0D625B] dark:bg-[#14B8A6] dark:hover:bg-[#0D9488] text-white shadow-xl shadow-teal-950/25 border border-white/20 backdrop-blur-sm transition-all duration-300 cursor-pointer group ${
+          showBackToTop
+            ? 'opacity-100 translate-y-0 pointer-events-auto'
+            : 'opacity-0 translate-y-4 pointer-events-none'
+        }`}
+      >
+        <span className="w-7 h-7 rounded-full bg-white/15 flex items-center justify-center transition-transform duration-200 group-hover:-translate-y-0.5">
+          <ArrowUp className="w-4 h-4" />
+        </span>
+        <span className="hidden sm:inline text-xs font-bold whitespace-nowrap">
+          ردیف اول و جدیدترین‌ها
+        </span>
+      </button>
 
       {/* HOW IT WORKS & HYBRID EDITORIAL SECTION */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
