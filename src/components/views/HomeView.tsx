@@ -295,7 +295,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
   return (
     <div className="space-y-12 lg:space-y-16 pb-16">
       {/* HERO SECTION */}
-      <section className={isClassic ? 'bg-white border-b border-[#E5E7EB]' : 'relative overflow-hidden bg-[#111827] text-white'}>
+      <section
+        id="home-hero-section"
+        className={isClassic ? 'bg-white border-b border-[#E5E7EB]' : 'relative overflow-hidden bg-[#111827] text-white'}
+      >
         {!isClassic && (
           <>
             <img
