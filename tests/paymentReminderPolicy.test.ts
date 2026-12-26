@@ -24,6 +24,7 @@ describe('getPayableOrderLabel', () => {
     assert.equal(getPayableOrderLabel('urgent'), 'هزینه آگهی فوری');
     assert.equal(getPayableOrderLabel('package_pro'), 'بسته پرو');
     assert.equal(getPayableOrderLabel('package_agency'), 'بسته آژانس');
+    assert.equal(getPayableOrderLabel('rental_commission'), 'کارمزد تأیید اجاره');
   });
 
   test('falls back to generic label for unknown types', () => {

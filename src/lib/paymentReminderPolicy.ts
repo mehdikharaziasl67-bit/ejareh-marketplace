@@ -24,7 +24,8 @@ export type PayableOrderType =
   | 'urgent'
   | 'renew'
   | 'package_pro'
-  | 'package_agency';
+  | 'package_agency'
+  | 'rental_commission';
 
 const ORDER_TYPE_LABELS: Record<PayableOrderType, string> = {
   listing_fee: 'هزینه ثبت آگهی',
@@ -34,6 +35,7 @@ const ORDER_TYPE_LABELS: Record<PayableOrderType, string> = {
   renew: 'هزینه تمدید آگهی',
   package_pro: 'بسته پرو',
   package_agency: 'بسته آژانس',
+  rental_commission: 'کارمزد تأیید اجاره',
 };
 
 export function getPayableOrderLabel(orderType: string): string {
@@ -65,7 +67,9 @@ export function buildOrderPaymentReminder(
       ? `پرداخت هزینه ثبت آگهی «${listingTitle}» باقی مانده است`
       : input.orderType === 'renew' && listingTitle
         ? `پرداخت هزینه تمدید آگهی «${listingTitle}» باقی مانده است`
-        : `پرداخت ${label} (${input.orderCode}) باقی مانده است`;
+        : input.orderType === 'rental_commission' && listingTitle
+          ? `پرداخت کارمزد تأیید اجاره «${listingTitle}» باقی مانده است`
+          : `پرداخت ${label} (${input.orderCode}) باقی مانده است`;
 
   const description =
     `برای تکمیل ${label}${listingPart}، مبلغ ${amountLabel} را از بخش «مالی و ارتقا» در داشبورد پرداخت کنید؛ ` +

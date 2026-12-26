@@ -800,7 +800,42 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                             <span>
                               ودیعه: <strong>{formatToman(req.deposit)}</strong>
                             </span>
+                            {role === 'owner' && req.freeMonthlyApprovedLimit !== undefined && (
+                              <span
+                                className={
+                                  (req.monthlyApprovedCount ?? 0) >= (req.freeMonthlyApprovedLimit ?? 5) &&
+                                  (req.commissionPercent ?? 0) > 0
+                                    ? 'text-amber-700 dark:text-amber-400 font-semibold'
+                                    : 'text-slate-500'
+                                }
+                              >
+                                تأییدهای این ماه: {toPersianDigits(req.monthlyApprovedCount ?? 0)} از{' '}
+                                {toPersianDigits(req.freeMonthlyApprovedLimit ?? 5)}
+                                {(req.monthlyApprovedCount ?? 0) >= (req.freeMonthlyApprovedLimit ?? 5) &&
+                                (req.commissionPercent ?? 0) > 0
+                                  ? ` (کارمزد ${toPersianDigits(req.commissionPercent ?? 3)}٪)`
+                                  : ' (رایگان)'}
+                              </span>
+                            )}
                           </div>
+                          {role === 'owner' &&
+                            req.commissionStatus === 'pending_payment' &&
+                            (req.commissionAmount ?? 0) > 0 && (
+                              <div className="mt-1.5 inline-flex flex-wrap items-center gap-2 px-2.5 py-1.5 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300 text-[11px] tabular-nums">
+                                <span>
+                                  کارمزد تأیید اجاره: <strong>{formatToman(req.commissionAmount ?? 0)}</strong> (در انتظار پرداخت)
+                                </span>
+                                {req.commissionOrderCode && onOpenOrderPayment && (
+                                  <button
+                                    type="button"
+                                    onClick={() => onOpenOrderPayment(req.commissionOrderCode ?? null)}
+                                    className="px-2 py-0.5 rounded-md bg-amber-600 hover:bg-amber-700 text-white font-bold cursor-pointer"
+                                  >
+                                    پرداخت کارمزد
+                                  </button>
+                                )}
+                              </div>
+                            )}
                         </div>
                         <div className="flex flex-wrap items-center gap-2 shrink-0">
                           <span className="font-bold text-[#0F766E] dark:text-[#2DD4BF]">
@@ -813,7 +848,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                                 onClick={() => onUpdateRequestStatus(req.id, 'تایید شده')}
                                 className="px-3 py-1.5 rounded-lg bg-[#0F766E] text-white font-semibold cursor-pointer"
                               >
-                                تایید درخواست
+                                {req.commissionStatus === 'pending_payment'
+                                  ? 'پرداخت کارمزد و تایید'
+                                  : 'تایید درخواست'}
                               </button>
                               <button
                                 type="button"
@@ -1478,7 +1515,50 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       <span>
                         ودیعه: <strong>{formatToman(req.deposit)}</strong>
                       </span>
+                      {role === 'owner' && req.freeMonthlyApprovedLimit !== undefined && (
+                        <span
+                          className={
+                            (req.monthlyApprovedCount ?? 0) >= (req.freeMonthlyApprovedLimit ?? 5) &&
+                            (req.commissionPercent ?? 0) > 0
+                              ? 'text-amber-700 dark:text-amber-400 font-semibold'
+                              : 'text-slate-500'
+                          }
+                        >
+                          تأییدهای این ماه: {toPersianDigits(req.monthlyApprovedCount ?? 0)} از{' '}
+                          {toPersianDigits(req.freeMonthlyApprovedLimit ?? 5)}
+                          {(req.monthlyApprovedCount ?? 0) >= (req.freeMonthlyApprovedLimit ?? 5) &&
+                          (req.commissionPercent ?? 0) > 0
+                            ? ` (کارمزد ${toPersianDigits(req.commissionPercent ?? 3)}٪)`
+                            : ' (رایگان)'}
+                        </span>
+                      )}
                     </div>
+                    {role === 'owner' &&
+                      req.commissionStatus === 'pending_payment' &&
+                      (req.commissionAmount ?? 0) > 0 && (
+                        <div className="mt-2 inline-flex flex-wrap items-center gap-2 px-3 py-1.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300 text-xs tabular-nums">
+                          <span>
+                            برای تأیید این اجاره، کارمزد{' '}
+                            <strong>{formatToman(req.commissionAmount ?? 0)}</strong> را پرداخت کنید.
+                          </span>
+                          {req.commissionOrderCode && onOpenOrderPayment && (
+                            <button
+                              type="button"
+                              onClick={() => onOpenOrderPayment(req.commissionOrderCode ?? null)}
+                              className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-bold cursor-pointer"
+                            >
+                              پرداخت کارمزد و تأیید
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    {role === 'owner' &&
+                      (req.commissionStatus === 'paid' || req.commissionStatus === 'waived') &&
+                      (req.commissionAmount ?? 0) > 0 && (
+                        <div className="mt-1.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 tabular-nums">
+                          کارمزد سایت ({formatToman(req.commissionAmount ?? 0)}) پرداخت شده است.
+                        </div>
+                      )}
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -1519,7 +1599,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                           onClick={() => onUpdateRequestStatus(req.id, 'تایید شده')}
                           className="px-3.5 py-2 rounded-xl bg-[#0F766E] text-white text-xs font-semibold cursor-pointer"
                         >
-                          تایید درخواست
+                          {req.commissionStatus === 'pending_payment'
+                            ? 'پرداخت کارمزد و تایید'
+                            : 'تایید درخواست'}
                         </button>
                         <button
                           type="button"

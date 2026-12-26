@@ -9,9 +9,16 @@ import {
 import { addDays, formatJalaliFull, parseJalaliLabel } from '../utils/jalali.ts';
 import { evaluateListingModeration } from '../lib/autoModeration.ts';
 import {
+  DEFAULT_FREE_APPROVED_RENTALS_PER_MONTH,
+  DEFAULT_PELLE_DAYS,
+  DEFAULT_RENTAL_COMMISSION_PERCENT,
+  MAX_PELLE_DAYS,
+  computeCappedPromotionEnd,
+  getJalaliYearMonthKey,
   getQuotaEndsAt,
   getRemainingListingFreeCount,
   getRemainingPromotionFreeCount,
+  isListingEligibleForActivePromotion,
   isWithinQuotaDays,
 } from '../lib/billingPolicy.ts';
 import {
@@ -29,6 +36,7 @@ import {
   blacklistEntries,
   discountCodes,
   favorites,
+  listingMonthlyRentalStats,
   listings,
   listingSpecs,
   monetizationSettings,
@@ -113,6 +121,8 @@ export async function updateMonetizationSettingsRow(patch: {
   freeUrgentCount?: number;
   freeRenewDays?: number;
   freeRenewCount?: number;
+  freeApprovedRentalsPerMonth?: number;
+  rentalCommissionPercent?: number;
   requirePaymentBeforePublish?: boolean;
   requireAdminApproval?: boolean;
   autoApproveVerifiedUsers?: boolean;
@@ -136,7 +146,7 @@ export async function updateMonetizationSettingsRow(patch: {
       ...(patch.ladderFee !== undefined ? { ladderFee: patch.ladderFee } : {}),
       ...(patch.pelleFee !== undefined ? { pelleFee: patch.pelleFee } : {}),
       ...(patch.pelleDays !== undefined
-        ? { pelleDays: Math.max(1, Math.min(30, Math.round(patch.pelleDays))) }
+        ? { pelleDays: Math.max(1, Math.min(MAX_PELLE_DAYS, Math.round(patch.pelleDays))) }
         : {}),
       ...(patch.urgentFee !== undefined ? { urgentFee: patch.urgentFee } : {}),
       ...(patch.renewFee !== undefined ? { renewFee: patch.renewFee } : {}),
@@ -191,6 +201,22 @@ export async function updateMonetizationSettingsRow(patch: {
         : {}),
       ...(patch.freeRenewCount !== undefined
         ? { freeRenewCount: Math.max(0, Math.min(100, Math.round(patch.freeRenewCount))) }
+        : {}),
+      ...(patch.freeApprovedRentalsPerMonth !== undefined
+        ? {
+            freeApprovedRentalsPerMonth: Math.max(
+              0,
+              Math.min(1000, Math.round(patch.freeApprovedRentalsPerMonth))
+            ),
+          }
+        : {}),
+      ...(patch.rentalCommissionPercent !== undefined
+        ? {
+            rentalCommissionPercent: Math.max(
+              0,
+              Math.min(100, Number(Number(patch.rentalCommissionPercent).toFixed(2)))
+            ),
+          }
         : {}),
       ...(patch.requirePaymentBeforePublish !== undefined
         ? { requirePaymentBeforePublish: patch.requirePaymentBeforePublish }
@@ -582,6 +608,17 @@ export async function createPromotionOrPackageOrder(
     if (!found) throw new Error('LISTING_NOT_FOUND');
     listingRow = found;
 
+    // Enforce active-cycle rule: pelle, urgent, and ladder are only allowed
+    // while the listing is active and before its current month/renewal expires.
+    if (
+      (input.orderType === 'pelle' ||
+        input.orderType === 'urgent' ||
+        input.orderType === 'ladder') &&
+      !isListingEligibleForActivePromotion(found.status, found.expiresAt, new Date())
+    ) {
+      throw new Error('PROMOTION_REQUIRES_ACTIVE_LISTING');
+    }
+
     // Avoid creating duplicate unpaid listing_fee invoices for the same listing when no coupon is applied
     if (input.orderType === 'listing_fee' && !(input.couponCode && input.couponCode.trim())) {
       const [existingPending] = await db
@@ -649,17 +686,48 @@ export async function createPromotionOrPackageOrder(
       if (q.eligible) {
         freeQuotaApplied = true;
       }
+    } else if (input.orderType === 'pelle' && listingRow) {
+      // Free pelle is USER-wide (not per listing): if a user has multiple
+      // listings, their first-time free pelle can only be used on ONE listing
+      // (or up to freePellePerListingCount total across their entire account).
+      const quotaConfig = {
+        days: settings.freePelleDays,
+        maxCount: settings.freePellePerListingCount,
+      };
+      if (quotaConfig.maxCount > 0 && quotaConfig.days > 0) {
+        await tx.select({ id: users.id }).from(users).where(eq(users.id, userId)).for('update');
+        const [usedRows] = await tx
+          .select({ total: count() })
+          .from(paymentOrders)
+          .where(
+            and(
+              eq(paymentOrders.userId, userId),
+              eq(paymentOrders.orderType, 'pelle'),
+              eq(paymentOrders.paymentMethod, 'free_quota'),
+              isNull(paymentOrders.couponCode),
+              inArray(paymentOrders.status, ['paid', 'waived'])
+            )
+          );
+
+        const q = getRemainingPromotionFreeCount({
+          userCreatedAt: ownerRow.createdAt,
+          days: quotaConfig.days,
+          maxCountPerListing: quotaConfig.maxCount,
+          usedCountForListing: Number(usedRows?.total ?? 0),
+          now,
+        });
+        if (q.eligible) {
+          freeQuotaApplied = true;
+        }
+      }
     } else if (
       listingRow &&
-      (input.orderType === 'pelle' ||
-        input.orderType === 'ladder' ||
+      (input.orderType === 'ladder' ||
         input.orderType === 'urgent' ||
         input.orderType === 'renew')
     ) {
       const quotaConfig =
-        input.orderType === 'pelle'
-          ? { days: settings.freePelleDays, maxCount: settings.freePellePerListingCount }
-          : input.orderType === 'ladder'
+        input.orderType === 'ladder'
           ? { days: settings.freeLadderDays, maxCount: settings.freeLadderCount }
           : input.orderType === 'urgent'
           ? { days: settings.freeUrgentDays, maxCount: settings.freeUrgentCount }
@@ -1054,7 +1122,7 @@ async function applyPaidOrderEffectsTx(
 
   const settings = await getMonetizationSettingsRow();
   const validityDays = Math.max(7, settings.listingValidityDays || 30);
-  const pelleDays = Math.max(1, settings.pelleDays || 3);
+  const pelleDays = Math.max(1, Math.min(MAX_PELLE_DAYS, settings.pelleDays || DEFAULT_PELLE_DAYS));
   const now = new Date();
   const expiry = new Date(now.getTime() + validityDays * 86_400_000);
 
@@ -1131,22 +1199,29 @@ async function applyPaidOrderEffectsTx(
       }
     }
   } else if (order.orderType === 'ladder' && order.listingId) {
-    const [l] = await tx
-      .update(listings)
-      .set({
-        ladderedAt: now,
-        ladderCount: sql`${listings.ladderCount} + 1`,
-        updatedAt: now,
-      })
+    const [currentListing] = await tx
+      .select({ id: listings.id, title: listings.title, status: listings.status, expiresAt: listings.expiresAt })
+      .from(listings)
       .where(eq(listings.id, order.listingId))
-      .returning({ title: listings.title });
-    if (l) {
+      .limit(1);
+    if (
+      currentListing &&
+      isListingEligibleForActivePromotion(currentListing.status, currentListing.expiresAt, now)
+    ) {
+      await tx
+        .update(listings)
+        .set({
+          ladderedAt: now,
+          ladderCount: sql`${listings.ladderCount} + 1`,
+          updatedAt: now,
+        })
+        .where(eq(listings.id, order.listingId));
       const isFreeQuota = order.paymentMethod === 'free_quota' && !order.couponCode;
       await tx.insert(notifications).values({
         userId: order.userId,
         title: isFreeQuota
-          ? `نردبان رایگان آگهی «${l.title}» انجام شد`
-          : `نردبان آگهی «${l.title}» انجام شد`,
+          ? `نردبان رایگان آگهی «${currentListing.title}» انجام شد`
+          : `نردبان آگهی «${currentListing.title}» انجام شد`,
         description: isFreeQuota
           ? 'آگهی شما با استفاده از سهمیه رایگان نردبان به بالای فهرست آگهی‌های عادی منتقل شد.'
           : 'آگهی شما با موفقیت به بالای فهرست آگهی‌های عادی منتقل شد.',
@@ -1156,58 +1231,68 @@ async function applyPaidOrderEffectsTx(
         userId: order.userId,
         listingId: order.listingId,
         eventType: 'promotion_applied',
-        message: `اجاره: نردبان برای آگهی «${l.title.slice(0, 45)}» با موفقیت انجام شد و به بالای لیست منتقل گردید.`,
-        patternArgs: [l.title.slice(0, 45), 'نردبان شد'],
+        message: `اجاره: نردبان برای آگهی «${currentListing.title.slice(0, 45)}» با موفقیت انجام شد و به بالای لیست منتقل گردید.`,
+        patternArgs: [currentListing.title.slice(0, 45), 'نردبان شد'],
       });
     }
   } else if (order.orderType === 'pelle' && order.listingId) {
-    const pelleUntil = new Date(now.getTime() + pelleDays * 86_400_000);
-    const [l] = await tx
-      .update(listings)
-      .set({
-        pelleUntil,
-        ladderedAt: now,
-        updatedAt: now,
-      })
+    const [currentListing] = await tx
+      .select({ id: listings.id, title: listings.title, status: listings.status, expiresAt: listings.expiresAt })
+      .from(listings)
       .where(eq(listings.id, order.listingId))
-      .returning({ title: listings.title });
-    if (l) {
+      .limit(1);
+    const pelleUntil = computeCappedPromotionEnd(now, pelleDays, currentListing?.expiresAt);
+    if (currentListing && currentListing.status === 'active' && pelleUntil) {
+      await tx
+        .update(listings)
+        .set({
+          pelleUntil,
+          ladderedAt: now,
+          updatedAt: now,
+        })
+        .where(eq(listings.id, order.listingId));
+      const pelleUntilLabel = pelleUntil.toLocaleDateString('fa-IR');
       const isFreeQuota = order.paymentMethod === 'free_quota' && !order.couponCode;
       await tx.insert(notifications).values({
         userId: order.userId,
         title: isFreeQuota
-          ? `پله رایگان آگهی «${l.title}» فعال شد`
-          : `پله آگهی «${l.title}» فعال شد`,
+          ? `پله رایگان آگهی «${currentListing.title}» فعال شد`
+          : `پله آگهی «${currentListing.title}» فعال شد`,
         description: isFreeQuota
-          ? `آگهی شما به مدت ${pelleDays.toLocaleString('fa-IR')} روز با استفاده از سهمیه رایگان پله با نشان «پله» در بالای فهرست نمایش داده می‌شود.`
-          : `آگهی شما به مدت ${pelleDays.toLocaleString('fa-IR')} روز با نشان «پله» در بالای فهرست نمایش داده می‌شود.`,
+          ? `آگهی شما با استفاده از سهمیه رایگان پله تا پایان اعتبار دوره فعلی آگهی (${pelleUntilLabel}) با نشان «پله» در بالای فهرست نمایش داده می‌شود.`
+          : `آگهی شما تا ${pelleUntilLabel} (حداکثر تا پایان اعتبار ماه جاری یا دوره تمدید) با نشان «پله» در بالای فهرست نمایش داده می‌شود.`,
         type: 'system',
       });
       pendingSms.push({
         userId: order.userId,
         listingId: order.listingId,
         eventType: 'promotion_applied',
-        message: `اجاره: پله برای آگهی «${l.title.slice(0, 45)}» به مدت ${pelleDays.toLocaleString('fa-IR')} روز فعال شد.`,
-        patternArgs: [l.title.slice(0, 45), `پله ${pelleDays} روزه`],
+        message: `اجاره: پله برای آگهی «${currentListing.title.slice(0, 45)}» تا ${pelleUntilLabel} فعال شد.`,
+        patternArgs: [currentListing.title.slice(0, 45), `پله تا ${pelleUntilLabel}`],
       });
     }
   } else if (order.orderType === 'urgent' && order.listingId) {
-    const urgentUntil = new Date(now.getTime() + 7 * 86_400_000);
-    const [l] = await tx
-      .update(listings)
-      .set({ isUrgent: true, urgentUntil, updatedAt: now })
+    const [currentListing] = await tx
+      .select({ id: listings.id, title: listings.title, status: listings.status, expiresAt: listings.expiresAt })
+      .from(listings)
       .where(eq(listings.id, order.listingId))
-      .returning({ title: listings.title });
-    if (l) {
+      .limit(1);
+    const urgentUntil = computeCappedPromotionEnd(now, 7, currentListing?.expiresAt);
+    if (currentListing && currentListing.status === 'active' && urgentUntil) {
+      await tx
+        .update(listings)
+        .set({ isUrgent: true, urgentUntil, updatedAt: now })
+        .where(eq(listings.id, order.listingId));
+      const urgentUntilLabel = urgentUntil.toLocaleDateString('fa-IR');
       const isFreeQuota = order.paymentMethod === 'free_quota' && !order.couponCode;
       await tx.insert(notifications).values({
         userId: order.userId,
         title: isFreeQuota
-          ? `نشان فوری رایگان آگهی «${l.title}» فعال شد`
-          : `نشان فوری آگهی «${l.title}» فعال شد`,
+          ? `نشان فوری رایگان آگهی «${currentListing.title}» فعال شد`
+          : `نشان فوری آگهی «${currentListing.title}» فعال شد`,
         description: isFreeQuota
-          ? 'نشان «فوری» با استفاده از سهمیه رایگان به مدت ۷ روز روی آگهی شما نمایش داده می‌شود.'
-          : 'نشان «فوری» به مدت ۷ روز روی آگهی شما نمایش داده می‌شود.',
+          ? `نشان «فوری» با استفاده از سهمیه رایگان تا ${urgentUntilLabel} (حداکثر تا پایان اعتبار دوره فعلی آگهی) نمایش داده می‌شود.`
+          : `نشان «فوری» تا ${urgentUntilLabel} (حداکثر تا پایان اعتبار دوره فعلی آگهی) روی آگهی شما نمایش داده می‌شود.`,
         type: 'system',
       });
     }
@@ -1257,6 +1342,97 @@ async function applyPaidOrderEffectsTx(
         updatedAt: now,
       })
       .where(eq(users.id, order.userId));
+  } else if (order.orderType === 'rental_commission' && order.rentalRequestId) {
+    const [reqRow] = await tx
+      .select()
+      .from(rentalRequests)
+      .where(eq(rentalRequests.id, order.rentalRequestId))
+      .limit(1);
+    if (!reqRow) return;
+
+    const commissionStatus = order.status === 'waived' ? 'waived' : 'paid';
+    const [listingRow] = await tx
+      .select({ title: listings.title })
+      .from(listings)
+      .where(eq(listings.id, reqRow.listingId))
+      .limit(1);
+    const listingTitle = listingRow?.title ?? 'کالا';
+
+    if (reqRow.status === 'در انتظار تایید') {
+      const periodKey = getJalaliYearMonthKey(now);
+      await tx
+        .insert(listingMonthlyRentalStats)
+        .values({
+          listingId: reqRow.listingId,
+          periodKey,
+          approvedCount: 0,
+          updatedAt: now,
+        })
+        .onConflictDoNothing();
+      await tx
+        .select({ id: listingMonthlyRentalStats.id })
+        .from(listingMonthlyRentalStats)
+        .where(
+          and(
+            eq(listingMonthlyRentalStats.listingId, reqRow.listingId),
+            eq(listingMonthlyRentalStats.periodKey, periodKey)
+          )
+        )
+        .for('update');
+      await tx
+        .update(listingMonthlyRentalStats)
+        .set({
+          approvedCount: sql`${listingMonthlyRentalStats.approvedCount} + 1`,
+          updatedAt: now,
+        })
+        .where(
+          and(
+            eq(listingMonthlyRentalStats.listingId, reqRow.listingId),
+            eq(listingMonthlyRentalStats.periodKey, periodKey)
+          )
+        );
+
+      await tx
+        .update(rentalRequests)
+        .set({
+          status: 'تایید شده',
+          approvedAt: now,
+          commissionAmount: Number(order.amount),
+          commissionStatus,
+          commissionOrderId: order.id,
+          updatedAt: now,
+        })
+        .where(eq(rentalRequests.id, reqRow.id));
+
+      await tx.insert(notifications).values({
+        userId: reqRow.ownerId,
+        title: `کارمزد تأیید شد و درخواست «${listingTitle}» تایید گردید`,
+        description: `پرداخت کارمزد سفارش ${order.orderCode} ثبت شد و درخواست اجاره (${reqRow.startDateLabel} تا ${reqRow.endDateLabel}) به‌صورت خودکار تأیید شد.`,
+        type: 'request',
+      });
+      await tx.insert(notifications).values({
+        userId: reqRow.renterId,
+        title: `وضعیت درخواست «${listingTitle}» تغییر کرد`,
+        description: `وضعیت جدید: تایید شده (${reqRow.startDateLabel} تا ${reqRow.endDateLabel}).`,
+        type: 'request',
+      });
+    } else {
+      await tx
+        .update(rentalRequests)
+        .set({
+          commissionAmount: Number(order.amount),
+          commissionStatus,
+          commissionOrderId: order.id,
+          updatedAt: now,
+        })
+        .where(eq(rentalRequests.id, reqRow.id));
+      await tx.insert(notifications).values({
+        userId: reqRow.ownerId,
+        title: `کارمزد سفارش ${order.orderCode} ثبت شد`,
+        description: `این کارمزد مربوط به درخواست اجاره «${listingTitle}» بود که وضعیت فعلی آن «${reqRow.status}» است. در صورت نیاز به پیگیری با پشتیبانی تماس بگیرید.`,
+        type: 'system',
+      });
+    }
   }
 }
 
@@ -1441,12 +1617,24 @@ export async function getUserOrdersAndListings(userId: number) {
     now,
   });
   const freeListingEndsAt = getQuotaEndsAt(u?.createdAt, settings.freeListingDays);
+  // Free pelle is USER-wide: a user with multiple listings can only use
+  // the free pelle quota for one listing (or up to configured total per user).
+  const usedFreePelleTotalCount = orderRows.filter(
+    (o) => o.orderType === 'pelle' && isFreeQuotaOrder(o)
+  ).length;
+  const userPelleQuota = getRemainingPromotionFreeCount({
+    userCreatedAt: u?.createdAt,
+    days: settings.freePelleDays,
+    maxCountPerListing: settings.freePellePerListingCount,
+    usedCountForListing: usedFreePelleTotalCount,
+    now,
+  });
   const freePelleWindowActive =
     settings.freePellePerListingCount > 0 &&
     isWithinQuotaDays(u?.createdAt, settings.freePelleDays, now);
   const freePelleEndsAt = getQuotaEndsAt(u?.createdAt, settings.freePelleDays);
 
-  const countUsedPromoByListing = (orderType: 'pelle' | 'ladder' | 'urgent' | 'renew') => {
+  const countUsedPromoByListing = (orderType: 'ladder' | 'urgent' | 'renew') => {
     const map = new Map<number, number>();
     for (const o of orderRows) {
       if (o.orderType === orderType && o.listingId != null && isFreeQuotaOrder(o)) {
@@ -1455,7 +1643,6 @@ export async function getUserOrdersAndListings(userId: number) {
     }
     return map;
   };
-  const usedPelleMap = countUsedPromoByListing('pelle');
   const usedLadderMap = countUsedPromoByListing('ladder');
   const usedUrgentMap = countUsedPromoByListing('urgent');
   const usedRenewMap = countUsedPromoByListing('renew');
@@ -1467,6 +1654,8 @@ export async function getUserOrdersAndListings(userId: number) {
     freeListingUntil: freeListingEndsAt ? freeListingEndsAt.toLocaleDateString('fa-IR') : null,
     freeListingRemaining: listingQuota.remaining,
     freePelleWindowActive,
+    freePelleUserRemaining: userPelleQuota.remaining,
+    freePelleUsedCount: usedFreePelleTotalCount,
     freePelleUntil: freePelleEndsAt ? freePelleEndsAt.toLocaleDateString('fa-IR') : null,
     smsOptIn: u?.smsOptIn ?? true,
     kycStatus: u?.kycStatus ?? 'unverified',
@@ -1483,7 +1672,7 @@ export async function getUserOrdersAndListings(userId: number) {
       orderCode: o.orderCode,
       listingId: o.listingId ? String(o.listingId) : undefined,
       listingTitle: o.listingId ? listingMap.get(o.listingId) : undefined,
-      orderType: o.orderType as 'listing_fee' | 'ladder' | 'pelle' | 'urgent' | 'renew' | 'package_pro' | 'package_agency',
+      orderType: o.orderType as 'listing_fee' | 'ladder' | 'pelle' | 'urgent' | 'renew' | 'package_pro' | 'package_agency' | 'rental_commission',
       amount: Number(o.amount),
       discountAmount: Number(o.discountAmount ?? 0),
       couponCode: o.couponCode ?? undefined,
@@ -1499,13 +1688,6 @@ export async function getUserOrdersAndListings(userId: number) {
       createdAt: o.createdAt.toLocaleDateString('fa-IR'),
     })),
     listingsMeta: myListingRows.map((l) => {
-      const pelleQ = getRemainingPromotionFreeCount({
-        userCreatedAt: u?.createdAt,
-        days: settings.freePelleDays,
-        maxCountPerListing: settings.freePellePerListingCount,
-        usedCountForListing: usedPelleMap.get(l.id) ?? 0,
-        now,
-      });
       const ladderQ = getRemainingPromotionFreeCount({
         userCreatedAt: u?.createdAt,
         days: settings.freeLadderDays,
@@ -1540,8 +1722,9 @@ export async function getUserOrdersAndListings(userId: number) {
         isUrgent: l.isUrgent,
         isPelle: Boolean(l.pelleUntil && l.pelleUntil > now),
         pelleUntil: l.pelleUntil && l.pelleUntil > now ? l.pelleUntil.toLocaleDateString('fa-IR') : undefined,
-        freePelleAvailable: pelleQ.eligible,
-        freePelleRemaining: pelleQ.remaining,
+        canPromoteActive: isListingEligibleForActivePromotion(l.status, l.expiresAt, now),
+        freePelleAvailable: userPelleQuota.eligible,
+        freePelleRemaining: userPelleQuota.remaining,
         freeLadderRemaining: ladderQ.remaining,
         freeUrgentRemaining: urgentQ.remaining,
         freeRenewRemaining: renewQ.remaining,
@@ -1562,6 +1745,7 @@ export async function getAdminDashboardData() {
   // instead of loading reviews, favorites, coupons and SMS logs in full
   // and counting them in memory. The per-order rejected-count lookup was
   // O(orders^2); it is a single GROUP BY now.
+  const currentPeriodKey = getJalaliYearMonthKey(new Date());
   const [
     settings,
     allUsers,
@@ -1571,6 +1755,7 @@ export async function getAdminDashboardData() {
     allRequests,
     allReports,
     allBlacklist,
+    currentMonthlyStats,
     listingsByStatus,
     ordersByStatus,
     usersByKycStatus,
@@ -1596,6 +1781,13 @@ export async function getAdminDashboardData() {
     db.select().from(rentalRequests).orderBy(desc(rentalRequests.createdAt)),
     db.select().from(safetyReports).orderBy(desc(safetyReports.createdAt)),
     db.select().from(blacklistEntries).orderBy(desc(blacklistEntries.createdAt)),
+    db
+      .select({
+        listingId: listingMonthlyRentalStats.listingId,
+        approvedCount: listingMonthlyRentalStats.approvedCount,
+      })
+      .from(listingMonthlyRentalStats)
+      .where(eq(listingMonthlyRentalStats.periodKey, currentPeriodKey)),
     // Dashboard headline stats, aggregated by status in SQL.
     db
       .select({ status: listings.status, value: count() })
@@ -1673,6 +1865,9 @@ export async function getAdminDashboardData() {
   const now = new Date();
   const userMap = new Map(allUsers.map((u) => [u.id, u]));
   const listingMap = new Map(allListings.map((l) => [l.id, l]));
+  const monthlyApprovedByListing = new Map(
+    currentMonthlyStats.map((s) => [s.listingId, Number(s.approvedCount ?? 0)])
+  );
 
   // Specs are payload data (rendered per listing), grouped in memory.
   const specsByListing = new Map<number, { label: string; value: string }[]>();
@@ -1804,6 +1999,10 @@ export async function getAdminDashboardData() {
       freeUrgentCount: settings.freeUrgentCount,
       freeRenewDays: settings.freeRenewDays,
       freeRenewCount: settings.freeRenewCount,
+      freeApprovedRentalsPerMonth:
+        settings.freeApprovedRentalsPerMonth ?? DEFAULT_FREE_APPROVED_RENTALS_PER_MONTH,
+      rentalCommissionPercent:
+        settings.rentalCommissionPercent ?? DEFAULT_RENTAL_COMMISSION_PERCENT,
       requirePaymentBeforePublish: settings.requirePaymentBeforePublish,
       requireAdminApproval: settings.requireAdminApproval,
       autoApproveVerifiedUsers: settings.autoApproveVerifiedUsers,
@@ -1921,6 +2120,7 @@ export async function getAdminDashboardData() {
         expiresAt: l.expiresAt ? l.expiresAt.toLocaleDateString('fa-IR') : undefined,
         createdAt: l.createdAt.toLocaleDateString('fa-IR'),
         requestsCount: st.requests,
+        monthlyApprovedRentals: monthlyApprovedByListing.get(l.id) ?? 0,
         reviewsCount: st.reviews,
         favoritesCount: st.favorites,
         openReportsCount,
@@ -1994,6 +2194,12 @@ export async function getAdminDashboardData() {
         deliveryMethod: r.guaranteeNote || 'حضوری / توافقی',
         status: r.status,
         note: r.notes ?? undefined,
+        approvedAt: r.approvedAt ? r.approvedAt.toLocaleDateString('fa-IR') : undefined,
+        commissionAmount: Number(r.commissionAmount ?? 0),
+        commissionStatus: r.commissionStatus ?? 'none',
+        monthlyApprovedCount: monthlyApprovedByListing.get(r.listingId) ?? 0,
+        freeMonthlyApprovedLimit:
+          settings.freeApprovedRentalsPerMonth ?? DEFAULT_FREE_APPROVED_RENTALS_PER_MONTH,
         createdAt: r.createdAt.toLocaleDateString('fa-IR'),
       };
     }),
@@ -2234,7 +2440,7 @@ export async function adminUpdateListing(
   }
 ) {
   const settings = await getMonetizationSettingsRow();
-  const pelleDays = Math.max(1, settings.pelleDays || 3);
+  const pelleDays = Math.max(1, Math.min(MAX_PELLE_DAYS, settings.pelleDays || DEFAULT_PELLE_DAYS));
   const now = new Date();
   let nextExpiresAt: Date | undefined;
   if (patch.extendDays && patch.extendDays > 0) {

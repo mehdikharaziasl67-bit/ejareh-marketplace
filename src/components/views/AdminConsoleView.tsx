@@ -118,6 +118,7 @@ const ORDER_TYPE_LABEL: Record<PaymentOrder['orderType'], string> = {
   renew: 'تمدید',
   package_pro: 'بسته حرفه‌ای',
   package_agency: 'بسته املاک',
+  rental_commission: 'کارمزد اجاره',
 };
 
 const ORDER_STATUS_LABEL: Record<string, string> = {
@@ -865,7 +866,7 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                     ['longTermListingFee', 'هزینه ثبت خانه/زمین بلندمدت (تومان)'],
                     ['ladderFee', 'هزینه نردبان آگهی (تومان)'],
                     ['pelleFee', 'هزینه پله آگهی (تومان)'],
-                    ['pelleDays', 'مدت ثابت‌ماندن پله (روز)'],
+                    ['pelleDays', 'مدت ثابت‌ماندن پله (۱ تا ۵ روز)'],
                     ['urgentFee', 'هزینه نشان فوری ۷ روزه (تومان)'],
                     ['renewFee', 'هزینه تمدید آگهی (تومان)'],
                     ['proPackagePrice', 'قیمت بسته حرفه‌ای ۱۰ آگهی (تومان)'],
@@ -879,12 +880,18 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                     <span className="font-semibold text-slate-700 dark:text-slate-300">{label}</span>
                     <input
                       type="number"
-                      min={0}
+                      min={key === 'pelleDays' ? 1 : 0}
+                      max={key === 'pelleDays' ? 5 : undefined}
                       value={settingsForm[key] ?? 0}
                       onChange={(e) =>
-                        setSettingsForm((prev) =>
-                          prev ? { ...prev, [key]: Math.max(0, Number(e.target.value) || 0) } : prev
-                        )
+                        setSettingsForm((prev) => {
+                          if (!prev) return prev;
+                          const raw = Math.max(0, Number(e.target.value) || 0);
+                          return {
+                            ...prev,
+                            [key]: key === 'pelleDays' ? Math.max(1, Math.min(5, Math.round(raw))) : raw,
+                          };
+                        })
                       }
                       className="w-full h-10 px-3 rounded-xl bg-slate-50 dark:bg-slate-900 border border-[#E2E8F0] dark:border-[#1E293B] outline-none tabular-nums focus:border-[#14B8A6]"
                     />
@@ -914,10 +921,10 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                         countLabel: 'سقف تعداد کل (۰ = نامحدود)',
                       },
                       {
-                        title: 'پله رایگان (به‌ازای هر آگهی)',
+                        title: 'پله رایگان (به‌ازای هر کاربر)',
                         daysKey: 'freePelleDays',
                         countKey: 'freePellePerListingCount',
-                        countLabel: 'تعداد برای هر آگهی',
+                        countLabel: 'تعداد کل برای هر کاربر (۰ = پولی)',
                       },
                       {
                         title: 'نردبان رایگان (به‌ازای هر آگهی)',
@@ -994,6 +1001,79 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                       </div>
                     </div>
                   ))}
+                </div>
+
+                {/* Monthly Free Approved Rental Requests & Site Commission */}
+                <div className="mt-4 p-4 rounded-xl bg-amber-50/60 dark:bg-amber-950/20 border border-amber-200/80 dark:border-amber-900/50 space-y-3">
+                  <div>
+                    <h4 className="font-bold text-sm text-amber-800 dark:text-amber-300">
+                      کارمزد تأیید درخواست‌های اجاره (ماهانه به‌ازای هر آگهی)
+                    </h4>
+                    <p className="text-[11px] text-slate-600 dark:text-slate-300 mt-0.5 leading-relaxed">
+                      تعداد درخواست‌های اجاره تأییدشده برای هر آگهی در هر ماه شمسی ذخیره می‌شود. تا سقف رایگان تعیین‌شده، تأیید درخواست رایگان است؛ پس از آن مالک پیش از تأیید اجاره باید درصد کارمزد تعیین‌شده از <strong>مبلغ اجاره</strong> (بدون احتساب ودیعه) را به سایت پرداخت کند.
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <label className="space-y-1">
+                      <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-200 block">
+                        تعداد تأیید رایگان در ماه (به‌ازای هر آگهی)
+                      </span>
+                      <input
+                        type="number"
+                        min={0}
+                        max={1000}
+                        dir="ltr"
+                        value={settingsForm.freeApprovedRentalsPerMonth ?? 5}
+                        onChange={(e) =>
+                          setSettingsForm((prev) =>
+                            prev
+                              ? {
+                                  ...prev,
+                                  freeApprovedRentalsPerMonth: Math.max(
+                                    0,
+                                    Math.min(1000, Math.round(Number(e.target.value) || 0))
+                                  ),
+                                }
+                              : prev
+                          )
+                        }
+                        className="w-full h-10 px-3 rounded-lg bg-white dark:bg-slate-900 border border-[#CBD5E1] dark:border-slate-700 outline-none tabular-nums focus:border-[#14B8A6]"
+                      />
+                      <span className="text-[10px] text-slate-500 block">
+                        پیش‌فرض: ۵ بار در ماه رایگان (بار ۶ به بعد مشمول کارمزد). عدد ۰ = از همان بار اول کارمزد محاسبه شود.
+                      </span>
+                    </label>
+                    <label className="space-y-1">
+                      <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-200 block">
+                        درصد کارمزد سایت از مبلغ اجاره (%)
+                      </span>
+                      <input
+                        type="number"
+                        min={0}
+                        max={100}
+                        step={0.1}
+                        dir="ltr"
+                        value={settingsForm.rentalCommissionPercent ?? 3}
+                        onChange={(e) =>
+                          setSettingsForm((prev) =>
+                            prev
+                              ? {
+                                  ...prev,
+                                  rentalCommissionPercent: Math.max(
+                                    0,
+                                    Math.min(100, Number(Number(e.target.value || 0).toFixed(2)))
+                                  ),
+                                }
+                              : prev
+                          )
+                        }
+                        className="w-full h-10 px-3 rounded-lg bg-white dark:bg-slate-900 border border-[#CBD5E1] dark:border-slate-700 outline-none tabular-nums focus:border-[#14B8A6]"
+                      />
+                      <span className="text-[10px] text-slate-500 block">
+                        پیش‌فرض: ۳٪ مبلغ اجاره (امکان واردکردن عدد اعشاری مثل ۲.۵ وجود دارد). عدد ۰ = بدون کارمزد.
+                      </span>
+                    </label>
+                  </div>
                 </div>
               </div>
 
@@ -2069,7 +2149,30 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                           <span>
                             صاحب کالا: <strong>{reqItem.ownerName}</strong> {reqItem.ownerPhone ? `(${reqItem.ownerPhone})` : ''}
                           </span>
+                          <span>
+                            تأییدهای این ماه آگهی:{' '}
+                            <strong>
+                              {toPersianDigits(reqItem.monthlyApprovedCount ?? 0)} از{' '}
+                              {toPersianDigits(reqItem.freeMonthlyApprovedLimit ?? 5)}
+                            </strong>
+                          </span>
                         </div>
+                        {(reqItem.commissionAmount ?? 0) > 0 && (
+                          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-50 dark:bg-amber-950/35 border border-amber-200 dark:border-amber-900 text-amber-800 dark:text-amber-300 text-[11px] tabular-nums">
+                            <span>
+                              کارمزد سایت: <strong>{formatToman(reqItem.commissionAmount ?? 0)}</strong>
+                            </span>
+                            <span>
+                              (
+                              {reqItem.commissionStatus === 'paid'
+                                ? 'پرداخت‌شده'
+                                : reqItem.commissionStatus === 'waived'
+                                ? 'معاف'
+                                : 'در انتظار پرداخت'}
+                              )
+                            </span>
+                          </div>
+                        )}
                         {reqItem.note && (
                           <div className="text-slate-500 bg-slate-50 dark:bg-slate-900 p-2 rounded-lg">
                             توضیح اجاره‌گیرنده: {reqItem.note}

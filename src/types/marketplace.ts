@@ -77,14 +77,18 @@ export function isSameSearchFilters(
   );
 }
 
+/** Slider ceiling constants — when at or above ceiling, no cap is sent to the API. */
+export const MAX_SEARCH_PRICE_SLIDER = 20_000_000;
+export const MAX_SEARCH_DEPOSIT_SLIDER = 100_000_000;
+
 /** Advanced filter defaults, reset whenever a fresh search is started. */
 export const DEFAULT_ADVANCED_SEARCH_FILTERS: Omit<
   SearchFiltersSnapshot,
   'query' | 'categoryId' | 'city'
 > = {
   rentalUnit: 'daily',
-  maxPrice: 6_000_000,
-  maxDeposit: 30_000_000,
+  maxPrice: MAX_SEARCH_PRICE_SLIDER,
+  maxDeposit: MAX_SEARCH_DEPOSIT_SLIDER,
   verifiedOnly: false,
   condition: 'all',
   availableDate: '',
@@ -239,6 +243,14 @@ export interface RentalRequest {
   counterpartyVerified?: boolean;
   counterpartyRenterRating?: number;
   counterpartyRenterReviewCount?: number;
+  // Monthly approval quota & commission fields
+  approvedAt?: string;
+  commissionAmount?: number;
+  commissionStatus?: 'none' | 'pending_payment' | 'paid' | 'waived';
+  commissionOrderCode?: string;
+  monthlyApprovedCount?: number;
+  freeMonthlyApprovedLimit?: number;
+  commissionPercent?: number;
 }
 
 export interface MessageItem {
@@ -340,6 +352,8 @@ export interface MonetizationSettings {
   freeUrgentCount?: number;
   freeRenewDays?: number;
   freeRenewCount?: number;
+  freeApprovedRentalsPerMonth?: number;
+  rentalCommissionPercent?: number;
   requirePaymentBeforePublish: boolean;
   requireAdminApproval?: boolean;
   autoApproveVerifiedUsers?: boolean;
@@ -361,7 +375,7 @@ export interface PaymentOrder {
   userBlacklistReason?: string;
   listingId?: string;
   listingTitle?: string;
-  orderType: 'listing_fee' | 'ladder' | 'pelle' | 'urgent' | 'renew' | 'package_pro' | 'package_agency';
+  orderType: 'listing_fee' | 'ladder' | 'pelle' | 'urgent' | 'renew' | 'package_pro' | 'package_agency' | 'rental_commission';
   amount: number;
   discountAmount?: number;
   couponCode?: string;

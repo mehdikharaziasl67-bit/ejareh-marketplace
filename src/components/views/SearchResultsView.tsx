@@ -11,7 +11,11 @@ import {
 } from 'lucide-react';
 import { fetchMarketplace } from '../../lib/api';
 import { IRAN_CITIES, IRAN_PROVINCES } from '../../constants/iranCities';
-import { isSameSearchFilters } from '../../types/marketplace';
+import {
+  MAX_SEARCH_DEPOSIT_SLIDER,
+  MAX_SEARCH_PRICE_SLIDER,
+  isSameSearchFilters,
+} from '../../types/marketplace';
 import type {
   Category,
   CategoryId,
@@ -85,8 +89,8 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
   initialCategory,
   initialCity,
   initialRentalUnit = 'daily',
-  initialMaxPrice = 6_000_000,
-  initialMaxDeposit = 30_000_000,
+  initialMaxPrice = MAX_SEARCH_PRICE_SLIDER,
+  initialMaxDeposit = MAX_SEARCH_DEPOSIT_SLIDER,
   initialVerifiedOnly = false,
   initialCondition = 'all',
   initialAvailableDate = '',
@@ -122,8 +126,8 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
     setCategoryId('all');
     setCity('همه شهرها');
     setRentalUnit('daily');
-    setMaxPrice(6_000_000);
-    setMaxDeposit(30_000_000);
+    setMaxPrice(MAX_SEARCH_PRICE_SLIDER);
+    setMaxDeposit(MAX_SEARCH_DEPOSIT_SLIDER);
     setVerifiedOnly(false);
     setCondition('all');
     setAvailableDate('');
@@ -173,8 +177,8 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
           q: debouncedQuery.trim() || undefined,
           category: categoryId !== 'all' ? categoryId : undefined,
           city: city !== 'همه شهرها' ? city : undefined,
-          maxPrice,
-          maxDeposit,
+          maxPrice: maxPrice < MAX_SEARCH_PRICE_SLIDER ? maxPrice : undefined,
+          maxDeposit: maxDeposit < MAX_SEARCH_DEPOSIT_SLIDER ? maxDeposit : undefined,
           verifiedOnly: verifiedOnly || undefined,
           condition: condition !== 'all' ? condition : undefined,
           rentalUnit,
@@ -382,15 +386,15 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
         <div className="flex items-center justify-between text-xs">
           <span className="font-semibold text-slate-500 dark:text-slate-400">حداکثر اجاره روزانه</span>
           <span className="font-bold text-[#0F766E] dark:text-[#2DD4BF] tabular-nums">
-            {formatToman(maxPrice)}
+            {maxPrice >= MAX_SEARCH_PRICE_SLIDER ? 'بدون محدودیت' : formatToman(maxPrice)}
           </span>
         </div>
         <input
           type="range"
           min={200_000}
-          max={6_000_000}
-          step={100_000}
-          value={maxPrice}
+          max={MAX_SEARCH_PRICE_SLIDER}
+          step={200_000}
+          value={Math.min(maxPrice, MAX_SEARCH_PRICE_SLIDER)}
           onChange={(e) => setMaxPrice(Number(e.target.value))}
           className="w-full accent-[#14B8A6] cursor-pointer"
         />
@@ -399,14 +403,16 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
       <div className="space-y-2">
         <div className="flex items-center justify-between text-xs">
           <span className="font-semibold text-slate-500 dark:text-slate-400">حداکثر ودیعه</span>
-          <span className="font-bold tabular-nums">{formatToman(maxDeposit)}</span>
+          <span className="font-bold tabular-nums">
+            {maxDeposit >= MAX_SEARCH_DEPOSIT_SLIDER ? 'بدون محدودیت' : formatToman(maxDeposit)}
+          </span>
         </div>
         <input
           type="range"
           min={2_000_000}
-          max={30_000_000}
+          max={MAX_SEARCH_DEPOSIT_SLIDER}
           step={1_000_000}
-          value={maxDeposit}
+          value={Math.min(maxDeposit, MAX_SEARCH_DEPOSIT_SLIDER)}
           onChange={(e) => setMaxDeposit(Number(e.target.value))}
           className="w-full accent-[#14B8A6] cursor-pointer"
         />

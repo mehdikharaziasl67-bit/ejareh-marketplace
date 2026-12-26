@@ -128,6 +128,12 @@ export function registerBillingRoutes(app: Express): void {
         });
         return;
       }
+      if (error instanceof Error && error.message === 'PROMOTION_REQUIRES_ACTIVE_LISTING') {
+        res.status(400).json({
+          error: 'پله، فوری و نردبان فقط برای آگهی‌های فعال و تا پایان اعتبار ماه جاری یا دوره تمدید جدید قابل فعال‌سازی هستند.',
+        });
+        return;
+      }
       if (error instanceof Error && error.message === 'LISTING_NOT_FOUND') {
         res.status(404).json({ error: 'آگهی یافت نشد یا متعلق به شما نیست.' });
         return;

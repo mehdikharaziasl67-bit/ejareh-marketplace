@@ -36,6 +36,8 @@ export async function GET() {
         freeUrgentCount: s.freeUrgentCount,
         freeRenewDays: s.freeRenewDays,
         freeRenewCount: s.freeRenewCount,
+        freeApprovedRentalsPerMonth: s.freeApprovedRentalsPerMonth,
+        rentalCommissionPercent: s.rentalCommissionPercent,
         requirePaymentBeforePublish: s.requirePaymentBeforePublish,
         requireAdminApproval: s.requireAdminApproval,
         gatewayMode: s.gatewayMode,
