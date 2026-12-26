@@ -77,14 +77,18 @@ export function isSameSearchFilters(
   );
 }
 
+/** Slider ceiling constants — when at or above ceiling, no cap is sent to the API. */
+export const MAX_SEARCH_PRICE_SLIDER = 20_000_000;
+export const MAX_SEARCH_DEPOSIT_SLIDER = 100_000_000;
+
 /** Advanced filter defaults, reset whenever a fresh search is started. */
 export const DEFAULT_ADVANCED_SEARCH_FILTERS: Omit<
   SearchFiltersSnapshot,
   'query' | 'categoryId' | 'city'
 > = {
   rentalUnit: 'daily',
-  maxPrice: 6_000_000,
-  maxDeposit: 30_000_000,
+  maxPrice: MAX_SEARCH_PRICE_SLIDER,
+  maxDeposit: MAX_SEARCH_DEPOSIT_SLIDER,
   verifiedOnly: false,
   condition: 'all',
   availableDate: '',
