@@ -1,0 +1,6 @@
+{
+  "name": "اجاره — بازار هوشمند اجاره کالا",
+  "description": "پلتفرم مدرن و راست‌به‌چپ (RTL) اجاره کالا، تجهیزات، املاک و وسایل نقلیه با سیستم طراحی یکپارچه وب و موبایل، سه کانسپت بصری و پیش‌نمایش اپلیکیشن.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

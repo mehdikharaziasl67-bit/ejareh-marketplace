@@ -1,0 +1,2054 @@
+import { randomBytes } from 'crypto';
+import { and, asc, count, desc, eq, gt, ilike, inArray, isNotNull, isNull, lt, lte, ne, or, sql } from 'drizzle-orm';
+import { db } from './index.ts';
+import {
+  categories,
+  conversations,
+  favorites,
+  listings,
+  listingSpecs,
+  messages,
+  notifications,
+  otpCodes,
+  paymentOrders,
+  rentalRequests,
+  renterReviews,
+  reviews,
+  safetyReports,
+  users,
+  userSessions,
+} from './schema.ts';
+import { dispatchSmsNotification } from './promoAndSmsRepo.ts';
+import { doRentalDateRangesOverlap } from '../utils/jalali.ts';
+import { evaluateListingModeration } from '../lib/autoModeration.ts';
+import { getMonetizationSettingsRow, isIdentityBlacklisted, makeOrderCode } from './trustAndRevenueRepo.ts';
+
+function handleDbError(context: string, error: unknown): never {
+  console.error(`Database error [${context}]:`, error);
+  throw new Error('خطا در ارتباط با پایگاه داده. لطفاً دوباره تلاش کنید.', { cause: error });
+}
+
+function makeInitials(name: string): string {
+  const parts = name
+    .trim()
+    .split(/\s+/)
+    .filter((p) => p && !/^\d+$/.test(p) && !/^[۰-۹]+$/.test(p));
+  if (parts.length === 0) return 'کا';
+  if (parts.length === 1) return parts[0].slice(0, 2);
+  return `${parts[0][0]}${parts[1][0]}`;
+}
+
+function isSafeImageUrl(raw: string): boolean {
+  const value = raw.trim();
+  if (!value) return false;
+  if (value.startsWith('blob:') || value.startsWith('javascript:')) return false;
+  if (value.startsWith('/assets/') || value.startsWith('/images/')) return value.length <= 400;
+  if (/^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(value)) {
+    return value.length <= 450_000;
+  }
+  try {
+    const parsed = new URL(value);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
+function formatRelativeFa(date: Date): string {
+  const diffMs = Date.now() - date.getTime();
+  if (diffMs < 60_000) return 'همین الان';
+  const diffMin = Math.floor(diffMs / 60_000);
+  if (diffMin < 60) return `${diffMin.toLocaleString('fa-IR')} دقیقه پیش`;
+  const diffHours = Math.floor(diffMin / 60);
+  if (diffHours < 24) return `${diffHours.toLocaleString('fa-IR')} ساعت پیش`;
+  const diffDays = Math.floor(diffHours / 24);
+  if (diffDays === 1) return 'دیروز';
+  if (diffDays < 30) return `${diffDays.toLocaleString('fa-IR')} روز پیش`;
+  return date.toLocaleDateString('fa-IR');
+}
+
+export async function getUserByUid(uid: string) {
+  try {
+    const [row] = await db.select().from(users).where(eq(users.uid, uid)).limit(1);
+    return row ?? null;
+  } catch (error) {
+    handleDbError('getUserByUid', error);
+  }
+}
+
+export async function getOrCreateUser(
+  uid: string,
+  email: string,
+  displayName?: string,
+  phone?: string
+) {
+  try {
+    const safePhone = phone?.trim() || null;
+    const safeName =
+      displayName?.trim() ||
+      (email ? email.split('@')[0] : '') ||
+      (safePhone ? `کاربر ${safePhone.slice(-4)}` : 'کاربر اجاره');
+    const [existing] = await db.select({ id: users.id }).from(users).where(eq(users.uid, uid)).limit(1);
+    let welcomeCredit = 0;
+    if (!existing) {
+      const settings = await getMonetizationSettingsRow().catch(() => null);
+      if (settings && settings.welcomeCreditAmount > 0) {
+        welcomeCredit = Math.min(20, Math.max(0, settings.welcomeCreditAmount));
+      }
+    }
+    const result = await db.transaction(async (tx) => {
+      const inserted = await tx
+        .insert(users)
+        .values({
+          uid,
+          email,
+          phone: safePhone,
+          fullName: safeName,
+          avatarInitials: makeInitials(safeName),
+          adCreditBalance: welcomeCredit,
+        })
+        .onConflictDoUpdate({
+          target: users.uid,
+          set: {
+            ...(email ? { email } : {}),
+            ...(safePhone ? { phone: safePhone } : {}),
+            updatedAt: new Date(),
+          },
+        })
+        .returning();
+      if (!existing && welcomeCredit > 0 && inserted[0]) {
+        await tx.insert(notifications).values({
+          userId: inserted[0].id,
+          title: `هدیه خوش‌آمدگویی: ${welcomeCredit.toLocaleString('fa-IR')} اعتبار ثبت آگهی`,
+          description: `بابت عضویت در اجاره، ${welcomeCredit.toLocaleString('fa-IR')} اعتبار رایگان ثبت آگهی به حساب شما اضافه شد.`,
+          type: 'system',
+        });
+      }
+      return inserted;
+    });
+    return result[0];
+  } catch (error) {
+    handleDbError('getOrCreateUser', error);
+  }
+}
+
+export async function updateUserProfile(
+  uid: string,
+  data: { fullName?: string; email?: string; city?: string; role?: 'renter' | 'owner'; smsOptIn?: boolean }
+) {
+  try {
+    const [updated] = await db
+      .update(users)
+      .set({
+        ...(data.fullName ? { fullName: data.fullName, avatarInitials: makeInitials(data.fullName) } : {}),
+        ...(data.email !== undefined ? { email: data.email } : {}),
+        ...(data.city ? { city: data.city } : {}),
+        ...(data.role ? { role: data.role } : {}),
+        ...(data.smsOptIn !== undefined ? { smsOptIn: data.smsOptIn } : {}),
+        updatedAt: new Date(),
+      })
+      .where(eq(users.uid, uid))
+      .returning();
+    return updated;
+  } catch (error) {
+    handleDbError('updateUserProfile', error);
+  }
+}
+
+export interface MarketplaceQueryParams {
+  q?: string;
+  category?: string;
+  city?: string;
+  maxPrice?: number;
+  maxDeposit?: number;
+  verifiedOnly?: boolean;
+  condition?: string;
+  rentalUnit?: string;
+  sort?: 'newest' | 'cheapest' | 'popular' | 'highest-rated';
+  page?: number;
+  limit?: number;
+  ids?: number[];
+  ownerId?: number;
+  excludeId?: number;
+  includeShowcase?: boolean;
+}
+
+type ListingRow = typeof listings.$inferSelect;
+type UserRow = typeof users.$inferSelect;
+
+type MappedReview = {
+  id: string;
+  authorName: string;
+  authorInitials: string;
+  rating: number;
+  date: string;
+  comment: string;
+  verifiedRental: boolean;
+};
+
+async function fetchSpecsAndReviewsByListing(listingIds: number[]) {
+  const specsByListing = new Map<number, { label: string; value: string }[]>();
+  const reviewsByListing = new Map<number, MappedReview[]>();
+  if (listingIds.length === 0) return { specsByListing, reviewsByListing };
+
+  const [specRows, reviewRows] = await Promise.all([
+    db
+      .select()
+      .from(listingSpecs)
+      .where(inArray(listingSpecs.listingId, listingIds))
+      .orderBy(asc(listingSpecs.sortOrder)),
+    db
+      .select()
+      .from(reviews)
+      .where(inArray(reviews.listingId, listingIds))
+      .orderBy(desc(reviews.createdAt)),
+  ]);
+
+  for (const s of specRows) {
+    const list = specsByListing.get(s.listingId) ?? [];
+    list.push({ label: s.label, value: s.value });
+    specsByListing.set(s.listingId, list);
+  }
+
+  for (const r of reviewRows) {
+    const list = reviewsByListing.get(r.listingId) ?? [];
+    list.push({
+      id: `rv-${r.id}`,
+      authorName: r.authorName,
+      authorInitials: r.authorInitials,
+      rating: r.rating,
+      date: r.dateLabel,
+      comment: r.comment,
+      verifiedRental: r.verifiedRental,
+    });
+    reviewsByListing.set(r.listingId, list);
+  }
+
+  return { specsByListing, reviewsByListing };
+}
+
+function mapListingRow(
+  l: ListingRow,
+  specsByListing: Map<number, { label: string; value: string }[]>,
+  reviewsByListing: Map<number, MappedReview[]>
+) {
+  return {
+    id: String(l.id),
+    title: l.title,
+    categoryId: l.categoryId,
+    city: l.city,
+    neighborhood: l.neighborhood,
+    latitude: typeof l.latitude === 'number' ? l.latitude : undefined,
+    longitude: typeof l.longitude === 'number' ? l.longitude : undefined,
+    priceDaily: Number(l.priceDaily),
+    priceWeekly: l.priceWeekly ? Number(l.priceWeekly) : undefined,
+    priceMonthly: l.priceMonthly ? Number(l.priceMonthly) : undefined,
+    deposit: Number(l.deposit),
+    minDays: l.minDays,
+    maxDays: l.maxDays,
+    condition: l.condition,
+    brand: l.brand ?? undefined,
+    model: l.model ?? undefined,
+    description: l.description,
+    specs: specsByListing.get(l.id) ?? [],
+    rules: Array.isArray(l.rules) ? l.rules : [],
+    deliveryAvailable: l.deliveryAvailable,
+    pickupAvailable: l.pickupAvailable,
+    images: Array.isArray(l.images) ? l.images : [],
+    hasVideo: l.hasVideo,
+    artType: l.artType,
+    ownerId: String(l.ownerId),
+    rating: l.rating,
+    reviewCount: l.reviewCount,
+    postedAgo: formatRelativeFa(l.createdAt),
+    featured: l.featured,
+    recommended: l.recommended,
+    isNew: l.isNew,
+    unavailableDays: Array.isArray(l.unavailableDays) ? l.unavailableDays : [],
+    reviews: reviewsByListing.get(l.id) ?? [],
+    photoCount: Math.max(1, Array.isArray(l.images) ? l.images.length : 1),
+    cancellationPolicy: l.cancellationPolicy,
+    requiredDocs: l.requiredDocs,
+    guaranteeType: l.guaranteeType,
+    lateFeeMultiplier: l.lateFeeMultiplier,
+    itemDeclaredValue: Number(l.itemDeclaredValue),
+    status: l.status,
+    isUrgent: l.isUrgent && (!l.urgentUntil || l.urgentUntil > new Date()),
+    isPelle: Boolean(l.pelleUntil && l.pelleUntil > new Date()),
+    pelleUntil: l.pelleUntil && l.pelleUntil > new Date() ? l.pelleUntil.toISOString() : undefined,
+    ladderCount: l.ladderCount ?? 0,
+    ladderedAt: l.ladderedAt ? l.ladderedAt.toISOString() : undefined,
+    expiresAt: l.expiresAt ? l.expiresAt.toISOString() : undefined,
+    listingFeeAmount: Number(l.listingFeeAmount),
+    paymentStatus: l.paymentStatus,
+  };
+}
+
+function buildMarketplaceOwnersMap(
+  ownerRows: UserRow[],
+  listingRows: ListingRow[],
+  reviewsByListing: Map<number, MappedReview[]>,
+  activeCountsByOwner: Map<number, number>
+) {
+  const listingsByOwner = new Map<number, ListingRow[]>();
+  for (const l of listingRows) {
+    const owned = listingsByOwner.get(l.ownerId) ?? [];
+    owned.push(l);
+    listingsByOwner.set(l.ownerId, owned);
+  }
+
+  const ownersMap: Record<
+    string,
+    {
+      id: string;
+      name: string;
+      avatarInitials: string;
+      avatarBg: string;
+      city: string;
+      memberSince: string;
+      rating: number;
+      reviewCount: number;
+      responseTime: string;
+      verified: boolean;
+      // NOTE: kycStatus / isBlacklisted are intentionally NOT part of the
+      // public marketplace payload (admin-only, via /api/admin/overview).
+      renterRating?: number;
+      renterReviewCount?: number;
+      identityVerifiedAt?: string;
+      activeListingsCount: number;
+      completedRentals: number;
+      online: boolean;
+    }
+  > = {};
+
+  for (const u of ownerRows) {
+    const ownerListings = listingsByOwner.get(u.id) ?? [];
+    const activeCount = activeCountsByOwner.get(u.id) ?? ownerListings.length;
+    const ownerReviews = ownerListings.flatMap((l) => reviewsByListing.get(l.id) ?? []);
+    const avgOwnerRating =
+      ownerReviews.length > 0
+        ? Number(
+            (ownerReviews.reduce((sum, rv) => sum + rv.rating, 0) / ownerReviews.length).toFixed(1)
+          )
+        : ownerListings.length > 0
+        ? Number(
+            (ownerListings.reduce((sum, l) => sum + l.rating, 0) / ownerListings.length).toFixed(1)
+          )
+        : 5;
+    ownersMap[String(u.id)] = {
+      id: String(u.id),
+      name: u.fullName,
+      avatarInitials: u.avatarInitials,
+      avatarBg: u.avatarBg,
+      city: u.city,
+      memberSince: u.memberSince,
+      rating: avgOwnerRating,
+      reviewCount: ownerReviews.length,
+      responseTime: u.responseTime,
+      verified: u.verified,
+      renterRating: u.renterRating,
+      renterReviewCount: u.renterReviewCount,
+      identityVerifiedAt: u.verificationNote ?? undefined,
+      activeListingsCount: activeCount,
+      completedRentals: u.completedRentals,
+      online: true,
+    };
+  }
+
+  return ownersMap;
+}
+
+async function fetchActiveCountsByCategory(): Promise<Map<string, number>> {
+  const rows = await db
+    .select({ categoryId: listings.categoryId, value: count() })
+    .from(listings)
+    .where(eq(listings.status, 'active'))
+    .groupBy(listings.categoryId);
+  return new Map(rows.map((r) => [r.categoryId, Number(r.value)]));
+}
+
+async function fetchActiveCountsByOwner(ownerIds: number[]): Promise<Map<number, number>> {
+  if (ownerIds.length === 0) return new Map<number, number>();
+  const rows = await db
+    .select({ ownerId: listings.ownerId, value: count() })
+    .from(listings)
+    .where(and(eq(listings.status, 'active'), inArray(listings.ownerId, ownerIds)))
+    .groupBy(listings.ownerId);
+  return new Map(rows.map((r) => [r.ownerId, Number(r.value)]));
+}
+
+function buildMarketplaceConditions(params: MarketplaceQueryParams) {
+  const conditions = [eq(listings.status, 'active')];
+
+  if (params.ids && params.ids.length > 0) {
+    conditions.push(inArray(listings.id, params.ids));
+  }
+  if (params.ownerId !== undefined) {
+    conditions.push(eq(listings.ownerId, params.ownerId));
+  }
+  if (params.excludeId !== undefined) {
+    conditions.push(ne(listings.id, params.excludeId));
+  }
+  const q = params.q?.trim();
+  if (q) {
+    // Escape LIKE wildcards so user input cannot widen the match.
+    const pattern = `%${q.replace(/\\/g, '\\\\').replace(/%/g, '\\%').replace(/_/g, '\\_')}%`;
+    const qCondition = or(
+      ilike(listings.title, pattern),
+      ilike(listings.description, pattern),
+      ilike(listings.city, pattern),
+      ilike(listings.neighborhood, pattern),
+      ilike(listings.brand, pattern)
+    );
+    if (qCondition) conditions.push(qCondition);
+  }
+  if (params.category && params.category !== 'all') {
+    conditions.push(eq(listings.categoryId, params.category));
+  }
+  if (params.city && params.city !== 'همه شهرها') {
+    conditions.push(eq(listings.city, params.city));
+  }
+  if (params.maxPrice !== undefined) {
+    conditions.push(lte(listings.priceDaily, params.maxPrice));
+  }
+  if (params.maxDeposit !== undefined) {
+    conditions.push(lte(listings.deposit, params.maxDeposit));
+  }
+  if (params.condition && params.condition !== 'all') {
+    conditions.push(eq(listings.condition, params.condition));
+  }
+  if (params.rentalUnit === 'weekly') {
+    conditions.push(isNotNull(listings.priceWeekly));
+  } else if (params.rentalUnit === 'monthly') {
+    conditions.push(isNotNull(listings.priceMonthly));
+  }
+  if (params.verifiedOnly) {
+    conditions.push(
+      sql`EXISTS (SELECT 1 FROM ${users} WHERE ${users.id} = ${listings.ownerId} AND ${users.verified} = true)`
+    );
+  }
+
+  return conditions;
+}
+
+function buildMarketplaceOrder(sort?: MarketplaceQueryParams['sort']) {
+  const pelleFirst = sql`CASE WHEN ${listings.pelleUntil} IS NOT NULL AND ${listings.pelleUntil} > NOW() THEN 0 ELSE 1 END ASC`;
+  const ladderDesc = sql`COALESCE(${listings.ladderedAt}, ${listings.createdAt}) DESC`;
+  switch (sort) {
+    case 'cheapest':
+      return [asc(listings.priceDaily), ladderDesc];
+    case 'popular':
+      return [desc(listings.reviewCount), ladderDesc];
+    case 'highest-rated':
+      return [desc(listings.rating), ladderDesc];
+    case 'newest':
+      // Mirrors the legacy client-side sort: isNew first, then the
+      // pelle/ladder priority order the rows arrived in.
+      return [desc(listings.isNew), pelleFirst, ladderDesc];
+    default:
+      return [pelleFirst, ladderDesc];
+  }
+}
+
+/**
+ * Marketplace payload with optional server-side search/filter/sort/pagination.
+ *
+ * Backward compatibility: when neither `page` nor `limit` is provided the
+ * full (filtered) result set is returned, exactly as before this refactor —
+ * existing clients (mobile app, smoke test) keep working. Pass `page` and/or
+ * `limit` to get a single page plus `pagination` metadata.
+ */
+export async function getMarketplaceData(params: MarketplaceQueryParams = {}) {
+  try {
+    const whereClause = and(...buildMarketplaceConditions(params));
+    const orderBy = buildMarketplaceOrder(params.sort);
+
+    const paginated = params.page !== undefined || params.limit !== undefined;
+    const limit = paginated ? Math.min(100, Math.max(1, params.limit ?? 24)) : undefined;
+    const page = Math.max(1, params.page ?? 1);
+
+    const [catRows, countRows, countByCat] = await Promise.all([
+      db.select().from(categories).orderBy(asc(categories.sortOrder)),
+      db.select({ value: count() }).from(listings).where(whereClause),
+      fetchActiveCountsByCategory(),
+    ]);
+    const total = Number(countRows[0]?.value ?? 0);
+
+    const listingRows =
+      limit !== undefined
+        ? await db
+            .select()
+            .from(listings)
+            .where(whereClause)
+            .orderBy(...orderBy)
+            .limit(limit)
+            .offset((page - 1) * limit)
+        : await db.select().from(listings).where(whereClause).orderBy(...orderBy);
+
+    // Scope the remaining queries to the listings actually returned:
+    // specs/reviews only for those listings, and user rows only for their
+    // owners (plus the demo showcase user). Previously every user, spec and
+    // review row in the database was loaded on each public request.
+    const listingIds = listingRows.map((l) => l.id);
+    const ownerIds = Array.from(new Set(listingRows.map((l) => l.ownerId)));
+    const [ownerRows, specsAndReviews, activeCountsByOwner] = await Promise.all([
+      db
+        .select()
+        .from(users)
+        .where(
+          ownerIds.length > 0
+            ? or(inArray(users.id, ownerIds), eq(users.uid, 'seed-demo-user'))
+            : eq(users.uid, 'seed-demo-user')
+        ),
+      fetchSpecsAndReviewsByListing(listingIds),
+      fetchActiveCountsByOwner(ownerIds),
+    ]);
+    const { specsByListing, reviewsByListing } = specsAndReviews;
+
+    const ownersMap = buildMarketplaceOwnersMap(
+      ownerRows,
+      listingRows,
+      reviewsByListing,
+      activeCountsByOwner
+    );
+
+    const mappedListings = listingRows.map((l) => mapListingRow(l, specsByListing, reviewsByListing));
+
+    const mappedCategories = catRows.map((c) => ({
+      id: c.id,
+      name: c.name,
+      shortName: c.shortName,
+      iconName: c.iconName,
+      count: countByCat.get(c.id) ?? 0,
+    }));
+
+    const demoUser = ownerRows.find((u) => u.uid === 'seed-demo-user');
+    let showcase = {
+      favorites: [] as string[],
+      requests: [] as Awaited<ReturnType<typeof getUserRequestsAndNotifications>>['requests'],
+      notifications: [] as Awaited<ReturnType<typeof getUserRequestsAndNotifications>>['notifications'],
+      conversations: [] as Awaited<ReturnType<typeof getUserConversations>>,
+    };
+
+    if (demoUser && params.includeShowcase) {
+      const [demoFavs, demoDash, demoConvs] = await Promise.all([
+        getFavoriteListingIds(demoUser.id),
+        getUserRequestsAndNotifications(demoUser.id),
+        getUserConversations(demoUser.id),
+      ]);
+      showcase = {
+        favorites: demoFavs,
+        requests: demoDash.requests,
+        notifications: demoDash.notifications,
+        conversations: demoConvs,
+      };
+    }
+
+    return {
+      categories: mappedCategories,
+      owners: ownersMap,
+      listings: mappedListings,
+      showcase,
+      pagination: {
+        page,
+        limit: limit ?? total,
+        total,
+        totalPages: limit ? Math.max(1, Math.ceil(total / limit)) : 1,
+      },
+    };
+  } catch (error) {
+    handleDbError('getMarketplaceData', error);
+  }
+}
+
+/** Single active listing with its owner and similar listings (detail view / deep links). */
+export async function getListingDetailData(listingId: number) {
+  try {
+    const [row] = await db
+      .select()
+      .from(listings)
+      .where(and(eq(listings.id, listingId), eq(listings.status, 'active')))
+      .limit(1);
+    if (!row) return null;
+
+    const orderBy = buildMarketplaceOrder(undefined);
+    let similarRows = await db
+      .select()
+      .from(listings)
+      .where(
+        and(
+          eq(listings.status, 'active'),
+          eq(listings.categoryId, row.categoryId),
+          ne(listings.id, row.id)
+        )
+      )
+      .orderBy(...orderBy)
+      .limit(8);
+    if (similarRows.length === 0) {
+      similarRows = await db
+        .select()
+        .from(listings)
+        .where(and(eq(listings.status, 'active'), ne(listings.id, row.id)))
+        .orderBy(...orderBy)
+        .limit(8);
+    }
+
+    const allRows = [row, ...similarRows];
+    const listingIds = allRows.map((l) => l.id);
+    const ownerIds = Array.from(new Set(allRows.map((l) => l.ownerId)));
+    const [specsAndReviews, ownerRows, activeCountsByOwner] = await Promise.all([
+      fetchSpecsAndReviewsByListing(listingIds),
+      db.select().from(users).where(inArray(users.id, ownerIds)),
+      fetchActiveCountsByOwner(ownerIds),
+    ]);
+    const { specsByListing, reviewsByListing } = specsAndReviews;
+
+    return {
+      listing: mapListingRow(row, specsByListing, reviewsByListing),
+      similarListings: similarRows.map((l) => mapListingRow(l, specsByListing, reviewsByListing)),
+      owners: buildMarketplaceOwnersMap(ownerRows, allRows, reviewsByListing, activeCountsByOwner),
+    };
+  } catch (error) {
+    handleDbError('getListingDetailData', error);
+  }
+}
+
+export async function createListingRecord(
+  ownerId: number,
+  input: {
+    title: string;
+    categoryId: string;
+    city: string;
+    neighborhood: string;
+    latitude?: number;
+    longitude?: number;
+    description: string;
+    brand?: string;
+    model?: string;
+    condition: string;
+    priceDaily: number;
+    priceWeekly?: number;
+    priceMonthly?: number;
+    deposit: number;
+    minDays: number;
+    maxDays: number;
+    deliveryAvailable: boolean;
+    pickupAvailable: boolean;
+    images: string[];
+    hasVideo: boolean;
+    artType: string;
+    rules: string[];
+    requiredDocs: string;
+    cancellationPolicy: string;
+    specs: { label: string; value: string }[];
+    guaranteeType?: string;
+    lateFeeMultiplier?: number;
+    itemDeclaredValue?: number;
+  }
+) {
+  try {
+    const [ownerRow] = await db.select().from(users).where(eq(users.id, ownerId)).limit(1);
+    if (!ownerRow) throw new Error('USER_NOT_FOUND');
+    const blacklisted =
+      ownerRow.isBlacklisted || (await isIdentityBlacklisted(ownerRow.phone, ownerRow.nationalCode));
+    if (blacklisted) throw new Error('BLACKLISTED');
+
+    const settings = await getMonetizationSettingsRow();
+    const isLongTerm = input.specs.some(
+      (s) => s.label === 'مدل قیمت‌گذاری' && s.value.includes('ماهانه')
+    );
+    const feeAmount = isLongTerm
+      ? Number(settings.longTermListingFee)
+      : input.categoryId === 'real-estate'
+      ? Number(settings.shortStayListingFee)
+      : Number(settings.itemListingFee);
+
+    const existingOwnerListings = await db
+      .select({ id: listings.id })
+      .from(listings)
+      .where(eq(listings.ownerId, ownerId));
+
+    const safeImages = input.images.filter(isSafeImageUrl).slice(0, 8);
+    const moderation = evaluateListingModeration(
+      {
+        title: input.title,
+        description: input.description,
+        priceDaily: input.priceDaily,
+        deposit: input.deposit,
+        imagesCount: safeImages.length,
+        rules: input.rules,
+      },
+      settings.bannedKeywords
+    );
+
+    const eligibleFirstFree = settings.firstListingFree && existingOwnerListings.length === 0;
+    const hasCredit = ownerRow.adCreditBalance > 0;
+    const needsPayment = settings.requirePaymentBeforePublish && !eligibleFirstFree && !hasCredit;
+    const canAutoPublishTrusted =
+      Boolean(settings.autoApproveVerifiedUsers) &&
+      Boolean(ownerRow.verified) &&
+      moderation.eligibleForAutoApprove;
+    const needsAdminReview =
+      moderation.blockedByKeywords || (Boolean(settings.requireAdminApproval) && !canAutoPublishTrusted);
+
+    const initialStatus = needsPayment
+      ? 'pending_payment'
+      : needsAdminReview
+      ? 'pending_review'
+      : 'active';
+    const paymentStatus = eligibleFirstFree || hasCredit ? 'waived' : needsPayment ? 'pending_payment' : 'paid';
+    const now = new Date();
+    const validityDays = Math.max(7, settings.listingValidityDays || 30);
+    const expiresAt =
+      needsPayment || needsAdminReview
+        ? null
+        : new Date(now.getTime() + validityDays * 86_400_000);
+
+    const slug = `lst-${Date.now()}-${randomBytes(4).toString('hex')}`;
+    // Listing + specs + credit debit + ledger order + notifications are one
+    // atomic unit: a failure midway must not leave a listing without its
+    // invoice/credit bookkeeping (or charge credit for a failed insert).
+    let created!: ListingRow;
+    let createdOrder!: typeof paymentOrders.$inferSelect;
+    await db.transaction(async (tx) => {
+      const [row] = await tx
+        .insert(listings)
+        .values({
+          slug,
+          ownerId,
+          categoryId: input.categoryId,
+          title: input.title,
+          description: input.description,
+          city: input.city,
+          neighborhood: input.neighborhood,
+          latitude: typeof input.latitude === 'number' && Number.isFinite(input.latitude) ? input.latitude : null,
+          longitude: typeof input.longitude === 'number' && Number.isFinite(input.longitude) ? input.longitude : null,
+          brand: input.brand ?? null,
+          model: input.model ?? null,
+          condition: input.condition,
+          priceDaily: input.priceDaily,
+          priceWeekly: input.priceWeekly ?? null,
+          priceMonthly: input.priceMonthly ?? null,
+          deposit: input.deposit,
+          minDays: input.minDays,
+          maxDays: input.maxDays,
+          deliveryAvailable: input.deliveryAvailable,
+          pickupAvailable: input.pickupAvailable,
+          images: safeImages,
+          hasVideo: input.hasVideo,
+          artType: input.artType,
+          rules: input.rules,
+          requiredDocs: input.requiredDocs,
+          cancellationPolicy: input.cancellationPolicy,
+          guaranteeType: input.guaranteeType?.trim() || 'ودیعه نقدی',
+          lateFeeMultiplier: Math.max(1, Math.min(3, Number(input.lateFeeMultiplier) || 1.5)),
+          itemDeclaredValue: Math.max(0, Number(input.itemDeclaredValue) || 0),
+          isNew: true,
+          status: initialStatus,
+          paymentStatus,
+          listingFeeAmount: eligibleFirstFree ? 0 : feeAmount,
+          expiresAt,
+        })
+        .returning();
+      created = row;
+
+      if (input.specs.length > 0) {
+        await tx.insert(listingSpecs).values(
+          input.specs
+            .filter((s) => s.label.trim() && s.value.trim())
+            .map((s, idx) => ({
+              listingId: created.id,
+              label: s.label.trim(),
+              value: s.value.trim(),
+              sortOrder: idx + 1,
+            }))
+        );
+      }
+
+      if (hasCredit && !eligibleFirstFree) {
+        await tx
+          .update(users)
+          .set({ adCreditBalance: sql`GREATEST(0, ${users.adCreditBalance} - 1)` })
+          .where(eq(users.id, ownerId));
+      }
+
+      // Create revenue ledger invoice record
+      const orderCode = makeOrderCode();
+      const [orderRow] = await tx
+        .insert(paymentOrders)
+        .values({
+          orderCode,
+          userId: ownerId,
+          listingId: created.id,
+          orderType: 'listing_fee',
+          amount: eligibleFirstFree || hasCredit ? 0 : feeAmount,
+          status: eligibleFirstFree || hasCredit ? 'waived' : needsPayment ? 'pending' : 'waived',
+          paymentMethod: eligibleFirstFree || hasCredit ? 'free_quota' : needsPayment ? 'manual_card' : 'admin_waived',
+          paidAt: needsPayment ? null : now,
+        })
+        .returning();
+      createdOrder = orderRow;
+
+      await tx.insert(notifications).values({
+        userId: ownerId,
+        title: needsPayment
+          ? `آگهی «${created.title}» در انتظار پرداخت هزینه ثبت`
+          : needsAdminReview
+          ? `آگهی «${created.title}» در صف بررسی ۱ تا ۲۴ ساعته`
+          : `آگهی «${created.title}» منتشر شد`,
+        description: needsPayment
+          ? `برای ارسال آگهی به مرحله بررسی، هزینه ثبت (${feeAmount.toLocaleString('fa-IR')} تومان) را در بخش «مالی و ارتقا» پرداخت و کد پیگیری را ثبت کنید. پس از تأیید پرداخت، آگهی بین ۱ تا ۲۴ ساعت از نظر تطابق با قوانین و ضوابط پلتفرم بررسی و منتشر می‌شود.`
+          : needsAdminReview
+          ? 'آگهی شما با موفقیت ثبت شد و بین ۱ تا ۲۴ ساعت آینده از نظر تطابق با قوانین و ضوابط سایت اجاره بررسی و در صورت تأیید منتشر خواهد شد.'
+          : eligibleFirstFree
+          ? `آگهی اول شما رایگان منتشر شد و تا ${validityDays.toLocaleString('fa-IR')} روز فعال است.`
+          : `آگهی شما در ${created.city} (${created.neighborhood}) در نتایج جستجو نمایش داده می‌شود.`,
+        type: 'system',
+      });
+
+      if (initialStatus === 'pending_review') {
+        const admins = await tx
+          .select({ id: users.id })
+          .from(users)
+          .where(eq(users.isAdmin, true));
+        for (const admin of admins) {
+          if (admin.id === ownerId) continue;
+          await tx.insert(notifications).values({
+            userId: admin.id,
+            title: 'آگهی جدید در انتظار بررسی (۱ تا ۲۴ ساعت)',
+            description: `آگهی «${created.title}» توسط ${ownerRow.fullName} ثبت شد و منتظر بررسی ضوابط و قوانین در پنل مدیریت است.`,
+            type: 'safety',
+          });
+        }
+      }
+    });
+
+    void dispatchSmsNotification({
+      userId: ownerId,
+      listingId: created.id,
+      eventType: 'listing_created',
+      message: needsPayment
+        ? `اجاره: آگهی «${created.title.slice(0, 45)}» ثبت شد و منتظر پرداخت هزینه ثبت (${feeAmount.toLocaleString('fa-IR')} تومان) است.`
+        : needsAdminReview
+        ? `اجاره: آگهی «${created.title.slice(0, 45)}» ثبت شد و در صف بررسی مدیر قرار گرفت.`
+        : `اجاره: آگهی «${created.title.slice(0, 45)}» با موفقیت منتشر شد.`,
+      patternArgs: [
+        created.title.slice(0, 45),
+        needsPayment ? 'در انتظار پرداخت' : needsAdminReview ? 'در صف بررسی' : 'منتشر شد',
+      ],
+    });
+
+    return {
+      ...created,
+      order: createdOrder
+        ? {
+            id: String(createdOrder.id),
+            orderCode: createdOrder.orderCode,
+            amount: Number(createdOrder.amount),
+            status: createdOrder.status,
+          }
+        : null,
+    };
+  } catch (error) {
+    if (error instanceof Error && (error.message === 'BLACKLISTED' || error.message === 'USER_NOT_FOUND')) {
+      throw error;
+    }
+    handleDbError('createListingRecord', error);
+  }
+}
+
+export async function updateListingForOwner(
+  listingId: number,
+  ownerId: number,
+  patch: {
+    title?: string;
+    description?: string;
+    priceDaily?: number;
+    deposit?: number;
+    city?: string;
+    neighborhood?: string;
+    status?: 'active' | 'paused';
+  }
+) {
+  try {
+    const [existing] = await db
+      .select()
+      .from(listings)
+      .where(and(eq(listings.id, listingId), eq(listings.ownerId, ownerId)))
+      .limit(1);
+    if (!existing) return null;
+
+    const hasContentEdit =
+      patch.title !== undefined ||
+      patch.description !== undefined ||
+      patch.priceDaily !== undefined ||
+      patch.deposit !== undefined ||
+      patch.city !== undefined ||
+      patch.neighborhood !== undefined;
+
+    const isUnapprovedStatus =
+      existing.status === 'pending_payment' ||
+      existing.status === 'pending_review' ||
+      existing.status === 'rejected' ||
+      existing.status === 'expired';
+
+    let nextStatus = existing.status;
+    let shouldClearRejection = false;
+    let resubmittedForReview = false;
+
+    if (existing.status === 'rejected' && hasContentEdit) {
+      nextStatus = 'pending_review';
+      shouldClearRejection = true;
+      resubmittedForReview = true;
+    } else if (patch.status !== undefined) {
+      // Never allow owner to force-activate an unapproved/rejected/pending_payment listing
+      if (patch.status === 'active' && isUnapprovedStatus) {
+        nextStatus = existing.status;
+      } else {
+        nextStatus = patch.status;
+      }
+    }
+
+    const updated = await db.transaction(async (tx) => {
+      const [row] = await tx
+        .update(listings)
+        .set({
+          ...(patch.title !== undefined ? { title: patch.title } : {}),
+          ...(patch.description !== undefined ? { description: patch.description } : {}),
+          ...(patch.priceDaily !== undefined ? { priceDaily: patch.priceDaily } : {}),
+          ...(patch.deposit !== undefined ? { deposit: patch.deposit } : {}),
+          ...(patch.city !== undefined ? { city: patch.city } : {}),
+          ...(patch.neighborhood !== undefined ? { neighborhood: patch.neighborhood } : {}),
+          status: nextStatus,
+          ...(shouldClearRejection ? { rejectionReason: null, reviewedAt: null } : {}),
+          updatedAt: new Date(),
+        })
+        .where(and(eq(listings.id, listingId), eq(listings.ownerId, ownerId)))
+        .returning();
+
+      if (resubmittedForReview && row) {
+        await tx.insert(notifications).values({
+          userId: ownerId,
+          title: `آگهی «${row.title}» مجدداً ارسال شد`,
+          description: 'ویرایش‌های شما ذخیره شد و آگهی دوباره در صف بررسی مدیر قرار گرفت.',
+          type: 'system',
+        });
+        const admins = await tx
+          .select({ id: users.id })
+          .from(users)
+          .where(eq(users.isAdmin, true));
+        for (const admin of admins) {
+          if (admin.id === ownerId) continue;
+          await tx.insert(notifications).values({
+            userId: admin.id,
+            title: 'ارسال مجدد آگهی برای تأیید',
+            description: `آگهی «${row.title}» پس از اصلاح توسط مالک مجدداً منتظر بررسی است.`,
+            type: 'safety',
+          });
+        }
+      }
+
+      return row;
+    });
+
+    return updated ?? null;
+  } catch (error) {
+    handleDbError('updateListingForOwner', error);
+  }
+}
+
+export async function deleteListingForOwner(listingId: number, ownerId: number) {
+  try {
+    // Soft delete ('deleted' status): preserves rental requests,
+    // conversations/messages and reviews as dispute evidence instead of
+    // cascading hard deletes. Marketplace/admin/owner queries exclude it.
+    const deleted = await db
+      .update(listings)
+      .set({ status: 'deleted', updatedAt: new Date() })
+      .where(
+        and(
+          eq(listings.id, listingId),
+          eq(listings.ownerId, ownerId),
+          ne(listings.status, 'deleted')
+        )
+      )
+      .returning();
+    return deleted[0] ?? null;
+  } catch (error) {
+    handleDbError('deleteListingForOwner', error);
+  }
+}
+
+export async function createReviewRecord(
+  listingId: number,
+  author: { id: number; fullName: string; avatarInitials: string },
+  input: { rating: number; comment: string }
+) {
+  try {
+    const [item] = await db.select().from(listings).where(eq(listings.id, listingId));
+    if (!item || item.status === 'deleted') return null;
+
+    const priorRental = await db
+      .select({ id: rentalRequests.id })
+      .from(rentalRequests)
+      .where(
+        and(
+          eq(rentalRequests.listingId, listingId),
+          eq(rentalRequests.renterId, author.id),
+          inArray(rentalRequests.status, ['تایید شده', 'در حال اجاره', 'پایان‌یافته'])
+        )
+      )
+      .limit(1);
+
+    const dateLabel = new Date().toLocaleDateString('fa-IR', {
+      year: 'numeric',
+      month: 'long',
+      day: 'numeric',
+    });
+
+    const { created, avgRating, reviewCount } = await db.transaction(async (tx) => {
+      const [row] = await tx
+        .insert(reviews)
+        .values({
+          listingId,
+          authorId: author.id,
+          authorName: author.fullName,
+          authorInitials: author.avatarInitials,
+          rating: input.rating,
+          comment: input.comment.trim(),
+          verifiedRental: priorRental.length > 0,
+          dateLabel,
+        })
+        .returning();
+
+      // Recompute listing average rating and review count from the
+      // transaction's own view (includes the just-inserted review).
+      const allReviews = await tx
+        .select({ rating: reviews.rating })
+        .from(reviews)
+        .where(eq(reviews.listingId, listingId));
+      const count = allReviews.length;
+      const avg =
+        count > 0
+          ? Number((allReviews.reduce((sum, r) => sum + Number(r.rating), 0) / count).toFixed(1))
+          : 5;
+
+      await tx
+        .update(listings)
+        .set({ rating: avg, reviewCount: count, updatedAt: new Date() })
+        .where(eq(listings.id, listingId));
+
+      if (item.ownerId !== author.id) {
+        await tx.insert(notifications).values({
+          userId: item.ownerId,
+          title: `نظر جدید روی «${item.title}»`,
+          description: `${author.fullName} امتیاز ${input.rating.toLocaleString('fa-IR')} ثبت کرد: ${input.comment.trim().slice(0, 90)}`,
+          type: 'system',
+        });
+      }
+
+      return { created: row, avgRating: avg, reviewCount: count };
+    });
+
+    return {
+      review: {
+        id: `rv-${created.id}`,
+        authorName: created.authorName,
+        authorInitials: created.authorInitials,
+        rating: created.rating,
+        date: created.dateLabel,
+        comment: created.comment,
+        verifiedRental: created.verifiedRental,
+      },
+      rating: avgRating,
+      reviewCount,
+    };
+  } catch (error) {
+    handleDbError('createReviewRecord', error);
+  }
+}
+
+export async function getFavoriteListingIds(userId: number): Promise<string[]> {
+  try {
+    const rows = await db
+      .select({ listingId: favorites.listingId })
+      .from(favorites)
+      .where(eq(favorites.userId, userId));
+    return rows.map((r) => String(r.listingId));
+  } catch (error) {
+    handleDbError('getFavoriteListingIds', error);
+  }
+}
+
+export async function toggleFavoriteRecord(userId: number, listingId: number) {
+  try {
+    const existing = await db
+      .select()
+      .from(favorites)
+      .where(and(eq(favorites.userId, userId), eq(favorites.listingId, listingId)));
+
+    if (existing.length > 0) {
+      await db
+        .delete(favorites)
+        .where(and(eq(favorites.userId, userId), eq(favorites.listingId, listingId)));
+      return { favorited: false };
+    }
+
+    await db.insert(favorites).values({ userId, listingId });
+    return { favorited: true };
+  } catch (error) {
+    handleDbError('toggleFavoriteRecord', error);
+  }
+}
+
+export async function createRentalRequestRecord(
+  renterId: number,
+  input: {
+    listingId: number;
+    startDateLabel: string;
+    endDateLabel: string;
+    days: number;
+    notes?: string;
+  }
+) {
+  try {
+    const [item] = await db.select().from(listings).where(eq(listings.id, input.listingId));
+    if (!item || item.status === 'deleted') return null;
+
+    // Prevent blacklisted users from creating rental requests
+    const [renterRow] = await db.select().from(users).where(eq(users.id, renterId)).limit(1);
+    if (
+      renterRow &&
+      (renterRow.isBlacklisted ||
+        (await isIdentityBlacklisted(renterRow.phone, renterRow.nationalCode)))
+    ) {
+      throw new Error('BLACKLISTED');
+    }
+
+    // Prevent owners from sending a rental request for their own listing
+    if (item.ownerId === renterId) {
+      throw new Error('SELF_REQUEST');
+    }
+
+    // Prevent the same user from submitting duplicate/overlapping requests for the same item on overlapping dates.
+    const existingActiveRequests = await db
+      .select({
+        id: rentalRequests.id,
+        startDateLabel: rentalRequests.startDateLabel,
+        endDateLabel: rentalRequests.endDateLabel,
+        status: rentalRequests.status,
+      })
+      .from(rentalRequests)
+      .where(
+        and(
+          eq(rentalRequests.listingId, item.id),
+          eq(rentalRequests.renterId, renterId),
+          inArray(rentalRequests.status, ['در انتظار تایید', 'تایید شده', 'در حال اجاره'])
+        )
+      );
+
+    for (const existing of existingActiveRequests) {
+      if (
+        doRentalDateRangesOverlap(
+          input.startDateLabel,
+          input.endDateLabel,
+          existing.startDateLabel,
+          existing.endDateLabel
+        )
+      ) {
+        throw new Error('DUPLICATE_DATE_REQUEST');
+      }
+    }
+
+    // Server-authoritative cost calculation (Divar-style: 0% commission from renters; revenue comes from listing fees)
+    const safeDays = Math.max(item.minDays, Math.min(1825, input.days));
+    const itemSpecs = await db
+      .select({ label: listingSpecs.label, value: listingSpecs.value })
+      .from(listingSpecs)
+      .where(eq(listingSpecs.listingId, item.id));
+    const pricingModeSpec = itemSpecs.find((s) => s.label === 'مدل قیمت‌گذاری');
+    const hay = `${item.title} ${item.description}`;
+    const shortStayKeywords = ['سوئیت', 'سوییت', 'اتاق', 'ویلا', 'اقامتگاه', 'بوم‌گردی', 'کلبه', 'پانسیون', 'هتل'];
+    const longTermKeywords = ['خانه', 'خونه', 'آپارتمان', 'زمین', 'مغازه', 'دفتر', 'اداری', 'انبار', 'سوله', 'تجاری', 'باغ', 'واحد مسکونی'];
+    const isLongTerm = pricingModeSpec
+      ? pricingModeSpec.value.includes('ماهانه')
+      : item.categoryId === 'real-estate' &&
+        !shortStayKeywords.some((kw) => hay.includes(kw)) &&
+        longTermKeywords.some((kw) => hay.includes(kw));
+    const effectiveMonthly =
+      item.priceMonthly && Number(item.priceMonthly) > 0
+        ? Number(item.priceMonthly)
+        : Number(item.priceDaily) * 30;
+    let rentalFee = safeDays * Number(item.priceDaily);
+    if (safeDays > 365 && (isLongTerm || item.priceMonthly)) {
+      const years = Math.floor(safeDays / 365);
+      const remDays = safeDays % 365;
+      const remMonths = Math.floor(remDays / 30);
+      const remExtraDays = remDays % 30;
+      const perDayRem = isLongTerm ? Math.round(effectiveMonthly / 30) : Number(item.priceDaily);
+      rentalFee =
+        years * (effectiveMonthly * 12) + remMonths * effectiveMonthly + remExtraDays * perDayRem;
+    } else if (isLongTerm) {
+      const months = Math.floor(safeDays / 30);
+      const remDays = safeDays % 30;
+      rentalFee = months * effectiveMonthly + Math.round((remDays / 30) * effectiveMonthly);
+    } else if (safeDays >= 30 && item.priceMonthly) {
+      rentalFee =
+        Math.floor(safeDays / 30) * Number(item.priceMonthly) +
+        (safeDays % 30) * Number(item.priceDaily);
+    } else if (safeDays >= 7 && item.priceWeekly) {
+      rentalFee =
+        Math.floor(safeDays / 7) * Number(item.priceWeekly) +
+        (safeDays % 7) * Number(item.priceDaily);
+    }
+    const serviceFee = 0;
+    const deposit = Number(item.deposit);
+    const totalEstimated = rentalFee + deposit;
+
+    const contractCode = `EJ-${Date.now().toString().slice(-6)}-${randomBytes(2).toString('hex').toUpperCase()}`;
+    const lateFeePerDay = Math.round(
+      (isLongTerm ? Math.round(effectiveMonthly / 30) : Number(item.priceDaily)) *
+        (Number(item.lateFeeMultiplier) || 1.5)
+    );
+    const guaranteeNote = item.guaranteeType || 'ودیعه نقدی قابل بازگشت';
+
+    const created = await db.transaction(async (tx) => {
+      const [row] = await tx
+        .insert(rentalRequests)
+        .values({
+          listingId: item.id,
+          renterId,
+          ownerId: item.ownerId,
+          startDateLabel: input.startDateLabel,
+          endDateLabel: input.endDateLabel,
+          days: safeDays,
+          rentalFee,
+          serviceFee,
+          deposit,
+          totalEstimated,
+          status: 'در انتظار تایید',
+          notes: input.notes ?? null,
+          contractCode,
+          guaranteeNote,
+          lateFeePerDay,
+        })
+        .returning();
+
+      // Notify both parties cleanly
+      await tx.insert(notifications).values([
+        {
+          userId: item.ownerId,
+          title: `درخواست اجاره جدید برای «${item.title}»`,
+          description: `بازه ${input.startDateLabel} تا ${input.endDateLabel} (${safeDays.toLocaleString('fa-IR')} روز) · کد قرارداد ${contractCode} منتظر بررسی شماست.`,
+          type: 'request',
+        },
+        {
+          userId: renterId,
+          title: 'درخواست اجاره و رسید دیجیتال ثبت شد',
+          description: `درخواست شما برای «${item.title}» با کد قرارداد ${contractCode} در انتظار تایید مالک است.`,
+          type: 'request',
+        },
+      ]);
+
+      return row;
+    });
+
+    return {
+      ...created,
+      listingTitle: item.title,
+      listingImage: Array.isArray(item.images) ? item.images[0] ?? '' : '',
+    };
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      (error.message === 'SELF_REQUEST' ||
+        error.message === 'BLACKLISTED' ||
+        error.message === 'DUPLICATE_DATE_REQUEST')
+    ) {
+      throw error;
+    }
+    handleDbError('createRentalRequestRecord', error);
+  }
+}
+
+export async function getUserRequestsAndNotifications(userId: number) {
+  try {
+    const [reqRows, notifRows] = await Promise.all([
+      db
+        .select()
+        .from(rentalRequests)
+        .where(or(eq(rentalRequests.renterId, userId), eq(rentalRequests.ownerId, userId)))
+        .orderBy(desc(rentalRequests.createdAt)),
+      db
+        .select()
+        .from(notifications)
+        .where(eq(notifications.userId, userId))
+        .orderBy(desc(notifications.createdAt)),
+    ]);
+
+    // Scope counterparty/listing lookups to this user's requests instead of
+    // loading every user and listing row in the database.
+    const listingIds = Array.from(new Set(reqRows.map((r) => r.listingId)));
+    const counterpartyIds = Array.from(
+      new Set(reqRows.map((r) => (r.ownerId === userId ? r.renterId : r.ownerId)))
+    );
+    const [userRows, listingRows, renterRevRows] = await Promise.all([
+      counterpartyIds.length > 0
+        ? db
+            .select({
+              id: users.id,
+              fullName: users.fullName,
+              verified: users.verified,
+              renterRating: users.renterRating,
+              renterReviewCount: users.renterReviewCount,
+            })
+            .from(users)
+            .where(inArray(users.id, counterpartyIds))
+        : [],
+      listingIds.length > 0
+        ? db
+            .select({
+              id: listings.id,
+              title: listings.title,
+              images: listings.images,
+              guaranteeType: listings.guaranteeType,
+            })
+            .from(listings)
+            .where(inArray(listings.id, listingIds))
+        : [],
+      reqRows.length > 0
+        ? db
+            .select({ requestId: renterReviews.requestId })
+            .from(renterReviews)
+            .where(
+              inArray(
+                renterReviews.requestId,
+                reqRows.map((r) => r.id)
+              )
+            )
+        : [],
+    ]);
+
+    const userMap = new Map<number, (typeof userRows)[number]>(
+      userRows.map((u) => [u.id, u] as [number, (typeof userRows)[number]])
+    );
+    const listingMap = new Map<number, (typeof listingRows)[number]>(
+      listingRows.map((l) => [l.id, l] as [number, (typeof listingRows)[number]])
+    );
+    const reviewedRequestIds = new Set(renterRevRows.map((r) => r.requestId));
+
+    const mappedRequests = reqRows.map((r) => {
+      const l = listingMap.get(r.listingId);
+      const isOwner = r.ownerId === userId;
+      const other = userMap.get(isOwner ? r.renterId : r.ownerId);
+      return {
+        id: String(r.id),
+        listingId: String(r.listingId),
+        listingTitle: l?.title ?? 'کالا',
+        listingImage: l && Array.isArray(l.images) ? l.images[0] ?? '' : '',
+        startDateLabel: r.startDateLabel,
+        endDateLabel: r.endDateLabel,
+        days: r.days,
+        rentalFee: Number(r.rentalFee),
+        deposit: Number(r.deposit),
+        totalEstimated: Number(r.totalEstimated),
+        status: r.status,
+        roleView: isOwner ? 'owner' : 'renter',
+        counterpartyName: other?.fullName ?? 'کاربر',
+        counterpartyVerified: Boolean(other?.verified),
+        counterpartyRenterRating: other?.renterRating ?? 5,
+        counterpartyRenterReviewCount: other?.renterReviewCount ?? 0,
+        createdAt: formatRelativeFa(r.createdAt),
+        contractCode: r.contractCode ?? `EJ-${r.id}`,
+        guaranteeNote: r.guaranteeNote ?? l?.guaranteeType ?? 'ودیعه نقدی',
+        lateFeePerDay: Number(r.lateFeePerDay ?? 0),
+        handoverPhotos: Array.isArray(r.handoverPhotos) ? r.handoverPhotos : [],
+        handoverNote: r.handoverNote ?? undefined,
+        handoverConfirmedByOwner: Boolean(r.handoverConfirmedByOwner),
+        handoverConfirmedByRenter: Boolean(r.handoverConfirmedByRenter),
+        handoverConfirmedAt: r.handoverConfirmedAt ? formatRelativeFa(r.handoverConfirmedAt) : undefined,
+        returnPhotos: Array.isArray(r.returnPhotos) ? r.returnPhotos : [],
+        returnNote: r.returnNote ?? undefined,
+        returnConfirmedByOwner: Boolean(r.returnConfirmedByOwner),
+        returnConfirmedByRenter: Boolean(r.returnConfirmedByRenter),
+        returnConfirmedAt: r.returnConfirmedAt ? formatRelativeFa(r.returnConfirmedAt) : undefined,
+        extensionRequestedDays: r.extensionRequestedDays ?? undefined,
+        extensionStatus: r.extensionStatus as 'none' | 'pending' | 'approved' | 'rejected',
+        reminderSent: Boolean(r.reminderSent),
+        renterReviewed: reviewedRequestIds.has(r.id),
+      };
+    });
+
+    const mappedNotifications = notifRows.map((n) => ({
+      id: String(n.id),
+      title: n.title,
+      description: n.description,
+      timeAgo: formatRelativeFa(n.createdAt),
+      read: n.read,
+      type: n.type,
+    }));
+
+    return { requests: mappedRequests, notifications: mappedNotifications };
+  } catch (error) {
+    handleDbError('getUserRequestsAndNotifications', error);
+  }
+}
+
+export async function updateRequestStatusAuthorized(
+  requestId: number,
+  userId: number,
+  nextStatus: string
+) {
+  try {
+    const [existing] = await db
+      .select()
+      .from(rentalRequests)
+      .where(eq(rentalRequests.id, requestId));
+    if (!existing) return null;
+
+    const isOwner = existing.ownerId === userId;
+    const isRenter = existing.renterId === userId;
+    if (!isOwner && !isRenter) {
+      throw new Error('FORBIDDEN');
+    }
+
+    const allowedByOwner: Record<string, string[]> = {
+      'در انتظار تایید': ['تایید شده', 'لغو شده'],
+      'تایید شده': ['در حال اجاره', 'لغو شده'],
+      'در حال اجاره': ['پایان‌یافته'],
+    };
+    const allowedByRenter: Record<string, string[]> = {
+      'در انتظار تایید': ['لغو شده'],
+    };
+
+    const allowedNext = isOwner
+      ? allowedByOwner[existing.status] ?? []
+      : allowedByRenter[existing.status] ?? [];
+
+    if (!allowedNext.includes(nextStatus)) {
+      throw new Error('INVALID_TRANSITION');
+    }
+
+    const updated = await db.transaction(async (tx) => {
+      // Conditional transition: the update only applies from the status we
+      // validated above, so concurrent transitions cannot both succeed
+      // (and the completed-rentals counter cannot double-increment).
+      const [row] = await tx
+        .update(rentalRequests)
+        .set({ status: nextStatus, updatedAt: new Date() })
+        .where(
+          and(eq(rentalRequests.id, requestId), eq(rentalRequests.status, existing.status))
+        )
+        .returning();
+      if (!row) throw new Error('INVALID_TRANSITION');
+
+      if (nextStatus === 'پایان‌یافته') {
+        await tx
+          .update(users)
+          .set({
+            completedRentals: sql`${users.completedRentals} + 1`,
+            updatedAt: new Date(),
+          })
+          .where(inArray(users.id, [existing.ownerId, existing.renterId]));
+      }
+
+      const [item] = await tx
+        .select({ title: listings.title })
+        .from(listings)
+        .where(eq(listings.id, existing.listingId));
+      const counterpartyId = isOwner ? existing.renterId : existing.ownerId;
+      const listingTitle = item?.title ?? 'کالا';
+
+      await tx.insert(notifications).values({
+        userId: counterpartyId,
+        title: `وضعیت درخواست «${listingTitle}» تغییر کرد`,
+        description: `وضعیت جدید: ${nextStatus} (${existing.startDateLabel} تا ${existing.endDateLabel}).`,
+        type: 'request',
+      });
+
+      return row;
+    });
+
+    return updated;
+  } catch (error) {
+    if (error instanceof Error && (error.message === 'FORBIDDEN' || error.message === 'INVALID_TRANSITION')) {
+      throw error;
+    }
+    handleDbError('updateRequestStatusAuthorized', error);
+  }
+}
+
+export async function getUserNotifications(userId: number) {
+  try {
+    const rows = await db
+      .select()
+      .from(notifications)
+      .where(eq(notifications.userId, userId))
+      .orderBy(desc(notifications.createdAt));
+
+    const items = rows.map((n) => ({
+      id: String(n.id),
+      title: n.title,
+      description: n.description,
+      timeAgo: formatRelativeFa(n.createdAt),
+      createdAt: n.createdAt.toISOString(),
+      read: n.read,
+      type: n.type,
+    }));
+
+    return {
+      notifications: items,
+      unreadCount: items.filter((n) => !n.read).length,
+    };
+  } catch (error) {
+    handleDbError('getUserNotifications', error);
+  }
+}
+
+export async function markAllNotificationsRead(userId: number) {
+  try {
+    await db
+      .update(notifications)
+      .set({ read: true })
+      .where(eq(notifications.userId, userId));
+  } catch (error) {
+    handleDbError('markAllNotificationsRead', error);
+  }
+}
+
+export async function markNotificationReadAuthorized(notificationId: number, userId: number) {
+  try {
+    const [updated] = await db
+      .update(notifications)
+      .set({ read: true })
+      .where(and(eq(notifications.id, notificationId), eq(notifications.userId, userId)))
+      .returning();
+    return updated ?? null;
+  } catch (error) {
+    handleDbError('markNotificationReadAuthorized', error);
+  }
+}
+
+export async function getOrCreateConversationRecord(userId: number, listingId: number) {
+  try {
+    const [item] = await db.select().from(listings).where(eq(listings.id, listingId));
+    if (!item) return null;
+
+    const existing = await db
+      .select()
+      .from(conversations)
+      .where(
+        and(
+          eq(conversations.listingId, listingId),
+          eq(conversations.renterId, userId),
+          eq(conversations.ownerId, item.ownerId)
+        )
+      );
+
+    if (existing.length > 0) return existing[0];
+    if (item.status === 'deleted') return null;
+
+    // Race-safe insert: conversations_unique_idx (listingId, renterId,
+    // ownerId) arbitrates concurrent creates; on conflict we re-read the
+    // winner's row instead of failing with a unique-violation 500.
+    const [created] = await db
+      .insert(conversations)
+      .values({
+        listingId,
+        renterId: userId,
+        ownerId: item.ownerId,
+      })
+      .onConflictDoNothing({
+        target: [conversations.listingId, conversations.renterId, conversations.ownerId],
+      })
+      .returning();
+
+    if (created) return created;
+
+    const [winner] = await db
+      .select()
+      .from(conversations)
+      .where(
+        and(
+          eq(conversations.listingId, listingId),
+          eq(conversations.renterId, userId),
+          eq(conversations.ownerId, item.ownerId)
+        )
+      )
+      .limit(1);
+    return winner ?? null;
+  } catch (error) {
+    handleDbError('getOrCreateConversationRecord', error);
+  }
+}
+
+export async function getUserConversations(userId: number) {
+  try {
+    const convRows = await db
+      .select()
+      .from(conversations)
+      .where(or(eq(conversations.renterId, userId), eq(conversations.ownerId, userId)))
+      .orderBy(desc(conversations.lastMessageAt));
+
+    if (convRows.length === 0) return [];
+
+    const convIds = convRows.map((c) => c.id);
+    const listingIds = Array.from(new Set(convRows.map((c) => c.listingId)));
+    const otherIds = Array.from(
+      new Set(convRows.map((c) => (c.renterId === userId ? c.ownerId : c.renterId)))
+    );
+    const [msgRows, userRows, listingRows] = await Promise.all([
+      db
+        .select()
+        .from(messages)
+        .where(inArray(messages.conversationId, convIds))
+        .orderBy(asc(messages.createdAt)),
+      db
+        .select({
+          id: users.id,
+          fullName: users.fullName,
+          avatarInitials: users.avatarInitials,
+          verified: users.verified,
+        })
+        .from(users)
+        .where(inArray(users.id, otherIds)),
+      db
+        .select({
+          id: listings.id,
+          title: listings.title,
+          priceDaily: listings.priceDaily,
+          images: listings.images,
+          artType: listings.artType,
+        })
+        .from(listings)
+        .where(inArray(listings.id, listingIds)),
+    ]);
+
+    const userMap = new Map(userRows.map((u) => [u.id, u]));
+    const listingMap = new Map(listingRows.map((l) => [l.id, l]));
+
+    const messagesByConversation = new Map<number, typeof msgRows>();
+    const unreadByConversation = new Map<number, number>();
+    for (const m of msgRows) {
+      const bucket = messagesByConversation.get(m.conversationId) ?? [];
+      bucket.push(m);
+      messagesByConversation.set(m.conversationId, bucket);
+      // Real unread count: messages from the other party not yet read.
+      if (m.senderId !== userId && !m.readAt) {
+        unreadByConversation.set(
+          m.conversationId,
+          (unreadByConversation.get(m.conversationId) ?? 0) + 1
+        );
+      }
+    }
+
+    return convRows.map((c) => {
+      const l = listingMap.get(c.listingId);
+      const otherId = c.renterId === userId ? c.ownerId : c.renterId;
+      const other = userMap.get(otherId);
+      const cMsgs = (messagesByConversation.get(c.id) ?? []).map((m) => ({
+          id: String(m.id),
+          sender: m.senderId === userId ? 'me' : 'other',
+          text: m.text ?? undefined,
+          imageUrl: m.imageUrl ?? undefined,
+          isRentalShortcut: m.isRentalShortcut,
+          isRead: Boolean(m.readAt),
+          timestamp: m.createdAt.toLocaleTimeString('fa-IR', {
+            hour: '2-digit',
+            minute: '2-digit',
+          }),
+        }));
+
+      return {
+        id: String(c.id),
+        listingId: String(c.listingId),
+        listingTitle: l?.title ?? 'کالا',
+        listingPriceDaily: l ? Number(l.priceDaily) : 0,
+        listingImage: l && Array.isArray(l.images) ? l.images[0] ?? '' : '',
+        listingArtType: l?.artType ?? 'camera',
+        otherOwnerId: String(otherId),
+        otherName: other?.fullName ?? 'کاربر',
+        otherInitials: other?.avatarInitials ?? 'کا',
+        otherVerified: other?.verified ?? false,
+        otherOnline: true,
+        unreadCount: unreadByConversation.get(c.id) ?? 0,
+        lastMessageAt: formatRelativeFa(c.lastMessageAt),
+        messages: cMsgs,
+      };
+    });
+  } catch (error) {
+    handleDbError('getUserConversations', error);
+  }
+}
+
+export async function addMessageRecord(
+  conversationId: number,
+  senderId: number,
+  payload: { text?: string; imageUrl?: string; isRentalShortcut?: boolean }
+) {
+  try {
+    const [conv] = await db
+      .select()
+      .from(conversations)
+      .where(eq(conversations.id, conversationId));
+    if (!conv) return null;
+    if (conv.renterId !== senderId && conv.ownerId !== senderId) {
+      throw new Error('FORBIDDEN');
+    }
+
+    const safeImage =
+      payload.imageUrl && isSafeImageUrl(payload.imageUrl) ? payload.imageUrl.trim() : null;
+    const safeText = payload.text?.trim() || null;
+    if (!safeText && !safeImage) {
+      throw new Error('EMPTY_MESSAGE');
+    }
+
+    const created = await db.transaction(async (tx) => {
+      const [row] = await tx
+        .insert(messages)
+        .values({
+          conversationId,
+          senderId,
+          text: safeText,
+          imageUrl: safeImage,
+          isRentalShortcut: Boolean(payload.isRentalShortcut),
+        })
+        .returning();
+
+      await tx
+        .update(conversations)
+        .set({ lastMessageAt: new Date() })
+        .where(eq(conversations.id, conversationId));
+
+      const recipientId = conv.renterId === senderId ? conv.ownerId : conv.renterId;
+      const [senderRow, listingRow] = await Promise.all([
+        tx.select({ fullName: users.fullName }).from(users).where(eq(users.id, senderId)).limit(1),
+        tx.select({ title: listings.title }).from(listings).where(eq(listings.id, conv.listingId)).limit(1),
+      ]);
+      await tx.insert(notifications).values({
+        userId: recipientId,
+        title: `پیام جدید از ${senderRow[0]?.fullName ?? 'کاربر'}`,
+        description: safeText
+          ? `${listingRow[0]?.title ? `«${listingRow[0].title}»: ` : ''}${safeText.slice(0, 100)}`
+          : `یک تصویر درباره «${listingRow[0]?.title ?? 'آگهی'}» ارسال شد.`,
+        type: 'message',
+      });
+
+      return row;
+    });
+
+    return created;
+  } catch (error) {
+    if (error instanceof Error && (error.message === 'FORBIDDEN' || error.message === 'EMPTY_MESSAGE')) {
+      throw error;
+    }
+    handleDbError('addMessageRecord', error);
+  }
+}
+
+
+/**
+ * Marks all messages sent by the other participant as read for this user.
+ * Returns the number of messages updated, or null when the conversation
+ * does not exist. Throws FORBIDDEN for non-participants.
+ */
+export async function markConversationReadForUser(conversationId: number, userId: number) {
+  try {
+    const [conv] = await db
+      .select()
+      .from(conversations)
+      .where(eq(conversations.id, conversationId))
+      .limit(1);
+    if (!conv) return null;
+    if (conv.renterId !== userId && conv.ownerId !== userId) {
+      throw new Error('FORBIDDEN');
+    }
+
+    const updated = await db
+      .update(messages)
+      .set({ readAt: new Date() })
+      .where(
+        and(
+          eq(messages.conversationId, conversationId),
+          ne(messages.senderId, userId),
+          isNull(messages.readAt)
+        )
+      )
+      .returning({ id: messages.id });
+    return updated.length;
+  } catch (error) {
+    if (error instanceof Error && error.message === 'FORBIDDEN') throw error;
+    handleDbError('markConversationReadForUser', error);
+  }
+}
+
+export async function createSafetyReportRecord(
+  reporterId: number | null,
+  input: { reportType: 'listing' | 'user' | 'dispute'; targetRef?: string; description: string }
+) {
+  try {
+    const [created] = await db
+      .insert(safetyReports)
+      .values({
+        reporterId,
+        reportType: input.reportType,
+        targetRef: input.targetRef ?? null,
+        description: input.description,
+      })
+      .returning();
+
+    if (reporterId) {
+      await db.insert(notifications).values({
+        userId: reporterId,
+        title: 'گزارش امنیتی شما ثبت شد',
+        description: input.targetRef
+          ? `گزارش مربوط به «${input.targetRef}» در صف بررسی پشتیبانی قرار گرفت.`
+          : 'گزارش شما در صف بررسی پشتیبانی قرار گرفت.',
+        type: 'safety',
+      });
+    }
+
+    // Auto-pause listing if open/reviewing safety reports hit configured threshold
+    if (input.reportType === 'listing' && input.targetRef?.trim()) {
+      const settings = await getMonetizationSettingsRow();
+      const threshold = Math.max(0, Number(settings.autoPauseReportThreshold ?? 3));
+      if (threshold > 0) {
+        const ref = input.targetRef.trim();
+        const idMatch = ref.match(/(?:listing\/|#)?(\d+)/);
+        const candidateId = idMatch ? Number(idMatch[1]) : NaN;
+        const [targetListing] = Number.isInteger(candidateId) && candidateId > 0
+          ? await db.select().from(listings).where(eq(listings.id, candidateId)).limit(1)
+          : await db.select().from(listings).where(eq(listings.title, ref)).limit(1);
+
+        if (targetListing && targetListing.status === 'active') {
+          const allListingReports = await db
+            .select({ id: safetyReports.id, targetRef: safetyReports.targetRef, status: safetyReports.status })
+            .from(safetyReports)
+            .where(eq(safetyReports.reportType, 'listing'));
+
+          const matchingCount = allListingReports.filter((r) => {
+            if (r.status === 'resolved' || !r.targetRef) return false;
+            const m = r.targetRef.match(/(?:listing\/|#)?(\d+)/);
+            if (m && Number(m[1]) === targetListing.id) return true;
+            return r.targetRef.trim() === targetListing.title.trim();
+          }).length;
+
+          if (matchingCount >= threshold) {
+            await db
+              .update(listings)
+              .set({ status: 'paused', updatedAt: new Date() })
+              .where(eq(listings.id, targetListing.id));
+
+            await db.insert(notifications).values({
+              userId: targetListing.ownerId,
+              title: `توقف موقت آگهی «${targetListing.title}» جهت بررسی`,
+              description: `به دلیل دریافت ${matchingCount.toLocaleString('fa-IR')} گزارش کاربری، آگهی شما به‌صورت موقت متوقف شد تا توسط مدیر سایت بررسی شود.`,
+              type: 'safety',
+            });
+
+            const admins = await db.select({ id: users.id }).from(users).where(eq(users.isAdmin, true));
+            for (const admin of admins) {
+              await db.insert(notifications).values({
+                userId: admin.id,
+                title: `توقف خودکار آگهی پرگزارش: ${targetListing.title}`,
+                description: `آگهی #${targetListing.id} با رسیدن به ${matchingCount.toLocaleString('fa-IR')} گزارش تخلف به‌صورت خودکار متوقف شد و نیازمند بررسی شماست.`,
+                type: 'safety',
+              });
+            }
+          }
+        }
+      }
+    }
+
+    return created;
+  } catch (error) {
+    handleDbError('createSafetyReportRecord', error);
+  }
+}
+
+export async function getUserSafetyReports(userId: number) {
+  try {
+    const rows = await db
+      .select()
+      .from(safetyReports)
+      .where(eq(safetyReports.reporterId, userId))
+      .orderBy(desc(safetyReports.createdAt));
+
+    return rows.map((r) => ({
+      id: String(r.id),
+      reportType: r.reportType as 'listing' | 'user' | 'dispute',
+      targetRef: r.targetRef ?? undefined,
+      description: r.description,
+      status: r.status as 'open' | 'reviewing' | 'resolved',
+      createdAt: formatRelativeFa(r.createdAt),
+    }));
+  } catch (error) {
+    handleDbError('getUserSafetyReports', error);
+  }
+}
+
+export async function createOtpChallenge(phone: string, codeHash: string, expiresAt: Date) {
+  try {
+    const [created] = await db
+      .insert(otpCodes)
+      .values({
+        phone,
+        codeHash,
+        expiresAt,
+        createdAt: new Date(),
+      })
+      .returning();
+    return created;
+  } catch (error) {
+    handleDbError('createOtpChallenge', error);
+  }
+}
+
+export async function getLatestOtpForPhone(phone: string) {
+  try {
+    const [latest] = await db
+      .select()
+      .from(otpCodes)
+      .where(eq(otpCodes.phone, phone))
+      .orderBy(desc(otpCodes.id))
+      .limit(1);
+    return latest ?? null;
+  } catch (error) {
+    handleDbError('getLatestOtpForPhone', error);
+  }
+}
+
+export async function deleteOtpChallenge(id: number) {
+  try {
+    await db.delete(otpCodes).where(eq(otpCodes.id, id));
+  } catch (error) {
+    handleDbError('deleteOtpChallenge', error);
+  }
+}
+
+export type OtpVerifyResult = 'OK' | 'NOT_FOUND' | 'EXPIRED' | 'MAX_ATTEMPTS' | 'INVALID';
+
+export async function consumeValidOtpChallenge(
+  phone: string,
+  verifyFn: (storedHash: string) => boolean
+): Promise<OtpVerifyResult> {
+  try {
+    const [latest] = await db
+      .select()
+      .from(otpCodes)
+      .where(and(eq(otpCodes.phone, phone), eq(otpCodes.consumed, false)))
+      .orderBy(desc(otpCodes.id))
+      .limit(1);
+
+    if (!latest) return 'NOT_FOUND';
+    if (latest.expiresAt.getTime() < Date.now()) return 'EXPIRED';
+    if (latest.attempts >= 5) return 'MAX_ATTEMPTS';
+
+    if (!verifyFn(latest.codeHash)) {
+      const nextAttempts = latest.attempts + 1;
+      await db
+        .update(otpCodes)
+        .set({ attempts: nextAttempts })
+        .where(eq(otpCodes.id, latest.id));
+      return nextAttempts >= 5 ? 'MAX_ATTEMPTS' : 'INVALID';
+    }
+
+    const updated = await db
+      .update(otpCodes)
+      .set({ consumed: true })
+      .where(and(eq(otpCodes.id, latest.id), eq(otpCodes.consumed, false)))
+      .returning();
+
+    return updated.length > 0 ? 'OK' : 'INVALID';
+  } catch (error) {
+    handleDbError('consumeValidOtpChallenge', error);
+  }
+}
+
+export async function createUserSession(
+  userId: number,
+  tokenHash: string,
+  expiresAt: Date,
+  userAgent?: string
+) {
+  try {
+    // Prune expired sessions for this user to keep the table compact
+    await db
+      .delete(userSessions)
+      .where(and(eq(userSessions.userId, userId), lt(userSessions.expiresAt, new Date())));
+
+    const safeUa = userAgent ? userAgent.slice(0, 240) : null;
+    const [created] = await db
+      .insert(userSessions)
+      .values({
+        userId,
+        tokenHash,
+        userAgent: safeUa,
+        expiresAt,
+      })
+      .returning();
+    return created;
+  } catch (error) {
+    handleDbError('createUserSession', error);
+  }
+}
+
+export async function findValidUserSession(tokenHash: string) {
+  try {
+    const now = new Date();
+    const rows = await db
+      .select({
+        sessionId: userSessions.id,
+        expiresAt: userSessions.expiresAt,
+        lastSeenAt: userSessions.lastSeenAt,
+        user: users,
+      })
+      .from(userSessions)
+      .innerJoin(users, eq(userSessions.userId, users.id))
+      .where(
+        and(
+          eq(userSessions.tokenHash, tokenHash),
+          isNull(userSessions.revokedAt),
+          gt(userSessions.expiresAt, now)
+        )
+      )
+      .limit(1);
+
+    const row = rows[0];
+    if (!row) return null;
+
+    // Throttle lastSeenAt updates to once per hour to avoid excess DB writes
+    if (now.getTime() - row.lastSeenAt.getTime() > 60 * 60 * 1000) {
+      await db
+        .update(userSessions)
+        .set({ lastSeenAt: now })
+        .where(eq(userSessions.id, row.sessionId));
+    }
+
+    return row;
+  } catch (error) {
+    handleDbError('findValidUserSession', error);
+  }
+}
+
+export async function revokeUserSessionByHash(tokenHash: string) {
+  try {
+    await db
+      .update(userSessions)
+      .set({ revokedAt: new Date() })
+      .where(and(eq(userSessions.tokenHash, tokenHash), isNull(userSessions.revokedAt)));
+  } catch (error) {
+    handleDbError('revokeUserSessionByHash', error);
+  }
+}
+
+export async function revokeAllUserSessionsForUser(userId: number) {
+  try {
+    await db
+      .update(userSessions)
+      .set({ revokedAt: new Date() })
+      .where(and(eq(userSessions.userId, userId), isNull(userSessions.revokedAt)));
+  } catch (error) {
+    handleDbError('revokeAllUserSessionsForUser', error);
+  }
+}
