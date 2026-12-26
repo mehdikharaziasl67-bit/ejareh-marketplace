@@ -9,6 +9,8 @@ import {
 import { addDays, formatJalaliFull, parseJalaliLabel } from '../utils/jalali.ts';
 import { evaluateListingModeration } from '../lib/autoModeration.ts';
 import {
+  DEFAULT_PELLE_DAYS,
+  MAX_PELLE_DAYS,
   computeCappedPromotionEnd,
   getQuotaEndsAt,
   getRemainingListingFreeCount,
@@ -138,7 +140,7 @@ export async function updateMonetizationSettingsRow(patch: {
       ...(patch.ladderFee !== undefined ? { ladderFee: patch.ladderFee } : {}),
       ...(patch.pelleFee !== undefined ? { pelleFee: patch.pelleFee } : {}),
       ...(patch.pelleDays !== undefined
-        ? { pelleDays: Math.max(1, Math.min(30, Math.round(patch.pelleDays))) }
+        ? { pelleDays: Math.max(1, Math.min(MAX_PELLE_DAYS, Math.round(patch.pelleDays))) }
         : {}),
       ...(patch.urgentFee !== undefined ? { urgentFee: patch.urgentFee } : {}),
       ...(patch.renewFee !== undefined ? { renewFee: patch.renewFee } : {}),
@@ -1067,7 +1069,7 @@ async function applyPaidOrderEffectsTx(
 
   const settings = await getMonetizationSettingsRow();
   const validityDays = Math.max(7, settings.listingValidityDays || 30);
-  const pelleDays = Math.max(1, settings.pelleDays || 3);
+  const pelleDays = Math.max(1, Math.min(MAX_PELLE_DAYS, settings.pelleDays || DEFAULT_PELLE_DAYS));
   const now = new Date();
   const expiry = new Date(now.getTime() + validityDays * 86_400_000);
 
@@ -2265,7 +2267,7 @@ export async function adminUpdateListing(
   }
 ) {
   const settings = await getMonetizationSettingsRow();
-  const pelleDays = Math.max(1, settings.pelleDays || 3);
+  const pelleDays = Math.max(1, Math.min(MAX_PELLE_DAYS, settings.pelleDays || DEFAULT_PELLE_DAYS));
   const now = new Date();
   let nextExpiresAt: Date | undefined;
   if (patch.extendDays && patch.extendDays > 0) {

@@ -10,6 +10,8 @@
  */
 export const FREE_LISTING_WINDOW_DAYS = 30;
 export const FREE_PELLE_WINDOW_DAYS = 365;
+export const DEFAULT_PELLE_DAYS = 5;
+export const MAX_PELLE_DAYS = 5;
 const MS_PER_DAY = 86_400_000;
 
 export interface FreeQuotaPolicy {

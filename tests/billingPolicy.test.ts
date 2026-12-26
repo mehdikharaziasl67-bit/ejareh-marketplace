@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import {
+  DEFAULT_PELLE_DAYS,
   FREE_LISTING_WINDOW_DAYS,
   FREE_PELLE_WINDOW_DAYS,
+  MAX_PELLE_DAYS,
   computeCappedPromotionEnd,
   getFreeListingEndsAt,
   getFreePelleEndsAt,
@@ -22,6 +24,8 @@ describe('billingPolicy', () => {
   test('window constants are 30 days (first month) and 365 days (first year)', () => {
     assert.equal(FREE_LISTING_WINDOW_DAYS, 30);
     assert.equal(FREE_PELLE_WINDOW_DAYS, 365);
+    assert.equal(DEFAULT_PELLE_DAYS, 5);
+    assert.equal(MAX_PELLE_DAYS, 5);
   });
 
   test('first-month free listing is active during first 30 days only', () => {

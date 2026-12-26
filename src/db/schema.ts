@@ -367,7 +367,7 @@ export const monetizationSettings = pgTable('monetization_settings', {
   longTermListingFee: bigint('long_term_listing_fee', { mode: 'number' }).notNull().default(120000),
   ladderFee: bigint('ladder_fee', { mode: 'number' }).notNull().default(25000),
   pelleFee: bigint('pelle_fee', { mode: 'number' }).notNull().default(65000),
-  pelleDays: integer('pelle_days').notNull().default(3),
+  pelleDays: integer('pelle_days').notNull().default(5),
   urgentFee: bigint('urgent_fee', { mode: 'number' }).notNull().default(45000),
   renewFee: bigint('renew_fee', { mode: 'number' }).notNull().default(30000),
   proPackagePrice: bigint('pro_package_price', { mode: 'number' }).notNull().default(290000),

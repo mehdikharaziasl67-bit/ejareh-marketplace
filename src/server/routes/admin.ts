@@ -82,7 +82,7 @@ export function registerAdminRoutes(app: Express): void {
       longTermListingFee: z.number().int().min(0).max(10_000_000).optional(),
       ladderFee: z.number().int().min(0).max(10_000_000).optional(),
       pelleFee: z.number().int().min(0).max(10_000_000).optional(),
-      pelleDays: z.number().int().min(1).max(30).optional(),
+      pelleDays: z.number().int().min(1).max(5).optional(),
       urgentFee: z.number().int().min(0).max(10_000_000).optional(),
       renewFee: z.number().int().min(0).max(10_000_000).optional(),
       proPackagePrice: z.number().int().min(0).max(50_000_000).optional(),

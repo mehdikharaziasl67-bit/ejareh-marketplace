@@ -997,7 +997,7 @@ export const BillingAndPromotionPanel: React.FC<BillingAndPromotionPanelProps> =
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="font-bold text-base">ارتقای آگهی‌های شما (پله، نردبان، فوری و تمدید)</h3>
           <span className="text-[11px] text-slate-500 tabular-nums">
-            پله ({toPersianDigits(settings?.pelleDays ?? 3)} روزه): {formatToman(settings?.pelleFee ?? 65_000)} · نردبان: {formatToman(settings?.ladderFee ?? 25_000)} · فوری: {formatToman(settings?.urgentFee ?? 45_000)} · تمدید: {formatToman(settings?.renewFee ?? 30_000)}
+            پله ({toPersianDigits(Math.min(5, Math.max(1, settings?.pelleDays ?? 5)))} روزه): {formatToman(settings?.pelleFee ?? 65_000)} · نردبان: {formatToman(settings?.ladderFee ?? 25_000)} · فوری: {formatToman(settings?.urgentFee ?? 45_000)} · تمدید: {formatToman(settings?.renewFee ?? 30_000)}
           </span>
         </div>
         <p className="text-[11px] text-slate-500">

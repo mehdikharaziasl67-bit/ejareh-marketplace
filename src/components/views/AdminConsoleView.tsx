@@ -865,7 +865,7 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                     ['longTermListingFee', 'هزینه ثبت خانه/زمین بلندمدت (تومان)'],
                     ['ladderFee', 'هزینه نردبان آگهی (تومان)'],
                     ['pelleFee', 'هزینه پله آگهی (تومان)'],
-                    ['pelleDays', 'مدت ثابت‌ماندن پله (روز)'],
+                    ['pelleDays', 'مدت ثابت‌ماندن پله (۱ تا ۵ روز)'],
                     ['urgentFee', 'هزینه نشان فوری ۷ روزه (تومان)'],
                     ['renewFee', 'هزینه تمدید آگهی (تومان)'],
                     ['proPackagePrice', 'قیمت بسته حرفه‌ای ۱۰ آگهی (تومان)'],
@@ -879,12 +879,18 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                     <span className="font-semibold text-slate-700 dark:text-slate-300">{label}</span>
                     <input
                       type="number"
-                      min={0}
+                      min={key === 'pelleDays' ? 1 : 0}
+                      max={key === 'pelleDays' ? 5 : undefined}
                       value={settingsForm[key] ?? 0}
                       onChange={(e) =>
-                        setSettingsForm((prev) =>
-                          prev ? { ...prev, [key]: Math.max(0, Number(e.target.value) || 0) } : prev
-                        )
+                        setSettingsForm((prev) => {
+                          if (!prev) return prev;
+                          const raw = Math.max(0, Number(e.target.value) || 0);
+                          return {
+                            ...prev,
+                            [key]: key === 'pelleDays' ? Math.max(1, Math.min(5, Math.round(raw))) : raw,
+                          };
+                        })
                       }
                       className="w-full h-10 px-3 rounded-xl bg-slate-50 dark:bg-slate-900 border border-[#E2E8F0] dark:border-[#1E293B] outline-none tabular-nums focus:border-[#14B8A6]"
                     />
