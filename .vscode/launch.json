@@ -2,6 +2,11 @@
   "version": "0.2.0",
   "configurations": [
     {
+      "name": "شبیه‌ساز اندروید — بک‌اند لوکال (پیش‌فرض 10.0.2.2:4000)",
+      "request": "launch",
+      "type": "dart"
+    },
+    {
       "name": "گوشی واقعی — حالت دمو / تست آفلاین (بدون بک‌اند)",
       "request": "launch",
       "type": "dart",
