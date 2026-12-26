@@ -20,9 +20,18 @@ export async function GET(req: Request) {
     const page = parseIntParam(searchParams.get('page'));
     const limitRaw = parseIntParam(searchParams.get('limit'));
     const paginated = page !== undefined || limitRaw !== undefined;
-    const sort = (['newest', 'cheapest', 'popular', 'highest-rated'] as const).find(
-      (s) => s === strParam(searchParams.get('sort'))
-    );
+    const sort = (
+      [
+        'priority',
+        'urgent',
+        'pelle',
+        'ladder',
+        'newest',
+        'cheapest',
+        'popular',
+        'highest-rated',
+      ] as const
+    ).find((s) => s === strParam(searchParams.get('sort')));
 
     const idsRaw = strParam(searchParams.get('ids'));
     const ids = idsRaw

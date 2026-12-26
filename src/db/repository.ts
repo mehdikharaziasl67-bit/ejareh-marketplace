@@ -203,7 +203,7 @@ export interface MarketplaceQueryParams {
   verifiedOnly?: boolean;
   condition?: string;
   rentalUnit?: string;
-  sort?: 'newest' | 'cheapest' | 'popular' | 'highest-rated';
+  sort?: import('../types/marketplace').SearchSortKey;
   page?: number;
   limit?: number;
   ids?: number[];
@@ -473,6 +473,9 @@ function buildMarketplaceConditions(params: MarketplaceQueryParams) {
 function buildMarketplaceOrder(sort?: MarketplaceQueryParams['sort']) {
   const isActiveUrgent = sql`(${listings.isUrgent} = true AND (${listings.urgentUntil} IS NULL OR ${listings.urgentUntil} > NOW()))`;
   const isActivePelle = sql`(${listings.pelleUntil} IS NOT NULL AND ${listings.pelleUntil} > NOW())`;
+  const urgentFirstAsc = sql`CASE WHEN ${isActiveUrgent} THEN 0 ELSE 1 END ASC`;
+  const pelleFirstAsc = sql`CASE WHEN ${isActivePelle} THEN 0 ELSE 1 END ASC`;
+  const hasLadderFirstAsc = sql`CASE WHEN ${listings.ladderedAt} IS NOT NULL THEN 0 ELSE 1 END ASC`;
   // Home & default marketplace priority:
   // 0: urgent + pelle, 1: urgent, 2: pelle, 3: normal (laddered/newest)
   const promotionRankAsc = sql`CASE
@@ -483,14 +486,21 @@ function buildMarketplaceOrder(sort?: MarketplaceQueryParams['sort']) {
   END ASC`;
   const ladderDesc = sql`COALESCE(${listings.ladderedAt}, ${listings.createdAt}) DESC`;
   switch (sort) {
+    case 'urgent':
+      return [urgentFirstAsc, pelleFirstAsc, ladderDesc, desc(listings.id)];
+    case 'pelle':
+      return [pelleFirstAsc, urgentFirstAsc, ladderDesc, desc(listings.id)];
+    case 'ladder':
+      return [hasLadderFirstAsc, ladderDesc, promotionRankAsc, desc(listings.id)];
+    case 'newest':
+      return [desc(listings.createdAt), desc(listings.id)];
     case 'cheapest':
       return [asc(listings.priceDaily), promotionRankAsc, ladderDesc, desc(listings.id)];
     case 'popular':
       return [desc(listings.reviewCount), promotionRankAsc, ladderDesc, desc(listings.id)];
     case 'highest-rated':
       return [desc(listings.rating), promotionRankAsc, ladderDesc, desc(listings.id)];
-    case 'newest':
-      return [promotionRankAsc, desc(listings.isNew), ladderDesc, desc(listings.id)];
+    case 'priority':
     default:
       return [
         promotionRankAsc,

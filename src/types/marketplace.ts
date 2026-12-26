@@ -33,7 +33,37 @@ export type CategoryId =
   | 'office'
   | 'other';
 
-export type SearchSortKey = 'newest' | 'cheapest' | 'popular' | 'highest-rated';
+export type SearchSortKey =
+  | 'priority'
+  | 'urgent'
+  | 'pelle'
+  | 'ladder'
+  | 'newest'
+  | 'cheapest'
+  | 'popular'
+  | 'highest-rated';
+
+export const SEARCH_SORT_KEYS: readonly SearchSortKey[] = [
+  'priority',
+  'urgent',
+  'pelle',
+  'ladder',
+  'newest',
+  'cheapest',
+  'popular',
+  'highest-rated',
+] as const;
+
+export const SEARCH_SORT_OPTIONS: readonly { value: SearchSortKey; label: string }[] = [
+  { value: 'priority', label: 'پیش‌فرض (فوری، پله، نردبان)' },
+  { value: 'urgent', label: 'فوری' },
+  { value: 'pelle', label: 'پله' },
+  { value: 'ladder', label: 'نردبان‌شده' },
+  { value: 'newest', label: 'جدیدترین' },
+  { value: 'cheapest', label: 'ارزان‌ترین' },
+  { value: 'popular', label: 'محبوب‌ترین' },
+  { value: 'highest-rated', label: 'بیشترین امتیاز' },
+] as const;
 
 /**
  * Full filter state of the search-results view. The app shells keep a copy
@@ -92,7 +122,7 @@ export const DEFAULT_ADVANCED_SEARCH_FILTERS: Omit<
   verifiedOnly: false,
   condition: 'all',
   availableDate: '',
-  sortBy: 'newest',
+  sortBy: 'priority',
   viewMode: 'grid',
   page: 1,
 };
