@@ -200,6 +200,27 @@ export const AdminListingsQueue: React.FC<AdminListingsQueueProps> = ({
   const [riskFilter, setRiskFilter] = useState<'all' | 'risky'>('all');
   const [sortBy, setSortBy] = useState<'newest' | 'risk' | 'reports'>('newest');
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [reportCategory, setReportCategory] = useState<'all' | 'abuse' | 'support' | 'feedback'>('all');
+
+  const classifyReport = (rep: AdminOverviewPayload['reports'][number]): 'abuse' | 'support' | 'feedback' => {
+    const ref = (rep.targetRef || '').trim();
+    if (ref.startsWith('بازخورد')) return 'feedback';
+    if (ref.startsWith('پشتیبانی') || ref.includes('تماس با پشتیبانی')) return 'support';
+    return 'abuse';
+  };
+
+  const reportCounts = useMemo(() => {
+    const counts = { all: reports.length, abuse: 0, support: 0, feedback: 0 };
+    for (const r of reports) {
+      counts[classifyReport(r)] += 1;
+    }
+    return counts;
+  }, [reports]);
+
+  const filteredReports = useMemo(
+    () => (reportCategory === 'all' ? reports : reports.filter((r) => classifyReport(r) === reportCategory)),
+    [reports, reportCategory]
+  );
 
   const availableCities = useMemo(
     () => Array.from(new Set(listings.map((l) => l.city).filter(Boolean))).sort((a, b) => a.localeCompare(b, 'fa')),
@@ -1028,40 +1049,79 @@ export const AdminListingsQueue: React.FC<AdminListingsQueueProps> = ({
         )}
       </div>
 
-      {/* SAFETY REPORTS SECTION */}
+      {/* SAFETY REPORTS / SUPPORT TICKETS / SITE & APP FEEDBACK SECTION */}
       <div
         id="admin-reports-section"
         ref={reportsRef}
         className="space-y-3 pt-4 border-t border-[#E2E8F0] dark:border-[#1E293B] scroll-mt-24"
       >
-        <h3 className="font-bold text-sm flex items-center gap-2">
-          <ShieldAlert className="w-4 h-4 text-rose-500" />
-          <span>گزارش‌های تخلف و اختلاف ({toPersianDigits(reports.length)})</span>
-        </h3>
-        {reports.length === 0 ? (
-          <p className="text-xs text-slate-500">گزارشی ثبت نشده است.</p>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h3 className="font-bold text-sm flex items-center gap-2">
+            <ShieldAlert className="w-4 h-4 text-rose-500" />
+            <span>گزارش‌های تخلف، پشتیبانی و انتقادات ({toPersianDigits(reports.length)})</span>
+          </h3>
+          <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+            {[
+              { id: 'all' as const, label: 'همه', count: reportCounts.all },
+              { id: 'abuse' as const, label: 'تخلف و اختلاف', count: reportCounts.abuse },
+              { id: 'support' as const, label: 'پشتیبانی', count: reportCounts.support },
+              { id: 'feedback' as const, label: 'انتقادات و پیشنهادات', count: reportCounts.feedback },
+            ].map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setReportCategory(tab.id)}
+                className={`px-3 py-1.5 rounded-xl border font-semibold transition-colors cursor-pointer ${
+                  reportCategory === tab.id
+                    ? 'bg-[#0F766E] text-white border-[#0F766E] dark:bg-[#14B8A6] dark:border-[#14B8A6]'
+                    : 'bg-white dark:bg-[#111827] text-slate-600 dark:text-slate-300 border-[#E2E8F0] dark:border-[#1E293B] hover:border-[#14B8A6]'
+                }`}
+              >
+                {tab.label} ({toPersianDigits(tab.count)})
+              </button>
+            ))}
+          </div>
+        </div>
+        {filteredReports.length === 0 ? (
+          <p className="text-xs text-slate-500">موردی در این دسته ثبت نشده است.</p>
         ) : (
-          reports.map((rep) => (
-            <div
-              key={rep.id}
-              className="rounded-2xl border border-[#E2E8F0] dark:border-[#1E293B] bg-white dark:bg-[#111827] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
-            >
-              <div className="space-y-1">
-                <div className="font-bold">
-                  {REPORT_TYPE_LABEL[rep.reportType] || rep.reportType}{' '}
-                  {rep.targetRef ? `— ${rep.targetRef}` : ''}
+          filteredReports.map((rep) => {
+            const kind = classifyReport(rep);
+            const badgeClass =
+              kind === 'feedback'
+                ? 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800'
+                : kind === 'support'
+                ? 'bg-teal-50 text-teal-700 border-teal-200 dark:bg-teal-950/40 dark:text-teal-300 dark:border-teal-800'
+                : 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-800';
+            const badgeText =
+              kind === 'feedback'
+                ? 'بازخورد سایت/اپ'
+                : kind === 'support'
+                ? 'پشتیبانی'
+                : REPORT_TYPE_LABEL[rep.reportType] || rep.reportType;
+            return (
+              <div
+                key={rep.id}
+                className="rounded-2xl border border-[#E2E8F0] dark:border-[#1E293B] bg-white dark:bg-[#111827] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
+              >
+                <div className="space-y-1">
+                  <div className="font-bold flex flex-wrap items-center gap-2">
+                    <span className={`px-2 py-0.5 rounded-full border text-[10px] font-bold ${badgeClass}`}>
+                      {badgeText}
+                    </span>
+                    {rep.targetRef && <span>{rep.targetRef}</span>}
+                  </div>
+                  <p className="text-slate-600 dark:text-slate-300">{rep.description}</p>
+                  <div className="text-slate-400">
+                    گزارش‌دهنده: {rep.reporterName} · {rep.createdAt}
+                  </div>
                 </div>
-                <p className="text-slate-600 dark:text-slate-300">{rep.description}</p>
-                <div className="text-slate-400">
-                  گزارش‌دهنده: {rep.reporterName} · {rep.createdAt}
-                </div>
-              </div>
-              <select
-                value={rep.status}
-                disabled={busyKey === `rep-${rep.id}`}
-                onChange={(e) =>
-                  void onReportStatus(
-                    rep.id,
+                <select
+                  value={rep.status}
+                  disabled={busyKey === `rep-${rep.id}`}
+                  onChange={(e) =>
+                    void onReportStatus(
+                      rep.id,
                     e.target.value as 'open' | 'reviewing' | 'resolved'
                   )
                 }
@@ -1072,7 +1132,8 @@ export const AdminListingsQueue: React.FC<AdminListingsQueueProps> = ({
                 <option value="resolved">حل‌شده</option>
               </select>
             </div>
-          ))
+            );
+          })
         )}
       </div>
     </div>

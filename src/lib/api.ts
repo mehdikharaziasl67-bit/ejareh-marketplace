@@ -120,6 +120,7 @@ export interface MarketplaceQuery {
   verifiedOnly?: boolean;
   condition?: string;
   rentalUnit?: string;
+  availableDate?: string;
   sort?: import('../types/marketplace').SearchSortKey;
   page?: number;
   limit?: number;
@@ -234,6 +235,7 @@ export async function fetchMarketplace(params: MarketplaceQuery = {}): Promise<M
   if (params.verifiedOnly) query.set('verifiedOnly', '1');
   setIfPresent('condition', params.condition);
   setIfPresent('rentalUnit', params.rentalUnit);
+  setIfPresent('availableDate', params.availableDate);
   setIfPresent('sort', params.sort);
   setIfPresent('page', params.page);
   setIfPresent('limit', params.limit);
@@ -659,7 +661,7 @@ export async function apiFetchActivePromos(): Promise<DiscountCodeItem[]> {
 
 export async function apiValidateCoupon(
   code: string,
-  orderType: PaymentOrder['orderType']
+  orderType?: PaymentOrder['orderType']
 ): Promise<{
   valid: boolean;
   code: string;
@@ -667,10 +669,11 @@ export async function apiValidateCoupon(
   baseAmount: number;
   discountAmount: number;
   finalAmount: number;
+  orderType?: PaymentOrder['orderType'];
 }> {
   const res = await smartAuthFetch('/api/billing/validate-coupon', {
     method: 'POST',
-    body: JSON.stringify({ code, orderType }),
+    body: JSON.stringify(orderType ? { code, orderType } : { code }),
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || 'کد تخفیف معتبر نیست.');

@@ -1,7 +1,10 @@
 import type { Express } from 'express';
 import { z } from 'zod';
 import { getOrCreateUser } from '../../db/repository.ts';
-import { validateAndComputeDiscount } from '../../db/promoAndSmsRepo.ts';
+import {
+  resolveDiscountPreviewOrderType,
+  validateAndComputeDiscount,
+} from '../../db/promoAndSmsRepo.ts';
 import {
   attachGatewayAuthority,
   createPromotionOrPackageOrder,
@@ -57,7 +60,9 @@ export function registerBillingRoutes(app: Express): void {
   app.post('/api/billing/validate-coupon', requireAuth, async (req: AuthRequest, res) => {
     const schema = z.object({
       code: z.string().trim().min(3).max(32),
-      orderType: z.enum(['listing_fee', 'ladder', 'pelle', 'urgent', 'renew', 'package_pro', 'package_agency']),
+      orderType: z
+        .enum(['listing_fee', 'ladder', 'pelle', 'urgent', 'renew', 'package_pro', 'package_agency'])
+        .optional(),
     });
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) {
@@ -66,25 +71,27 @@ export function registerBillingRoutes(app: Express): void {
     }
     try {
       const user = await getOrCreateUser(req.user!.uid, req.user!.email ?? '', req.user!.name, req.user!.phone);
+      const effectiveOrderType =
+        parsed.data.orderType ?? (await resolveDiscountPreviewOrderType(parsed.data.code)) ?? 'pelle';
       const s = await getMonetizationSettingsRow();
       const baseAmount =
-        parsed.data.orderType === 'ladder'
+        effectiveOrderType === 'ladder'
           ? Number(s.ladderFee)
-          : parsed.data.orderType === 'pelle'
+          : effectiveOrderType === 'pelle'
           ? Number(s.pelleFee)
-          : parsed.data.orderType === 'urgent'
+          : effectiveOrderType === 'urgent'
           ? Number(s.urgentFee)
-          : parsed.data.orderType === 'renew'
+          : effectiveOrderType === 'renew'
           ? Number(s.renewFee)
-          : parsed.data.orderType === 'package_pro'
+          : effectiveOrderType === 'package_pro'
           ? Number(s.proPackagePrice)
-          : parsed.data.orderType === 'package_agency'
+          : effectiveOrderType === 'package_agency'
           ? Number(s.agencyPackagePrice)
           : Number(s.itemListingFee);
       const result = await validateAndComputeDiscount(
         user.id,
         parsed.data.code,
-        parsed.data.orderType,
+        effectiveOrderType,
         baseAmount
       );
       if (!result.valid) {
@@ -95,6 +102,7 @@ export function registerBillingRoutes(app: Express): void {
         valid: true,
         code: result.code,
         title: result.title,
+        orderType: effectiveOrderType,
         baseAmount,
         discountAmount: result.discountAmount,
         finalAmount: result.finalAmount,

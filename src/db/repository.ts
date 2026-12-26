@@ -203,6 +203,7 @@ export interface MarketplaceQueryParams {
   verifiedOnly?: boolean;
   condition?: string;
   rentalUnit?: string;
+  availableDate?: string;
   sort?: import('../types/marketplace').SearchSortKey;
   page?: number;
   limit?: number;
@@ -401,7 +402,12 @@ async function fetchActiveCountsByCategory(): Promise<Map<string, number>> {
   const rows = await db
     .select({ categoryId: listings.categoryId, value: count() })
     .from(listings)
-    .where(eq(listings.status, 'active'))
+    .where(
+      and(
+        eq(listings.status, 'active'),
+        sql`(${listings.expiresAt} IS NULL OR ${listings.expiresAt} > NOW())`
+      )
+    )
     .groupBy(listings.categoryId);
   return new Map(rows.map((r) => [r.categoryId, Number(r.value)]));
 }
@@ -418,6 +424,12 @@ async function fetchActiveCountsByOwner(ownerIds: number[]): Promise<Map<number,
 
 function buildMarketplaceConditions(params: MarketplaceQueryParams) {
   const conditions = [eq(listings.status, 'active')];
+
+  // Hide expired listings from public feeds/search while keeping them visible
+  // when an owner explicitly fetches their own listings (ownerId set).
+  if (params.ownerId === undefined) {
+    conditions.push(sql`(${listings.expiresAt} IS NULL OR ${listings.expiresAt} > NOW())`);
+  }
 
   if (params.ids && params.ids.length > 0) {
     conditions.push(inArray(listings.id, params.ids));
@@ -460,6 +472,20 @@ function buildMarketplaceConditions(params: MarketplaceQueryParams) {
     conditions.push(isNotNull(listings.priceWeekly));
   } else if (params.rentalUnit === 'monthly') {
     conditions.push(isNotNull(listings.priceMonthly));
+  }
+  if (params.availableDate && /^\d{4}-\d{2}-\d{2}$/.test(params.availableDate)) {
+    const [y, m, d] = params.availableDate.split('-').map(Number);
+    if (Number.isInteger(y) && Number.isInteger(m) && Number.isInteger(d)) {
+      const now = new Date();
+      const todayUtc = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+      const targetUtc = Date.UTC(y, m - 1, d);
+      const dayIndex = Math.round((targetUtc - todayUtc) / 86_400_000);
+      if (dayIndex >= 0 && dayIndex <= 30) {
+        conditions.push(
+          sql`NOT (${listings.unavailableDays} @> ${JSON.stringify([dayIndex])}::jsonb)`
+        );
+      }
+    }
   }
   if (params.verifiedOnly) {
     conditions.push(

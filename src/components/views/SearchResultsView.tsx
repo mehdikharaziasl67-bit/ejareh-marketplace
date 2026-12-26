@@ -183,6 +183,7 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
           verifiedOnly: verifiedOnly || undefined,
           condition: condition !== 'all' ? condition : undefined,
           rentalUnit,
+          availableDate: availableDate || undefined,
           sort: sortBy,
           page: pageToLoad,
           limit: PAGE_SIZE,
@@ -199,7 +200,18 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
         if (requestId === requestIdRef.current) setLoading(false);
       }
     },
-    [debouncedQuery, categoryId, city, rentalUnit, maxPrice, maxDeposit, verifiedOnly, condition, sortBy]
+    [
+      debouncedQuery,
+      categoryId,
+      city,
+      rentalUnit,
+      maxPrice,
+      maxDeposit,
+      verifiedOnly,
+      condition,
+      availableDate,
+      sortBy,
+    ]
   );
 
   const filtersKey = [
@@ -211,6 +223,7 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
     maxDeposit,
     verifiedOnly,
     condition,
+    availableDate,
     sortBy,
   ].join('|');
 
