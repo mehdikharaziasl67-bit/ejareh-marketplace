@@ -28,6 +28,9 @@ export function getPublicBaseUrl(req: Request): string {
     req.headers.get('x-forwarded-proto')?.split(',')[0]?.trim() ||
     new URL(req.url).protocol.replace(/:$/, '') ||
     'http';
-  const host = req.headers.get('host') || 'localhost:3000';
+  const host =
+    req.headers.get('x-forwarded-host')?.split(',')[0]?.trim() ||
+    req.headers.get('host') ||
+    'localhost:3000';
   return `${proto}://${host}`.replace(/\/+$/, '');
 }

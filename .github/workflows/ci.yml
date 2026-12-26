@@ -60,6 +60,8 @@ jobs:
       # Boot smoke without a database: health, auth guards and OTP input
       # validation must behave exactly like the Express app.
       - name: Smoke Next server (no database)
+        env:
+          JWT_SECRET: ci-only-secret-for-smoke-tests-0123456789
         run: |
           nohup npm --prefix next-app run start > next.log 2>&1 &
           for i in $(seq 1 30); do

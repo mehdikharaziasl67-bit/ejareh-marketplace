@@ -1,21 +1,47 @@
 /**
- * Server startup hooks for the Next.js process. The legacy Express server
- * runs its periodic sweeps from server.ts; the unpaid-payment reminder
- * sweep is registered here so both stacks send the same payment nudges.
+ * Server startup hooks for the Next.js process (parity with server.ts):
+ * fail-fast JWT_SECRET guard in production, periodic expiry/reminder/SMS
+ * sweeps, and rate-limit table cleanup.
  */
 export async function register() {
   if (process.env.NEXT_RUNTIME !== 'nodejs') return;
 
-  const globalForJobs = globalThis as typeof globalThis & {
-    __ejarehPaymentReminderJob?: boolean;
-  };
-  if (globalForJobs.__ejarehPaymentReminderJob) return;
-  globalForJobs.__ejarehPaymentReminderJob = true;
+  const { assertJwtSecretConfigured } = await import('@shared/lib/jwt.ts');
+  assertJwtSecretConfigured();
 
-  const { sendUnpaidPaymentReminders } = await import(
-    '@shared/db/trustAndRevenueRepo.ts'
-  );
-  const run = () => {
+  const globalForJobs = globalThis as typeof globalThis & {
+    __ejarehBackgroundJobsStarted?: boolean;
+  };
+  if (globalForJobs.__ejarehBackgroundJobsStarted) return;
+  globalForJobs.__ejarehBackgroundJobsStarted = true;
+
+  const [
+    { sendPreExpiryRenewalReminders, processPendingSmsQueue },
+    { expireStaleListings, sendUnpaidPaymentReminders },
+    { startRateLimitCleanup },
+  ] = await Promise.all([
+    import('@shared/db/promoAndSmsRepo.ts'),
+    import('@shared/db/trustAndRevenueRepo.ts'),
+    import('@shared/server/rateLimit.ts'),
+  ]);
+
+  startRateLimitCleanup();
+
+  const runExpirySweep = () => {
+    sendPreExpiryRenewalReminders()
+      .then((res) => {
+        if (res.reminded > 0) {
+          console.log(`[listings] Sent ${res.reminded} pre-expiry renewal reminder(s).`);
+        }
+      })
+      .catch((err) => console.error('[listings] Renewal reminder sweep error:', err));
+    expireStaleListings()
+      .then((count) => {
+        if (count > 0) {
+          console.log(`[listings] Expired ${count} stale listing(s).`);
+        }
+      })
+      .catch((err) => console.error('[listings] Expiry sweep error:', err));
     sendUnpaidPaymentReminders()
       .then((res) => {
         if (res.reminded > 0) {
@@ -25,8 +51,23 @@ export async function register() {
       .catch((err) => console.error('[payments] Unpaid payment reminder sweep error:', err));
   };
 
-  const initial = setTimeout(run, 15_000);
-  initial.unref?.();
-  const periodic = setInterval(run, 6 * 60 * 60_000);
-  periodic.unref?.();
+  const initialExpiryTimer = setTimeout(runExpirySweep, 10_000);
+  initialExpiryTimer.unref?.();
+  const periodicExpiryTimer = setInterval(runExpirySweep, 6 * 60 * 60_000);
+  periodicExpiryTimer.unref?.();
+
+  const runSmsQueueSweep = () => {
+    processPendingSmsQueue()
+      .then((res) => {
+        if (res.processed > 0) {
+          console.log(`[sms] Processed ${res.processed} queued SMS (${res.sent} sent).`);
+        }
+      })
+      .catch((err) => console.error('[sms] SMS queue sweep error:', err));
+  };
+
+  const initialSmsTimer = setTimeout(runSmsQueueSweep, 15_000);
+  initialSmsTimer.unref?.();
+  const periodicSmsTimer = setInterval(runSmsQueueSweep, 5 * 60_000);
+  periodicSmsTimer.unref?.();
 }

@@ -7,6 +7,7 @@ import {
   verifyGatewayPayment,
   type PaymentGatewayProvider,
 } from '@shared/lib/paymentGateways.ts';
+import { getPublicBaseUrl } from '@/lib/http';
 
 /** Port of GET /api/payments/callback/:provider (src/server/routes/billing.ts). */
 export async function GET(
@@ -21,7 +22,7 @@ export async function GET(
   const safeRedirect = (status: 'success' | 'failed' | 'cancelled', code?: string) => {
     const qs = new URLSearchParams({ tab: 'billing', payment: status });
     if (code) qs.set('order', code);
-    return Response.redirect(new URL(`/dashboard?${qs.toString()}`, req.url), 302);
+    return Response.redirect(new URL(`/dashboard?${qs.toString()}`, getPublicBaseUrl(req)), 302);
   };
 
   if (rawProvider !== 'zarinpal' && rawProvider !== 'zibal') {

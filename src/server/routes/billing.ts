@@ -259,7 +259,11 @@ export function registerBillingRoutes(app: Express): void {
         redirectUrl: initResult.redirectUrl,
       });
     } catch (error) {
-      const code = getSafeClientErrorMessage(error, '');
+      const code = error instanceof Error ? error.message : '';
+      if (code === 'INVALID_AMOUNT') {
+        res.status(400).json({ error: 'مبلغ سفارش برای اتصال به درگاه نامعتبر است.' });
+        return;
+      }
       if (code === 'GATEWAY_NOT_CONFIGURED') {
         res.status(503).json({ error: 'کد مرچنت درگاه روی سرور تنظیم نشده است.' });
         return;
@@ -268,6 +272,7 @@ export function registerBillingRoutes(app: Express): void {
         res.status(502).json({ error: 'پاسخ معتبری از درگاه بانکی دریافت نشد؛ لطفاً دوباره تلاش کنید.' });
         return;
       }
+      console.error('Payment initiate error:', error);
       res.status(500).json({ error: 'خطا در اتصال به درگاه پرداخت آنلاین.' });
     }
   });

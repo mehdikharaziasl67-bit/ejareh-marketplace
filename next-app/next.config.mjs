@@ -10,6 +10,19 @@ const nextConfig = {
   serverExternalPackages: ['pg'],
   // Self-contained server build for the standalone Docker image (Dockerfile.next).
   output: 'standalone',
+  // Parity with app.disable('x-powered-by') and security headers in server.ts.
+  poweredByHeader: false,
+  async headers() {
+    return [
+      {
+        source: '/:path*',
+        headers: [
+          { key: 'X-Content-Type-Options', value: 'nosniff' },
+          { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
+        ],
+      },
+    ];
+  },
 };
 
 export default nextConfig;

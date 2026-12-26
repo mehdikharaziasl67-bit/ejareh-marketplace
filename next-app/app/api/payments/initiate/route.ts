@@ -10,7 +10,6 @@ import {
   initiateGatewayPayment,
   type PaymentGatewayProvider,
 } from '@shared/lib/paymentGateways.ts';
-import { getSafeClientErrorMessage } from '@shared/lib/httpErrors.ts';
 import { requireAuth } from '@/lib/auth';
 import { getPublicBaseUrl, jsonError, parseJsonBody } from '@/lib/http';
 import { checkDbRateLimit } from '@/lib/rate-limit';
@@ -96,13 +95,17 @@ export async function POST(req: Request) {
       redirectUrl: initResult.redirectUrl,
     });
   } catch (error) {
-    const code = getSafeClientErrorMessage(error, '');
+    const code = error instanceof Error ? error.message : '';
+    if (code === 'INVALID_AMOUNT') {
+      return jsonError(400, 'مبلغ سفارش برای اتصال به درگاه نامعتبر است.');
+    }
     if (code === 'GATEWAY_NOT_CONFIGURED') {
       return jsonError(503, 'کد مرچنت درگاه روی سرور تنظیم نشده است.');
     }
     if (code === 'GATEWAY_INIT_FAILED' || code === 'GATEWAY_INVALID_REDIRECT') {
       return jsonError(502, 'پاسخ معتبری از درگاه بانکی دریافت نشد؛ لطفاً دوباره تلاش کنید.');
     }
+    console.error('Payment initiate error:', error);
     return jsonError(500, 'خطا در اتصال به درگاه پرداخت آنلاین.');
   }
 }
