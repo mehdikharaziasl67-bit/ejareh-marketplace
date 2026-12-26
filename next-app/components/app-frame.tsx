@@ -68,6 +68,7 @@ import {
 import { RENTAL_GUIDES } from '@shared/constants/guides.ts';
 import { toPersianDigits } from '@shared/utils/format.ts';
 import { updatePageSeo } from '@shared/utils/seo.ts';
+import { installPersianFormValidation } from '@shared/lib/persianFormValidation.ts';
 import { Footer } from '@shared/components/layout/Footer';
 import { Header } from '@shared/components/layout/Header';
 import { MobileBottomNav } from '@shared/components/layout/MobileBottomNav';
@@ -256,6 +257,8 @@ function useAppShellState() {
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [notifOpen, setNotifOpen] = useState(false);
   const [selectedNotifId, setSelectedNotifId] = useState<string | null>(null);
+
+  useEffect(() => installPersianFormValidation(), []);
   const [authUser, setAuthUser] = useState<{
     id?: string;
     fullName: string;

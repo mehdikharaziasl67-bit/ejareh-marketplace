@@ -55,6 +55,7 @@ import {
 import { RENTAL_GUIDES } from './constants/guides';
 import { toPersianDigits } from './utils/format';
 import { updatePageSeo } from './utils/seo';
+import { installPersianFormValidation } from './lib/persianFormValidation';
 import { Footer } from './components/layout/Footer';
 import { Header } from './components/layout/Header';
 import { MobileBottomNav } from './components/layout/MobileBottomNav';
@@ -273,6 +274,8 @@ export default function App() {
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [notifOpen, setNotifOpen] = useState(false);
   const [selectedNotifId, setSelectedNotifId] = useState<string | null>(null);
+
+  useEffect(() => installPersianFormValidation(), []);
   const [authUser, setAuthUser] = useState<{
     id?: string;
     fullName: string;
