@@ -830,7 +830,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
         </div>
 
         {/* Sticky Booking Panel */}
-        <aside className={`${compactMobile ? '' : 'lg:col-span-5 xl:col-span-4 lg:sticky lg:top-24'} ${openPicker ? 'relative z-40' : ''}`}>
+        <aside className={`${compactMobile ? '' : 'lg:col-span-5 xl:col-span-4 lg:sticky lg:top-28'} ${openPicker ? 'relative z-40' : ''}`}>
           <div className="rounded-2xl border border-[#E2E8F0] dark:border-[#1E293B] bg-white dark:bg-[#111827] p-5 sm:p-6 space-y-5 shadow-sm">
             {/* Tier Rates */}
             <div className="space-y-2 pb-4 border-b border-slate-100 dark:border-slate-800">

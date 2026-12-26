@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Bell,
   Heart,
@@ -83,12 +83,49 @@ export const Header: React.FC<HeaderProps> = ({
       ];
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [showUtilityBar, setShowUtilityBar] = useState(true);
+  const lastScrollYRef = useRef(0);
+
+  useEffect(() => {
+    setShowUtilityBar(true);
+  }, [currentView]);
+
+  useEffect(() => {
+    lastScrollYRef.current = Math.max(0, window.scrollY);
+    let ticking = false;
+
+    const handleScroll = () => {
+      if (ticking) return;
+      ticking = true;
+
+      window.requestAnimationFrame(() => {
+        const currentY = Math.max(0, window.scrollY);
+        const delta = currentY - lastScrollYRef.current;
+
+        if (currentY <= 48) {
+          setShowUtilityBar(true);
+          lastScrollYRef.current = currentY;
+        } else if (delta > 6) {
+          setShowUtilityBar(false);
+          lastScrollYRef.current = currentY;
+        } else if (delta < -6) {
+          setShowUtilityBar(true);
+          lastScrollYRef.current = currentY;
+        }
+
+        ticking = false;
+      });
+    };
+
+    window.addEventListener('scroll', handleScroll, { passive: true });
+    return () => window.removeEventListener('scroll', handleScroll);
+  }, []);
 
   const isForcedDark = concept === 'dark';
 
   return (
-    <div className="w-full">
-      {/* Main Top Bar: Strict 3-zone contract */}
+    <>
+      {/* Main Top Bar: Always sticky at the top */}
       <header
         className={`sticky top-0 z-40 w-full border-b backdrop-blur-md transition-colors ${
           isForcedDark
@@ -183,9 +220,15 @@ export const Header: React.FC<HeaderProps> = ({
         </div>
       </header>
 
-      {/* Slim Workspace Utility Bar (Desktop & Tablet) — keeps header clean while exposing role, theme, chat, favorites, and admin mode */}
+      {/* Slim Workspace Utility Bar (Desktop & Tablet) — hides on scroll down, reappears on scroll up */}
       <div
-        className={`hidden md:block border-b text-xs transition-colors ${
+        onFocusCapture={() => setShowUtilityBar(true)}
+        aria-hidden={!showUtilityBar}
+        className={`hidden md:block sticky top-16 z-30 border-b text-xs transition-[transform,opacity,background-color,border-color,color] duration-200 ease-out motion-reduce:transition-none will-change-transform ${
+          showUtilityBar
+            ? 'translate-y-0 opacity-100'
+            : '-translate-y-full opacity-0 pointer-events-none'
+        } ${
           isForcedDark
             ? 'bg-[#0F172A] border-[#1E293B] text-slate-300'
             : 'bg-[#F8FAFC] dark:bg-[#0F172A] border-[#E2E8F0] dark:border-[#1E293B] text-slate-600 dark:text-slate-300'
@@ -350,6 +393,6 @@ export const Header: React.FC<HeaderProps> = ({
         onSignIn={onSignIn}
         onSignOut={onSignOut}
       />
-    </div>
+    </>
   );
 };
