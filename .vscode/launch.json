@@ -15,6 +15,14 @@
       ]
     },
     {
+      "name": "گوشی واقعی — USB + adb reverse (بدون وای‌فای)",
+      "request": "launch",
+      "type": "dart",
+      "toolArgs": [
+        "--dart-define=API_BASE_URL=http://127.0.0.1:4000"
+      ]
+    },
+    {
       "name": "گوشی واقعی — بک‌اند لوکال (Wi-Fi مشترک)",
       "request": "launch",
       "type": "dart",
