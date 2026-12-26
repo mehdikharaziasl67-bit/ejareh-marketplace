@@ -172,12 +172,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
     }
   }, [allListings, hasMoreLocal, hasMoreRemote, serverPage]);
 
-  // Reset visible slice when user switches tabs so each tab starts neatly at the first row
-  const handleSelectTab = (nextTab: typeof activeTab) => {
-    setActiveTab(nextTab);
-    setVisibleCount(HOME_VISIBLE_STEP);
-  };
-
   // Infinite scroll observer near the bottom of the home listings grid
   useEffect(() => {
     if (compactMobile || !hasMore) return;
@@ -526,7 +520,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
         </div>
       </section>
 
-      {/* CURATED LISTINGS (Popular / New / Nearby / Recommended tabs + Infinite Scroll) */}
+      {/* CURATED LISTINGS (All active listings + Infinite Scroll) */}
       <section
         ref={listingsSectionRef}
         className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6 scroll-mt-24"
@@ -539,28 +533,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
             <p className={`text-sm mt-1 ${mutedText}`}>
               قیمت‌های روزانه و ودیعه به تومان و به صورت شفاف درج شده‌اند
             </p>
-          </div>
-
-          <div className="inline-flex items-center p-1 rounded-xl bg-slate-200/70 dark:bg-slate-800 overflow-x-auto no-scrollbar max-w-full">
-            {[
-              { id: 'popular', label: 'محبوب‌ترین‌ها' },
-              { id: 'new', label: 'جدیدترین‌ها' },
-              { id: 'nearby', label: 'نزدیک به شما' },
-              { id: 'recommended', label: 'پیشنهادی' },
-            ].map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => handleSelectTab(tab.id as typeof activeTab)}
-                className={`px-3.5 py-2 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-                  activeTab === tab.id
-                    ? 'bg-white dark:bg-[#111827] text-[#0F766E] dark:text-[#2DD4BF] shadow-xs'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
           </div>
         </div>
 
@@ -595,39 +567,30 @@ export const HomeView: React.FC<HomeViewProps> = ({
           ))}
         </div>
 
-        {/* Infinite scroll sentinel & status */}
-        <div ref={sentinelRef} className="flex flex-col items-center justify-center pt-2 min-h-[2.5rem]">
-          {loadingMore ? (
+        {/* Infinite scroll sentinel & loading indicator */}
+        <div ref={sentinelRef} className="flex items-center justify-center pt-2 min-h-[1rem]">
+          {loadingMore && (
             <div className="inline-flex items-center gap-2 text-xs font-semibold text-[#0F766E] dark:text-[#2DD4BF]">
               <Loader2 className="w-4 h-4 animate-spin" />
               <span>در حال بارگذاری آگهی‌های بیشتر...</span>
             </div>
-          ) : !hasMore && displayListings.length > 0 ? (
-            <p className={`text-xs ${mutedText}`}>
-              همه {toPersianDigits(displayListings.length)} آگهی نمایش داده شد
-            </p>
-          ) : null}
+          )}
         </div>
       </section>
 
-      {/* Floating sleek arrow to jump back quickly to the first row & newest listings */}
+      {/* Floating top-center upward arrow icon to return quickly to the first row of listings */}
       <button
         type="button"
         onClick={handleBackToNewestRow}
         aria-label="بازگشت به ردیف اول و جدیدترین آگهی‌ها"
         title="بازگشت به ردیف اول و جدیدترین آگهی‌ها"
-        className={`fixed bottom-6 right-5 sm:right-7 z-40 inline-flex items-center gap-2 px-3.5 py-2.5 sm:px-4 sm:py-3 rounded-full bg-[#0F766E] hover:bg-[#0D625B] dark:bg-[#14B8A6] dark:hover:bg-[#0D9488] text-white shadow-xl shadow-teal-950/25 border border-white/20 backdrop-blur-sm transition-all duration-300 cursor-pointer group ${
+        className={`fixed top-[80px] sm:top-[84px] left-1/2 -translate-x-1/2 z-40 w-10 h-10 rounded-full flex items-center justify-center bg-[#0F766E] hover:bg-[#0D625B] dark:bg-[#14B8A6] dark:hover:bg-[#0D9488] text-white shadow-lg shadow-teal-950/25 border border-white/25 backdrop-blur-sm transition-all duration-300 cursor-pointer group ${
           showBackToTop
             ? 'opacity-100 translate-y-0 pointer-events-auto'
-            : 'opacity-0 translate-y-4 pointer-events-none'
+            : 'opacity-0 -translate-y-3 pointer-events-none'
         }`}
       >
-        <span className="w-7 h-7 rounded-full bg-white/15 flex items-center justify-center transition-transform duration-200 group-hover:-translate-y-0.5">
-          <ArrowUp className="w-4 h-4" />
-        </span>
-        <span className="hidden sm:inline text-xs font-bold whitespace-nowrap">
-          ردیف اول و جدیدترین‌ها
-        </span>
+        <ArrowUp className="w-5 h-5 transition-transform duration-200 group-hover:-translate-y-0.5" />
       </button>
 
       {/* HOW IT WORKS & HYBRID EDITORIAL SECTION */}
