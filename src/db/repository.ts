@@ -471,21 +471,34 @@ function buildMarketplaceConditions(params: MarketplaceQueryParams) {
 }
 
 function buildMarketplaceOrder(sort?: MarketplaceQueryParams['sort']) {
-  const pelleFirst = sql`CASE WHEN ${listings.pelleUntil} IS NOT NULL AND ${listings.pelleUntil} > NOW() THEN 0 ELSE 1 END ASC`;
+  const isActiveUrgent = sql`(${listings.isUrgent} = true AND (${listings.urgentUntil} IS NULL OR ${listings.urgentUntil} > NOW()))`;
+  const isActivePelle = sql`(${listings.pelleUntil} IS NOT NULL AND ${listings.pelleUntil} > NOW())`;
+  // Home & default marketplace priority:
+  // 0: urgent + pelle, 1: urgent, 2: pelle, 3: normal (laddered/newest)
+  const promotionRankAsc = sql`CASE
+    WHEN ${isActiveUrgent} AND ${isActivePelle} THEN 0
+    WHEN ${isActiveUrgent} THEN 1
+    WHEN ${isActivePelle} THEN 2
+    ELSE 3
+  END ASC`;
   const ladderDesc = sql`COALESCE(${listings.ladderedAt}, ${listings.createdAt}) DESC`;
   switch (sort) {
     case 'cheapest':
-      return [asc(listings.priceDaily), ladderDesc];
+      return [asc(listings.priceDaily), promotionRankAsc, ladderDesc, desc(listings.id)];
     case 'popular':
-      return [desc(listings.reviewCount), ladderDesc];
+      return [desc(listings.reviewCount), promotionRankAsc, ladderDesc, desc(listings.id)];
     case 'highest-rated':
-      return [desc(listings.rating), ladderDesc];
+      return [desc(listings.rating), promotionRankAsc, ladderDesc, desc(listings.id)];
     case 'newest':
-      // Mirrors the legacy client-side sort: isNew first, then the
-      // pelle/ladder priority order the rows arrived in.
-      return [desc(listings.isNew), pelleFirst, ladderDesc];
+      return [promotionRankAsc, desc(listings.isNew), ladderDesc, desc(listings.id)];
     default:
-      return [pelleFirst, ladderDesc];
+      return [
+        promotionRankAsc,
+        ladderDesc,
+        desc(listings.featured),
+        desc(listings.recommended),
+        desc(listings.id),
+      ];
   }
 }
 

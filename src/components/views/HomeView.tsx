@@ -71,7 +71,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const [query, setQuery] = useState('');
   const [categoryId, setCategoryId] = useState<CategoryId | 'all'>('all');
   const [city, setCity] = useState('همه شهرها');
-  const [activeTab, setActiveTab] = useState<'popular' | 'new' | 'nearby' | 'recommended'>('popular');
   const [visibleCount, setVisibleCount] = useState<number>(HOME_VISIBLE_STEP);
   const [extraListings, setExtraListings] = useState<Listing[]>([]);
   const [extraOwners, setExtraOwners] = useState<Record<string, OwnerProfile>>({});
@@ -114,19 +113,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
     [owners, extraOwners]
   );
 
-  const filteredTabListings = useMemo(() => {
-    const filtered = allListings.filter((item) => {
-      if (activeTab === 'popular') return item.featured;
-      if (activeTab === 'new') return item.isNew;
-      if (activeTab === 'nearby') return item.city === 'تهران' || item.city === 'کرج';
-      if (activeTab === 'recommended') return item.recommended;
-      return true;
-    });
-    return filtered.length > 0 ? filtered : allListings;
-  }, [allListings, activeTab]);
-
-  const displayListings = filteredTabListings.slice(0, visibleCount);
-  const hasMoreLocal = visibleCount < filteredTabListings.length;
+  const displayListings = allListings.slice(0, visibleCount);
+  const hasMoreLocal = visibleCount < allListings.length;
   const hasMoreRemote = allListings.length < serverTotal;
   const hasMore = hasMoreLocal || hasMoreRemote;
 
@@ -208,8 +196,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
   }, [compactMobile]);
 
   const handleBackToNewestRow = () => {
-    setActiveTab('new');
-    setVisibleCount(HOME_VISIBLE_STEP);
     if (listingsSectionRef.current) {
       listingsSectionRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
     } else if (typeof window !== 'undefined') {
