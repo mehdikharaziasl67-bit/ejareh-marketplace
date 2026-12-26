@@ -5,6 +5,8 @@ import {
   FREE_PELLE_WINDOW_DAYS,
   getFreeListingEndsAt,
   getFreePelleEndsAt,
+  getRemainingListingFreeCount,
+  getRemainingPromotionFreeCount,
   isFreePelleEligible,
   isWithinFirstMonth,
   isWithinFirstYear,
@@ -86,6 +88,96 @@ describe('billingPolicy', () => {
     assert.equal(
       getFreePelleEndsAt(signup)?.getTime(),
       signup.getTime() + 365 * DAY_MS
+    );
+  });
+
+  test('admin-configurable listing quota supports unlimited and capped modes', () => {
+    const inside = new Date(signup.getTime() + 10 * DAY_MS);
+    const outside = new Date(signup.getTime() + 40 * DAY_MS);
+
+    assert.deepEqual(
+      getRemainingListingFreeCount({
+        userCreatedAt: signup,
+        freeListingDays: 30,
+        freeListingMaxCount: 0,
+        usedFreeListingCount: 15,
+        now: inside,
+      }),
+      { eligible: true, remaining: null }
+    );
+    assert.deepEqual(
+      getRemainingListingFreeCount({
+        userCreatedAt: signup,
+        freeListingDays: 30,
+        freeListingMaxCount: 5,
+        usedFreeListingCount: 3,
+        now: inside,
+      }),
+      { eligible: true, remaining: 2 }
+    );
+    assert.deepEqual(
+      getRemainingListingFreeCount({
+        userCreatedAt: signup,
+        freeListingDays: 30,
+        freeListingMaxCount: 5,
+        usedFreeListingCount: 5,
+        now: inside,
+      }),
+      { eligible: false, remaining: 0 }
+    );
+    assert.deepEqual(
+      getRemainingListingFreeCount({
+        userCreatedAt: signup,
+        freeListingDays: 30,
+        freeListingMaxCount: 0,
+        usedFreeListingCount: 0,
+        now: outside,
+      }),
+      { eligible: false, remaining: 0 }
+    );
+    assert.deepEqual(
+      getRemainingListingFreeCount({
+        userCreatedAt: signup,
+        freeListingDays: 0,
+        freeListingMaxCount: 10,
+        usedFreeListingCount: 0,
+        now: inside,
+      }),
+      { eligible: false, remaining: 0 }
+    );
+  });
+
+  test('admin-configurable promotion quota supports pelle, ladder, urgent, renew', () => {
+    const inside = new Date(signup.getTime() + 20 * DAY_MS);
+    assert.deepEqual(
+      getRemainingPromotionFreeCount({
+        userCreatedAt: signup,
+        days: 365,
+        maxCountPerListing: 2,
+        usedCountForListing: 1,
+        now: inside,
+      }),
+      { eligible: true, remaining: 1 }
+    );
+    assert.deepEqual(
+      getRemainingPromotionFreeCount({
+        userCreatedAt: signup,
+        days: 365,
+        maxCountPerListing: 2,
+        usedCountForListing: 2,
+        now: inside,
+      }),
+      { eligible: false, remaining: 0 }
+    );
+    assert.deepEqual(
+      getRemainingPromotionFreeCount({
+        userCreatedAt: signup,
+        days: 365,
+        maxCountPerListing: 0,
+        usedCountForListing: 0,
+        now: inside,
+      }),
+      { eligible: false, remaining: 0 }
     );
   });
 });

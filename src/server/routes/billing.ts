@@ -122,6 +122,12 @@ export function registerBillingRoutes(app: Express): void {
       const autoApplied = order.status === 'paid' || order.status === 'waived';
       res.status(201).json({ order, autoApplied });
     } catch (error) {
+      if (error instanceof Error && error.message === 'BLACKLISTED') {
+        res.status(403).json({
+          error: 'حساب کاربری شما غیرفعال شده است و امکان ثبت سفارش جدید ندارید. برای پیگیری با مدیریت تماس بگیرید.',
+        });
+        return;
+      }
       if (error instanceof Error && error.message === 'LISTING_NOT_FOUND') {
         res.status(404).json({ error: 'آگهی یافت نشد یا متعلق به شما نیست.' });
         return;
@@ -164,6 +170,12 @@ export function registerBillingRoutes(app: Express): void {
       }
       res.json({ ok: true, order: updated });
     } catch (error) {
+      if (error instanceof Error && error.message === 'BLACKLISTED') {
+        res.status(403).json({
+          error: 'حساب کاربری شما غیرفعال شده است و امکان ثبت فیش ندارید. برای پیگیری با مدیریت تماس بگیرید.',
+        });
+        return;
+      }
       if (error instanceof Error && error.message === 'ALREADY_SETTLED') {
         res.status(400).json({ error: 'این سفارش قبلاً تسویه یا تأیید شده است.' });
         return;

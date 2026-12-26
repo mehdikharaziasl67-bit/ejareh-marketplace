@@ -560,6 +560,7 @@ export interface UserBillingPayload {
   adCreditBalance: number;
   freeListingEligible?: boolean;
   freeListingUntil?: string | null;
+  freeListingRemaining?: number | null;
   freePelleWindowActive?: boolean;
   freePelleUntil?: string | null;
   kycStatus: 'unverified' | 'pending' | 'verified' | 'rejected';
@@ -583,6 +584,10 @@ export interface UserBillingPayload {
     isPelle?: boolean;
     pelleUntil?: string;
     freePelleAvailable?: boolean;
+    freePelleRemaining?: number;
+    freeLadderRemaining?: number;
+    freeUrgentRemaining?: number;
+    freeRenewRemaining?: number;
     ladderCount?: number;
     ladderedAt?: string;
     expiresAt?: string;

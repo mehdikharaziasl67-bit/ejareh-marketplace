@@ -21,7 +21,7 @@ import {
 import { dispatchSmsNotification } from './promoAndSmsRepo.ts';
 import { doRentalDateRangesOverlap } from '../utils/jalali.ts';
 import { evaluateListingModeration } from '../lib/autoModeration.ts';
-import { isWithinFirstMonth } from '../lib/billingPolicy.ts';
+import { getRemainingListingFreeCount } from '../lib/billingPolicy.ts';
 import { getMonetizationSettingsRow, isIdentityBlacklisted, makeOrderCode } from './trustAndRevenueRepo.ts';
 
 function handleDbError(context: string, error: unknown): never {
@@ -677,7 +677,26 @@ export async function createListingRecord(
       settings.bannedKeywords
     );
 
-    const eligibleFirstMonthFree = isWithinFirstMonth(ownerRow.createdAt);
+    const usedFreeListingRows = await db
+      .select({ total: count() })
+      .from(paymentOrders)
+      .where(
+        and(
+          eq(paymentOrders.userId, ownerId),
+          eq(paymentOrders.orderType, 'listing_fee'),
+          eq(paymentOrders.paymentMethod, 'free_quota'),
+          isNull(paymentOrders.couponCode),
+          inArray(paymentOrders.status, ['paid', 'waived'])
+        )
+      );
+    const usedFreeListingCount = Number(usedFreeListingRows[0]?.total ?? 0);
+    const listingQuota = getRemainingListingFreeCount({
+      userCreatedAt: ownerRow.createdAt,
+      freeListingDays: settings.freeListingDays,
+      freeListingMaxCount: settings.freeListingMaxCount,
+      usedFreeListingCount,
+    });
+    const eligibleFirstMonthFree = listingQuota.eligible;
     const hasCredit = ownerRow.adCreditBalance > 0;
     const needsPayment = settings.requirePaymentBeforePublish && !eligibleFirstMonthFree && !hasCredit;
     const canAutoPublishTrusted =
