@@ -13,6 +13,7 @@ import React, {
 } from 'react';
 import { usePathname } from 'next/navigation';
 import { onAuthStateChanged } from 'firebase/auth';
+import { extractOrderCodeFromReminderDescription } from '@shared/lib/paymentReminderPolicy.ts';
 import { ArrowRight, Bell, Check, ChevronLeft, X } from 'lucide-react';
 import { auth, logOut, signInWithGoogle } from '@shared/lib/firebase.ts';
 import {
@@ -1763,7 +1764,7 @@ export function AppFrame({ children }: { children: ReactNode }) {
                     <Bell className="w-5 h-5" />
                   </div>
                   <div className="space-y-1 min-w-0">
-                    <h3 className="text-sm font-bold leading-relaxed text-[#111827] dark:text-white">
+                    <h3 className="text-sm font-bold leading-relaxed text-[#0F766E] dark:text-[#2DD4BF]">
                       {selectedNotification.title}
                     </h3>
                     <div className="flex items-center gap-2 text-[11px] text-slate-500">
@@ -1774,6 +1775,8 @@ export function AppFrame({ children }: { children: ReactNode }) {
                           ? 'پیام جدید'
                           : selectedNotification.type === 'safety'
                           ? 'امنیت و پشتیبانی'
+                          : selectedNotification.type === 'payment'
+                          ? 'پرداخت'
                           : 'اطلاع‌رسانی'}
                       </span>
                       <span>·</span>
@@ -1783,7 +1786,7 @@ export function AppFrame({ children }: { children: ReactNode }) {
                 </div>
 
                 <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-900 border border-[#E2E8F0] dark:border-[#1E293B]">
-                  <p className="text-sm text-slate-700 dark:text-slate-200 leading-7">
+                  <p className="text-sm text-black dark:text-slate-100 leading-7">
                     {selectedNotification.description}
                   </p>
                 </div>
@@ -1830,6 +1833,22 @@ export function AppFrame({ children }: { children: ReactNode }) {
                     مشاهده مرکز اعتماد و امنیت
                   </button>
                 )}
+                {selectedNotification.type === 'payment' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      handleCloseNotifications();
+                      setBillingFocusOrderCode(
+                        extractOrderCodeFromReminderDescription(selectedNotification.description),
+                      );
+                      setDashboardTab('billing');
+                      navigate('dashboard');
+                    }}
+                    className="w-full h-11 rounded-xl bg-[#0F766E] hover:bg-[#0D625B] dark:bg-[#14B8A6] text-white text-xs font-bold cursor-pointer transition-colors"
+                  >
+                    پرداخت و تکمیل سفارش
+                  </button>
+                )}
               </div>
             ) : (
               <div className="flex-1 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
@@ -1844,7 +1863,7 @@ export function AppFrame({ children }: { children: ReactNode }) {
                       type="button"
                       onClick={() => handleOpenNotification(nt)}
                       className={`w-full p-4 text-right space-y-1.5 transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/50 cursor-pointer ${
-                        nt.read ? 'opacity-75' : 'bg-teal-50/45 dark:bg-teal-950/25'
+                        nt.read ? 'bg-white dark:bg-[#111827]' : 'bg-teal-50/45 dark:bg-teal-950/25'
                       }`}
                     >
                       <div className="flex items-start justify-between gap-2">
@@ -1855,14 +1874,14 @@ export function AppFrame({ children }: { children: ReactNode }) {
                               aria-label="خوانده‌نشده"
                             />
                           )}
-                          <strong className="text-sm font-semibold text-right leading-snug">
+                          <strong className="text-sm font-bold text-[#0F766E] dark:text-[#2DD4BF] text-right leading-snug">
                             {nt.title}
                           </strong>
                         </span>
                         <span className="text-[11px] text-slate-500 shrink-0">{nt.timeAgo}</span>
                       </div>
                       <div className="flex items-end justify-between gap-2">
-                        <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed line-clamp-2 text-right">
+                        <p className="text-xs text-black dark:text-slate-100 leading-relaxed line-clamp-2 text-right">
                           {nt.description}
                         </p>
                         <ChevronLeft className="w-4 h-4 text-slate-400 shrink-0" />
