@@ -22,6 +22,8 @@ if (!hasSqlVars && !hasValidDatabaseUrl) {
 }
 
 const sqlPort = Number(process.env['SQL_PORT']) || 5432;
+const useSsl = process.env['SQL_SSL'] === 'true';
+const sslOption = useSsl ? { rejectUnauthorized: false } : false;
 
 export default defineConfig({
   schema: './src/db/schema.ts',
@@ -37,7 +39,7 @@ export default defineConfig({
         user: user!,
         password: password!,
         database: sqlDbName!,
-        ssl: false,
+        ssl: sslOption,
       }
     : { url: databaseUrl },
   verbose: true,

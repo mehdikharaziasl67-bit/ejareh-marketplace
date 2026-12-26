@@ -3,6 +3,11 @@ import dotenv from 'dotenv';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { createServer as createViteServer } from 'vite';
+import {
+  CORS_ALLOWED_HEADERS,
+  CORS_ALLOWED_METHODS,
+  isCorsOriginAllowed,
+} from './src/lib/cors.ts';
 import { assertJwtSecretConfigured } from './src/lib/jwt.ts';
 import {
   processPendingSmsQueue,
@@ -24,42 +29,6 @@ dotenv.config();
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-
-// --- CORS allowlist -------------------------------------------------------
-// Never reflect arbitrary Origin values with credentials: only origins that
-// are explicitly configured (CORS_ALLOWED_ORIGINS / APP_URL), same-origin
-// requests, and — outside production — local/preview hosts are allowed.
-function getConfiguredCorsOrigins(): Set<string> {
-  const origins = new Set<string>();
-  const addOrigin = (raw: string) => {
-    const value = raw.trim().replace(/\/$/, '');
-    if (!value) return;
-    try {
-      origins.add(new URL(value).origin);
-    } catch {
-      origins.add(value);
-    }
-  };
-  (process.env.CORS_ALLOWED_ORIGINS || '').split(',').forEach(addOrigin);
-  if (process.env.APP_URL) addOrigin(process.env.APP_URL);
-  return origins;
-}
-
-function isCorsOriginAllowed(origin: string, host: string | undefined): boolean {
-  if (getConfiguredCorsOrigins().has(origin)) return true;
-  try {
-    const parsed = new URL(origin);
-    if (host && parsed.host === host) return true;
-    if (process.env.NODE_ENV !== 'production') {
-      const hostname = parsed.hostname.toLowerCase();
-      if (hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '::1') return true;
-      if (hostname.endsWith('.e2b.app')) return true;
-    }
-  } catch {
-    return false;
-  }
-  return false;
-}
 
 // --- Safe client error messages ------------------------------------------
 // Route handlers must never leak raw internal error text (PostgreSQL/driver
@@ -88,11 +57,8 @@ async function startServer() {
         res.setHeader('Access-Control-Allow-Origin', origin);
         res.setHeader('Access-Control-Allow-Credentials', 'true');
       }
-      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, PUT, DELETE, OPTIONS');
-      res.setHeader(
-        'Access-Control-Allow-Headers',
-        'Content-Type, Authorization, X-Client-Platform, X-Requested-With, Accept'
-      );
+      res.setHeader('Access-Control-Allow-Methods', CORS_ALLOWED_METHODS);
+      res.setHeader('Access-Control-Allow-Headers', CORS_ALLOWED_HEADERS);
       if (req.method === 'OPTIONS') {
         res.status(204).end();
         return;
