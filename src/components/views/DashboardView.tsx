@@ -1654,14 +1654,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                             aria-label="خوانده‌نشده"
                           />
                         )}
-                        <strong className={`font-semibold truncate ${nt.read ? 'text-slate-700 dark:text-slate-300' : 'text-[#111827] dark:text-white'}`}>
+                        <strong className="font-bold text-[#0F766E] dark:text-[#2DD4BF] truncate">
                           {nt.title}
                         </strong>
                       </span>
                       <span className="text-[11px] text-slate-500 shrink-0">{nt.timeAgo}</span>
                     </div>
                     <p
-                      className={`text-xs text-slate-600 dark:text-slate-400 leading-relaxed ${
+                      className={`text-xs text-black dark:text-slate-100 leading-relaxed ${
                         isOpen ? '' : 'line-clamp-1'
                       }`}
                     >

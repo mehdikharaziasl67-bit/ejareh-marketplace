@@ -28,6 +28,9 @@ interface JalaliDatePickerProps {
   onSelectDate: (date: Date) => void;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  placeholder?: string;
+  hasValue?: boolean;
+  onClear?: () => void;
 }
 
 export const JalaliDatePicker: React.FC<JalaliDatePickerProps> = ({
@@ -42,6 +45,9 @@ export const JalaliDatePicker: React.FC<JalaliDatePickerProps> = ({
   onSelectDate,
   open,
   onOpenChange,
+  placeholder,
+  hasValue = true,
+  onClear,
 }) => {
   const today = useMemo(() => getTodayDateOnly(), []);
   const initialTarget = isBeforeDay(selectedDate, minDate) ? minDate : selectedDate;
@@ -168,17 +174,44 @@ export const JalaliDatePicker: React.FC<JalaliDatePickerProps> = ({
         onClick={() => onOpenChange(!open)}
         aria-expanded={open}
         aria-haspopup="dialog"
-        title={formatJalaliFull(selectedDate)}
+        title={hasValue ? formatJalaliFull(selectedDate) : placeholder || label}
         className={`w-full h-11 px-2.5 rounded-xl border text-right text-xs font-bold flex items-center justify-between gap-1.5 transition-colors cursor-pointer ${
           open
             ? 'bg-white dark:bg-slate-900 border-[#14B8A6] ring-2 ring-[#14B8A6]/20 text-[#0F766E] dark:text-[#2DD4BF]'
             : 'bg-slate-50 dark:bg-slate-900 border-[#E2E8F0] dark:border-[#1E293B] hover:border-[#14B8A6] text-[#111827] dark:text-white'
         }`}
       >
-        <span className="whitespace-nowrap truncate tabular-nums">
-          {formatJalaliFull(selectedDate)}
+        <span
+          className={`whitespace-nowrap truncate tabular-nums ${
+            !hasValue ? 'font-medium text-slate-400 dark:text-slate-500' : ''
+          }`}
+        >
+          {hasValue ? formatJalaliFull(selectedDate) : placeholder || 'انتخاب تاریخ'}
         </span>
-        <Calendar className="w-4 h-4 text-[#0F766E] dark:text-[#2DD4BF] shrink-0" />
+        <span className="flex items-center gap-1 shrink-0">
+          {hasValue && onClear && (
+            <span
+              role="button"
+              tabIndex={0}
+              aria-label="پاک کردن تاریخ"
+              onClick={(e) => {
+                e.stopPropagation();
+                onClear();
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  onClear();
+                }
+              }}
+              className="w-5 h-5 rounded-md flex items-center justify-center text-slate-400 hover:text-rose-600 hover:bg-slate-200/70 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </span>
+          )}
+          <Calendar className="w-4 h-4 text-[#0F766E] dark:text-[#2DD4BF]" />
+        </span>
       </button>
 
       {open && (
@@ -289,11 +322,13 @@ export const JalaliDatePicker: React.FC<JalaliDatePickerProps> = ({
                 const disabled = isPast || isAfterMax || isUnavailable;
 
                 const isToday = isSameDay(cellDate, today);
-                const isSelectedStart = isSameDay(cellDate, rangeStart);
-                const isSelectedEnd = isSameDay(cellDate, rangeEnd);
+                const isSelectedStart = hasValue && isSameDay(cellDate, rangeStart);
+                const isSelectedEnd = hasValue && isSameDay(cellDate, rangeEnd);
                 const isEdge = isSelectedStart || isSelectedEnd;
                 const inRange =
-                  diffDays(rangeStart, cellDate) > 0 && diffDays(cellDate, rangeEnd) > 0;
+                  hasValue &&
+                  diffDays(rangeStart, cellDate) > 0 &&
+                  diffDays(cellDate, rangeEnd) > 0;
 
                 return (
                   <button
@@ -335,9 +370,22 @@ export const JalaliDatePicker: React.FC<JalaliDatePickerProps> = ({
                   ? `اولین تاریخ مجاز (${formatJalaliNumeric(minDate)})`
                   : `امروز (${formatJalaliNumeric(today)})`}
               </button>
-              <span className="text-slate-500 dark:text-slate-400 font-semibold tabular-nums">
-                {formatJalaliNumeric(selectedDate)}
-              </span>
+              {onClear && hasValue ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClear();
+                    onOpenChange(false);
+                  }}
+                  className="text-rose-600 dark:text-rose-400 font-semibold hover:underline cursor-pointer"
+                >
+                  پاک کردن
+                </button>
+              ) : (
+                <span className="text-slate-500 dark:text-slate-400 font-semibold tabular-nums">
+                  {hasValue ? formatJalaliNumeric(selectedDate) : placeholder || 'بدون تاریخ'}
+                </span>
+              )}
             </div>
           </div>
         </>
