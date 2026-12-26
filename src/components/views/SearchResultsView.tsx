@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronLeft,
   ChevronRight,
@@ -23,7 +23,23 @@ import type {
   SearchFiltersSnapshot,
 } from '../../types/marketplace';
 import { formatToman, toPersianDigits } from '../../utils/format';
+import { getTodayDateOnly, toStartOfDay } from '../../utils/jalali';
+import { JalaliDatePicker } from '../ui/JalaliDatePicker';
 import { ListingCard } from '../ui/ListingCard';
+
+function toLocalIsoDate(date: Date): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function parseLocalIsoDate(raw: string): Date | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(raw.trim());
+  if (!match) return null;
+  const parsed = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  return Number.isNaN(parsed.getTime()) ? null : toStartOfDay(parsed);
+}
 
 interface SearchResultsViewProps {
   categories: Category[];
@@ -93,7 +109,13 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
   const [sortBy, setSortBy] = useState<SortKey>(initialSortBy);
   const [viewMode, setViewMode] = useState<'grid' | 'list'>(initialViewMode);
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [datePickerOpen, setDatePickerOpen] = useState(false);
   const [showSkeletonPreview, setShowSkeletonPreview] = useState(false);
+  const todayDate = useMemo(() => getTodayDateOnly(), []);
+  const selectedAvailableDate = useMemo(
+    () => (availableDate ? parseLocalIsoDate(availableDate) : null),
+    [availableDate]
+  );
 
   const resetFilters = () => {
     setQuery('');
@@ -105,6 +127,7 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
     setVerifiedOnly(false);
     setCondition('all');
     setAvailableDate('');
+    setDatePickerOpen(false);
     setSortBy('newest');
   };
 
@@ -404,13 +427,20 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
         </select>
       </div>
 
-      <div className="space-y-2">
-        <label className="block font-semibold text-xs text-slate-500 dark:text-slate-400">تاریخ شروع مدنظر</label>
-        <input
-          type="date"
-          value={availableDate}
-          onChange={(e) => setAvailableDate(e.target.value)}
-          className="w-full h-10 px-3 rounded-xl bg-slate-50 dark:bg-slate-900 border border-[#E2E8F0] dark:border-[#1E293B] outline-none"
+      <div>
+        <JalaliDatePicker
+          mode="start"
+          label="تاریخ شروع مدنظر"
+          placeholder="انتخاب تاریخ شمسی"
+          hasValue={Boolean(selectedAvailableDate)}
+          selectedDate={selectedAvailableDate ?? todayDate}
+          rangeStart={selectedAvailableDate ?? todayDate}
+          rangeEnd={selectedAvailableDate ?? todayDate}
+          minDate={todayDate}
+          onSelectDate={(date) => setAvailableDate(toLocalIsoDate(date))}
+          onClear={() => setAvailableDate('')}
+          open={datePickerOpen}
+          onOpenChange={setDatePickerOpen}
         />
       </div>
 
@@ -517,7 +547,11 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
       {/* Main Split: Right Filters Sidebar (RTL start) + Results */}
       <div className={`grid grid-cols-1 ${compactMobile ? '' : 'lg:grid-cols-12'} gap-6 items-start`}>
         {!compactMobile && (
-          <aside className="hidden lg:block lg:col-span-3 rounded-2xl border border-[#E2E8F0] dark:border-[#1E293B] bg-white dark:bg-[#111827] p-5 sticky top-28">
+          <aside
+            className={`hidden lg:block lg:col-span-3 rounded-2xl border border-[#E2E8F0] dark:border-[#1E293B] bg-white dark:bg-[#111827] p-5 sticky top-28 ${
+              datePickerOpen ? 'z-30' : ''
+            }`}
+          >
             <div className="flex items-center justify-between pb-4 mb-5 border-b border-slate-100 dark:border-slate-800">
               <h2 className="text-sm font-bold inline-flex items-center gap-2">
                 <SlidersHorizontal className="w-4 h-4 text-[#0F766E] dark:text-[#2DD4BF]" />
