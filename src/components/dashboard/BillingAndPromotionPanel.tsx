@@ -203,7 +203,7 @@ export const BillingAndPromotionPanel: React.FC<BillingAndPromotionPanelProps> =
 
   const handleCheckCoupon = async (
     overrideCode?: string,
-    previewType: PaymentOrder['orderType'] = 'pelle'
+    previewType?: PaymentOrder['orderType']
   ) => {
     const code = (overrideCode ?? couponInput).trim().toUpperCase();
     if (overrideCode) setCouponInput(code);

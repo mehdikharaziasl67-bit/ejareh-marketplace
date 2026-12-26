@@ -479,6 +479,36 @@ export async function getPublicPromoCodes() {
     }));
 }
 
+/**
+ * Resolves the target order type for previewing a discount code when the
+ * caller does not pass an explicit `orderType`.
+ */
+export async function resolveDiscountPreviewOrderType(
+  rawCode: string
+): Promise<OrderTypeKey | null> {
+  const code = rawCode.trim().toUpperCase();
+  if (!code || code.length < 3 || code.length > 32) return null;
+  const [promo] = await db
+    .select({ appliesTo: discountCodes.appliesTo })
+    .from(discountCodes)
+    .where(eq(discountCodes.code, code))
+    .limit(1);
+  if (!promo) return null;
+  const validKeys: readonly OrderTypeKey[] = [
+    'listing_fee',
+    'ladder',
+    'pelle',
+    'urgent',
+    'renew',
+    'package_pro',
+    'package_agency',
+  ];
+  if (promo.appliesTo === 'all') return 'pelle';
+  return (validKeys as readonly string[]).includes(promo.appliesTo)
+    ? (promo.appliesTo as OrderTypeKey)
+    : 'pelle';
+}
+
 export async function validateAndComputeDiscount(
   userId: number,
   rawCode: string,

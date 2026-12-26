@@ -175,6 +175,7 @@ export function registerPublicRoutes(app: Express): void {
         verifiedOnly: req.query['verifiedOnly'] === '1' || req.query['verifiedOnly'] === 'true',
         condition: strParam(req.query['condition']),
         rentalUnit: strParam(req.query['rentalUnit']),
+        availableDate: strParam(req.query['availableDate']),
         sort,
         page,
         limit: limitRaw !== undefined ? Math.min(100, Math.max(1, limitRaw)) : undefined,

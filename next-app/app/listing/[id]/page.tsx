@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { getListingDetailData } from '@shared/db/repository.ts';
 import { formatToman } from '@shared/utils/format.ts';
+import { getSiteBaseUrl } from '../../../lib/site';
 import { ListingCard } from '../../../components/listing-card';
 import { ShellGate } from '@/components/shell-gate';
 import { ListingShellPage } from '@/components/shell-pages';
@@ -83,9 +84,43 @@ async function ListingDetailPageSsr({ params }: { params: Params }) {
   const { listing, similarListings, owners } = data;
   const owner = owners[listing.ownerId];
   const images = Array.isArray(listing.images) ? listing.images : [];
+  const baseUrl = getSiteBaseUrl();
+  const jsonLd = {
+    '@context': 'https://schema.org',
+    '@type': 'Product',
+    name: listing.title,
+    description: listing.description || listingDescription(listing),
+    image: images.length > 0 ? images : undefined,
+    url: `${baseUrl}/listing/${listing.id}`,
+    offers: {
+      '@type': 'Offer',
+      priceCurrency: 'IRR',
+      price: Math.max(0, Math.round(Number(listing.priceDaily) * 10)),
+      availability:
+        listing.status === 'active'
+          ? 'https://schema.org/InStock'
+          : 'https://schema.org/OutOfStock',
+      url: `${baseUrl}/listing/${listing.id}`,
+    },
+    ...(listing.reviewCount > 0
+      ? {
+          aggregateRating: {
+            '@type': 'AggregateRating',
+            ratingValue: Number(listing.rating.toFixed(1)),
+            reviewCount: listing.reviewCount,
+          },
+        }
+      : {}),
+  };
 
   return (
     <main className="mx-auto w-full max-w-7xl px-4 py-10 sm:px-6 lg:px-8">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{
+          __html: JSON.stringify(jsonLd).replace(/</g, '\\u003c'),
+        }}
+      />
       <div className="grid gap-8 lg:grid-cols-[1.4fr_1fr]">
         <div>
           {images.length > 0 ? (

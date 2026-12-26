@@ -52,6 +52,7 @@ export async function GET(req: Request) {
         searchParams.get('verifiedOnly') === '1' || searchParams.get('verifiedOnly') === 'true',
       condition: strParam(searchParams.get('condition')),
       rentalUnit: strParam(searchParams.get('rentalUnit')),
+      availableDate: strParam(searchParams.get('availableDate')),
       sort,
       page,
       limit: limitRaw !== undefined ? Math.min(100, Math.max(1, limitRaw)) : undefined,
