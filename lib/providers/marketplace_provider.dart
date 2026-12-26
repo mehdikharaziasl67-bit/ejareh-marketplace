@@ -65,6 +65,10 @@ class MarketplaceProvider extends ChangeNotifier {
   bool _loading = false;
   String? _error;
   DateTime? _lastLoaded;
+  Timer? _reloadTimer;
+
+  /// دسته‌بندی‌های خام سرور از پاسخ marketplace (id/name/shortName/iconName/count)
+  List<Map<String, dynamic>> serverCategories = [];
 
   final MarketplaceFilters filters = MarketplaceFilters();
 
@@ -73,6 +77,74 @@ class MarketplaceProvider extends ChangeNotifier {
   List<Listing> get all => List.unmodifiable(_all);
   bool get loading => _loading;
   String? get error => _error;
+
+  @override
+  void dispose() {
+    _reloadTimer?.cancel();
+    super.dispose();
+  }
+
+  String? get _serverSort {
+    switch (filters.sort) {
+      case MarketplaceSort.promoted:
+        return null; // ترتیب پیش‌فرض سرور (پله/ویژه اول، بعد جدیدترین)
+      case MarketplaceSort.newest:
+        return 'newest';
+      case MarketplaceSort.cheapest:
+        return 'cheapest';
+      case MarketplaceSort.topRated:
+        return 'highest-rated';
+    }
+  }
+
+  String get _serverRentalUnit {
+    switch (filters.unit) {
+      case RentalUnit.daily:
+        return 'daily';
+      case RentalUnit.weekly:
+        return 'weekly';
+      case RentalUnit.monthly:
+        return 'monthly';
+    }
+  }
+
+  /// بارگذاری از سرور با پارامترهای واقعی سایت (جستجو/فیلتر/مرتب‌سازی سمت سرور)
+  Future<void> _loadFromServer() async {
+    if (_loading) return;
+    _loading = true;
+    _error = null;
+    notifyListeners();
+    try {
+      final q = filters.query.trim();
+      final data = await api.getMarketplace(
+        q: q.isEmpty ? null : q,
+        category: filters.categorySlug,
+        city: filters.city,
+        maxPrice: filters.unit == RentalUnit.daily ? filters.maxPrice : null,
+        verifiedOnly: filters.verifiedOnly,
+        rentalUnit: _serverRentalUnit,
+        sort: _serverSort,
+        page: 1,
+        limit: 100,
+      );
+      serverCategories = data.categories;
+      _all = data.listings.where((l) => l.status == 'active').toList();
+      _lastLoaded = DateTime.now();
+    } on ApiException catch (e) {
+      _error = e.message;
+    } catch (e) {
+      _error = 'خطای ناشناخته در بارگذاری آگهی‌ها.';
+    } finally {
+      _loading = false;
+      notifyListeners();
+    }
+  }
+
+  void _scheduleServerReload() {
+    if (kDemoMode) return;
+    _reloadTimer?.cancel();
+    _reloadTimer = Timer(const Duration(milliseconds: 350), _loadFromServer);
+  }
 
   Future<void> load({bool refresh = false}) async {
     if (_loading) return;
@@ -204,18 +276,19 @@ class MarketplaceProvider extends ChangeNotifier {
   List<Listing> get myListingsCache => _all;
 
   // ---------- جهنده‌های فیلتر ----------
-  void setQuery(String v) { filters.query = v; notifyListeners(); }
-  void setCategory(String? slug) { filters.categorySlug = slug; notifyListeners(); }
+  void setQuery(String v) { filters.query = v; notifyListeners(); _scheduleServerReload(); }
+  void setCategory(String? slug) { filters.categorySlug = slug; notifyListeners(); _scheduleServerReload(); }
   void setProvinceCity(String? province, String? city) {
     filters.province = province;
     filters.city = city;
     notifyListeners();
+    _scheduleServerReload();
   }
-  void setUnit(RentalUnit u) { filters.unit = u; notifyListeners(); }
-  void setPriceRange(int? min, int? max) { filters.minPrice = min; filters.maxPrice = max; notifyListeners(); }
-  void setVerifiedOnly(bool v) { filters.verifiedOnly = v; notifyListeners(); }
+  void setUnit(RentalUnit u) { filters.unit = u; notifyListeners(); _scheduleServerReload(); }
+  void setPriceRange(int? min, int? max) { filters.minPrice = min; filters.maxPrice = max; notifyListeners(); _scheduleServerReload(); }
+  void setVerifiedOnly(bool v) { filters.verifiedOnly = v; notifyListeners(); _scheduleServerReload(); }
   void setInstantOnly(bool v) { filters.instantOnly = v; notifyListeners(); }
-  void setSort(MarketplaceSort s) { filters.sort = s; notifyListeners(); }
+  void setSort(MarketplaceSort s) { filters.sort = s; notifyListeners(); _scheduleServerReload(); }
   void clearFilters() {
     final unit = filters.unit;
     filters
@@ -230,5 +303,6 @@ class MarketplaceProvider extends ChangeNotifier {
       ..instantOnly = false
       ..sort = MarketplaceSort.promoted;
     notifyListeners();
+    _scheduleServerReload();
   }
 }

@@ -1,4 +1,3 @@
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -9,6 +8,7 @@ import '../models/chat.dart';
 import '../models/listing.dart';
 import '../providers/chat_provider.dart';
 import '../providers/favorites_provider.dart';
+import '../widgets/app_image.dart';
 import '../widgets/avatar_initial.dart';
 import '../widgets/jalali_range_picker.dart';
 import '../widgets/osm_map.dart';
@@ -97,12 +97,12 @@ class _ListingDetailScreenState extends State<ListingDetailScreen> {
     setState(() => _requesting = true);
     try {
       final api = context.read<EjarehApi>();
+      // قرارداد سرور: لیبل جلالی کامل + تعداد روز؛ قیمت نهایی را سرور حساب می‌کند
       await api.createRequest(
         listingId: listing.id,
-        startDate: _range.start!.toGregorian().toIso8601String().split('T').first,
-        endDate: _range.end!.toGregorian().toIso8601String().split('T').first,
-        totalPrice: quote.total,
-        deposit: listing.deposit,
+        startDateLabel: JalaliDate.toPersianDigits(_range.start!.toMediumString()),
+        endDateLabel: JalaliDate.toPersianDigits(_range.end!.toMediumString()),
+        days: quote.nights,
       );
       if (!mounted) return;
       await showDialog<void>(
@@ -216,7 +216,13 @@ class _ListingDetailScreenState extends State<ListingDetailScreen> {
     final scheme = Theme.of(context).colorScheme;
     final favorites = context.watch<FavoritesProvider>();
     final quote = _quote;
-    final unavailable = listing.unavailableDates.toSet();
+    // روزهای غیرفعال سایت آفست نسبت به امروزند (۰..۲۷)؛ به ISO تقویم تبدیل می‌شوند
+    final todayJ = JalaliDate.fromGregorian(DateTime.now());
+    final unavailable = <String>{
+      ...listing.unavailableDates,
+      for (final off in listing.unavailableDayOffsets)
+        if (off >= 0 && off < 28) todayJ.addDays(off).toIso(),
+    };
 
     return Scaffold(
       body: CustomScrollView(
@@ -245,7 +251,7 @@ class _ListingDetailScreenState extends State<ListingDetailScreen> {
                       onPageChanged: (i) => setState(() => _galleryIndex = i),
                       itemBuilder: (context, i) => GestureDetector(
                         onTap: () => _openFullscreen(i),
-                        child: CachedNetworkImage(imageUrl: listing.images[i], fit: BoxFit.cover, width: double.infinity),
+                        child: AppImage(imageUrl: listing.images[i], fit: BoxFit.cover, width: double.infinity),
                       ),
                     ),
                   if (listing.images.length > 1)
@@ -539,7 +545,7 @@ class _ListingDetailScreenState extends State<ListingDetailScreen> {
                   itemBuilder: (_, i) => InteractiveViewer(
                     minScale: 1,
                     maxScale: 5,
-                    child: Center(child: CachedNetworkImage(imageUrl: listing.images[i], fit: BoxFit.contain)),
+                    child: Center(child: AppImage(imageUrl: listing.images[i], fit: BoxFit.contain)),
                   ),
                 ),
                 Positioned(

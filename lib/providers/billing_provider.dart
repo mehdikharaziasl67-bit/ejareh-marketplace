@@ -1,9 +1,9 @@
-import 'dart:convert';
-
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../api/api_exception.dart';
+import '../core/image_data_url.dart';
+import '../core/persian_format.dart';
 import '../api/ejareh_api.dart';
 import '../models/app_settings.dart';
 import '../models/request.dart';
@@ -13,6 +13,8 @@ class BillingProvider extends ChangeNotifier {
 
   List<Order> orders = [];
   MonetizationSettings? settings;
+  String? monetizationPlan;
+  int adCreditBalance = 0;
   int? listingFeePreview;
   bool loading = false;
   String? error;
@@ -48,7 +50,10 @@ class BillingProvider extends ChangeNotifier {
     error = null;
     notifyListeners();
     try {
-      orders = await api.myBilling();
+      final overview = await api.myBillingOverview();
+      orders = overview.orders;
+      monetizationPlan = overview.monetizationPlan;
+      adCreditBalance = overview.adCreditBalance;
       for (final o in orders) {
         final used = await attemptsUsed(o.id);
         _attemptsCache[o.id] = used;
@@ -84,7 +89,14 @@ class BillingProvider extends ChangeNotifier {
       final r = await api.validateCoupon(code.trim(), orderType);
       final valid = r['valid'] == true || r['ok'] == true || r['success'] == true;
       lastCouponValid = valid;
-      lastCouponMessage = (r['message'] ?? (valid ? 'کد تخفیف معتبر است.' : 'کد تخفیف معتبر نیست.')).toString();
+      final fin = r['finalAmount'];
+      final disc = r['discountAmount'];
+      if (valid && fin is num) {
+        lastCouponMessage = 'کد تخفیف اعمال شد — قابل پرداخت: ${formatToman(fin.toInt())}'
+            '${disc is num ? ' (تخفیف: ${formatToman(disc.toInt())})' : ''}';
+      } else {
+        lastCouponMessage = (r['message'] ?? (valid ? 'کد تخفیف معتبر است.' : 'کد تخفیف معتبر نیست.')).toString();
+      }
       notifyListeners();
       return valid;
     } on ApiException catch (e) {
@@ -118,17 +130,14 @@ class BillingProvider extends ChangeNotifier {
 
     final normalizedRef = normalizeTrackingRef(trackingRef);
 
-    // ۳) آپلود رسید (در صورت وجود)
+    // ۳) رسید در سایت آپلود نمی‌شود؛ dataURL فشرده داخل بدنه ارسال می‌شود (سقف سرور ۶۰۰هزار نویسه)
     String? receiptUrl;
     if (receiptBytes != null && receiptBytes.isNotEmpty) {
       try {
-        receiptUrl = await api.client.uploadImage(receiptBytes, receiptFilename ?? 'receipt.jpg');
+        receiptUrl = jpegDataUrl(receiptBytes, maxChars: kMaxReceiptDataUrlChars);
       } catch (_) {
-        // اگر آپلود ناموفق بود، رسید را به صورت data URI می‌فرستیم (حداکثر حدود ۴۰۰ کیلوبایت)
-        if (receiptBytes.length <= 400 * 1024) {
-          receiptUrl = 'data:image/jpeg;base64,${base64Encode(receiptBytes)}';
-        }
-        // رسید اختیاری است؛ بدون آن هم ثبت می‌کنیم
+        // رسید اختیاری است؛ اگر از سقف سرور رد شد بدون رسید ثبت می‌کنیم
+        receiptUrl = null;
       }
     }
 

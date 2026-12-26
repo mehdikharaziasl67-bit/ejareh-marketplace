@@ -17,7 +17,6 @@ class Step4Pricing extends StatefulWidget {
 class _Step4PricingState extends State<Step4Pricing> {
   late final TextEditingController _minDays;
   late final TextEditingController _maxDays;
-  late final TextEditingController _discount;
 
   @override
   void initState() {
@@ -25,7 +24,6 @@ class _Step4PricingState extends State<Step4Pricing> {
     final w = context.read<WizardProvider>();
     _minDays = TextEditingController(text: w.minDays?.toString() ?? '1');
     _maxDays = TextEditingController(text: w.maxDays?.toString() ?? '30');
-    _discount = TextEditingController(text: w.discountPct.toString());
     // بارگذاری پیش‌نمایش هزینه ثبت آگهی در صورت نبودن
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -39,7 +37,6 @@ class _Step4PricingState extends State<Step4Pricing> {
   void dispose() {
     _minDays.dispose();
     _maxDays.dispose();
-    _discount.dispose();
     super.dispose();
   }
 
@@ -75,7 +72,8 @@ class _Step4PricingState extends State<Step4Pricing> {
         if (w.isLongTerm) ...[
           CurrencyField(label: 'اجاره ماهانه *', initialValue: w.priceMonthly, onChanged: w.setPriceMonthly),
           const SizedBox(height: 10),
-          CurrencyField(label: 'اجاره سالانه', hint: 'اختیاری', initialValue: w.priceYearly, onChanged: w.setPriceYearly),
+          // سایت قیمت سالانه ندارد؛ مبنای محاسبه روزانه است و از ماهانه مشتق می‌شود
+          CurrencyField(label: 'قیمت اجاره روزانه', hint: 'اختیاری — از ماهانه محاسبه می‌شود', initialValue: w.priceDaily, onChanged: w.setPriceDaily),
           const SizedBox(height: 10),
           CurrencyField(label: 'ودیعه (پول پیش)', hint: 'اختیاری', suffix: 'تومان', initialValue: w.deposit, onChanged: w.setDeposit),
         ] else ...[
@@ -112,15 +110,6 @@ class _Step4PricingState extends State<Step4Pricing> {
             ),
           ],
         ),
-        const SizedBox(height: 10),
-        TextField(
-          controller: _discount,
-          keyboardType: TextInputType.number,
-          inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(2)],
-          onChanged: (v) => w.setDiscountPct(parsePersianNumber(v) ?? 0),
-          decoration: const InputDecoration(labelText: 'درصد تخفیف برای اجاره طولانی', suffixText: '٪', isDense: true),
-        ),
-
         const SizedBox(height: 16),
         // ---------- پیش‌نمایش هزینه ثبت ----------
         Container(

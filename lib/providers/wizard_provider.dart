@@ -183,6 +183,7 @@ class WizardProvider extends ChangeNotifier {
         if (photos.isEmpty) return 'حداقل یک تصویر از کالا اضافه کنید.';
         return null;
       case 3:
+        // سرور همیشه priceDaily مثبت می‌خواهد؛ در بلندمدت/هفتگی از تبدیل ماهانه/هفتگی پر می‌شود
         if (isLongTerm) {
           if ((priceMonthly ?? 0) <= 0) return 'قیمت اجاره ماهانه را وارد کنید.';
         } else if ((priceDaily ?? 0) <= 0 && (priceWeekly ?? 0) <= 0 && (priceMonthly ?? 0) <= 0) {
@@ -338,13 +339,25 @@ class WizardProvider extends ChangeNotifier {
 
   // ---------- انتشار ----------
   Map<String, dynamic> buildPayload() {
-    // کلیدها دقیقاً مطابق src/db/schema.ts سایت هستند (camelCase).
+    // کلیدها دقیقاً مطابق اسکیمای سرور (createListingSchema) هستند.
     // specs برای سایت آرایه‌ی {label, value} است (جدول listing_specs).
     final specList = [
       for (final e in specs.entries)
         if (e.value.trim().isNotEmpty) {'label': e.key, 'value': e.value.trim()},
     ];
-    return {
+    // بلندمدت در سرور با اسپک «مدل قیمت‌گذاری»=«ماهانه» تشخیص داده می‌شود (تعرفه و محاسبه‌ی اجاره)
+    if (isLongTerm &&
+        !specList.any((s) => s['label'] == 'مدل قیمت‌گذاری')) {
+      specList.add({'label': 'مدل قیمت‌گذاری', 'value': 'ماهانه'});
+    }
+    // priceDaily در سرور همیشه الزامی و مثبت است؛ از هفتگی/ماهانه مشتق می‌شود
+    final daily = priceDaily ??
+        (priceWeekly != null && priceWeekly! > 0
+            ? (priceWeekly! / 7).round()
+            : priceMonthly != null && priceMonthly! > 0
+                ? (priceMonthly! / 30).round()
+                : null);
+    final payload = <String, dynamic>{
       'title': title.trim(),
       'description': description.trim(),
       'categoryId': categorySlug,
@@ -352,18 +365,20 @@ class WizardProvider extends ChangeNotifier {
       'model': model.trim().isEmpty ? null : model.trim(),
       'condition': condition,
       'specs': specList,
-      'priceDaily': priceDaily,
+      'priceDaily': daily,
       'priceWeekly': priceWeekly,
       'priceMonthly': priceMonthly,
       'deposit': deposit ?? 0,
       'minDays': minDays,
       'maxDays': maxDays,
       'city': city ?? '',
-      'neighborhood': neighborhood.trim().isEmpty ? null : neighborhood.trim(),
+      'neighborhood': neighborhood.trim(),
       'latitude': latitude,
       'longitude': longitude,
       'pickupAvailable': pickupAvailable,
       'deliveryAvailable': deliveryAvailable,
+      'artType': artTypeForCategory(categorySlug),
+      'rules': <String>[],
       'cancellationPolicy': cancellationPolicy,
       'guaranteeType': guaranteeType,
       'lateFeeMultiplier': lateFeeMultiplier,
@@ -371,6 +386,9 @@ class WizardProvider extends ChangeNotifier {
       'requiredDocs': requiredDocuments.join('، '),
       'hasVideo': videoEnabled,
     };
+    // فیلدهای خالی ارسال نمی‌شوند (سرور با null برای optionalها سازگار نیست)
+    payload.removeWhere((_, v) => v == null);
+    return payload;
   }
 
   /// انتشار آگهی؛ خروجی پاسخ خام سرور شامل {id, status, order, listing}

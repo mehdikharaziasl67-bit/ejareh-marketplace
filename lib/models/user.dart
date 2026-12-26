@@ -10,11 +10,11 @@ class AppUser {
   final bool smsOptIn;
   final String kycStatus; // none | pending | verified | rejected
   final bool isVerified;
-  final bool isAdmin;
   final bool isBlacklisted;
   final double rating;
   final int ratingCount;
   final int adCredits;
+  final String? monetizationPlan;
   final String? avatarUrl;
   final int completedRentals;
 
@@ -28,11 +28,11 @@ class AppUser {
     this.smsOptIn = true,
     this.kycStatus = 'none',
     this.isVerified = false,
-    this.isAdmin = false,
     this.isBlacklisted = false,
     this.rating = 0,
     this.ratingCount = 0,
     this.adCredits = 0,
+    this.monetizationPlan,
     this.avatarUrl,
     this.completedRentals = 0,
   });
@@ -63,11 +63,11 @@ class AppUser {
       smsOptIn: asBool(m['smsOptIn'] ?? m['sms_opt_in'], true),
       kycStatus: kycStatus,
       isVerified: asBool(m['isVerified'] ?? m['verified']),
-      isAdmin: asBool(m['isAdmin'] ?? m['is_admin'] ?? m['role'] == 'admin'),
       isBlacklisted: asBool(m['isBlacklisted'] ?? m['blacklisted']),
-      rating: asDouble(m['rating'] ?? m['avgRating']) ?? 0,
+      rating: asDouble(m['rating'] ?? m['avgRating'] ?? m['renterRating']) ?? 0,
       ratingCount: asInt(m['ratingCount'] ?? m['reviewCount'] ?? m['reviewsCount']) ?? 0,
-      adCredits: asInt(m['adCredits'] ?? m['credits'] ?? m['ad_credits']) ?? 0,
+      adCredits: asInt(m['adCredits'] ?? m['credits'] ?? m['ad_credits'] ?? m['adCreditBalance']) ?? 0,
+      monetizationPlan: asStrOrNull(m['monetizationPlan'] ?? m['monetization_plan']),
       avatarUrl: asStrOrNull(m['avatarUrl'] ?? m['avatar']),
       completedRentals: asInt(m['completedRentals'] ?? m['rentalsCompleted']) ?? 0,
     );
@@ -80,6 +80,8 @@ class AppUser {
     String? role,
     bool? smsOptIn,
     String? kycStatus,
+    String? monetizationPlan,
+    int? adCredits,
   }) {
     return AppUser(
       id: id,
@@ -91,11 +93,11 @@ class AppUser {
       smsOptIn: smsOptIn ?? this.smsOptIn,
       kycStatus: kycStatus ?? this.kycStatus,
       isVerified: isVerified,
-      isAdmin: isAdmin,
       isBlacklisted: isBlacklisted,
       rating: rating,
       ratingCount: ratingCount,
       adCredits: adCredits,
+      monetizationPlan: monetizationPlan ?? this.monetizationPlan,
       avatarUrl: avatarUrl,
       completedRentals: completedRentals,
     );

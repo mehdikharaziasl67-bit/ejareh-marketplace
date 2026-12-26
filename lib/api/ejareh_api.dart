@@ -2,6 +2,7 @@ import 'api_client.dart';
 import 'api_exception.dart';
 import '../core/app_config.dart';
 import '../core/demo_data.dart';
+import '../core/image_data_url.dart';
 import '../models/json_helpers.dart';
 import '../models/user.dart';
 import '../models/listing.dart';
@@ -10,7 +11,25 @@ import '../models/request.dart';
 import '../models/chat.dart';
 import '../models/app_settings.dart';
 
-/// کلاینت کامل REST API اپ «اجاره» — قرارداد موجود بک‌اند (Node.js + Express + PostgreSQL)
+/// بسته‌ی کامل داده‌ی کاربر از `GET /api/me` سایت.
+/// سرور مسیرهای جداگانه‌ی فهرست گفتگو/پیام/درخواست ندارد؛ همه‌چیز همین‌جاست.
+class MeBundle {
+  final AppUser user;
+  final List<RentalRequest> requests;
+  final List<AppNotification> notifications;
+  final List<Conversation> conversations;
+  final List<String> favorites;
+
+  const MeBundle({
+    required this.user,
+    this.requests = const [],
+    this.notifications = const [],
+    this.conversations = const [],
+    this.favorites = const [],
+  });
+}
+
+/// کلاینت کامل REST API اپ «اجاره» — دقیقاً مطابق بک‌اند مشترک سایت (Express/Next)
 class EjarehApi {
   final ApiClient client;
   EjarehApi(this.client);
@@ -18,15 +37,51 @@ class EjarehApi {
   DemoDataStore get _demo => DemoDataStore.instance;
 
   // ---------- عمومی ----------
+
   Future<bool> health() async {
     if (kDemoMode) return true;
     final r = await client.get('/api/health', auth: false);
     return r != null;
   }
 
-  Future<MarketplaceData> getMarketplace() async {
+  /// بازار با پارامترهای سمت سرور سایت (همه اختیاری).
+  /// بدون page/limit سرور همه‌ی آگهی‌های فعال را برمی‌گرداند؛ showcase=0 داده‌ی نمایشی را حذف می‌کند.
+  Future<MarketplaceData> getMarketplace({
+    String? q,
+    String? category,
+    String? city,
+    int? maxPrice,
+    int? maxDeposit,
+    bool verifiedOnly = false,
+    String? condition,
+    String? rentalUnit,
+    String? sort,
+    int? page,
+    int? limit,
+    List<String>? ids,
+    String? ownerId,
+    String? excludeId,
+    bool showcase = false,
+  }) async {
     if (kDemoMode) return _demo.marketplaceData();
-    final r = await client.get('/api/marketplace', auth: false);
+    final query = <String, String>{
+      if (q != null && q.trim().isNotEmpty) 'q': q.trim(),
+      if (category != null && category != 'all') 'category': category,
+      if (city != null && city.isNotEmpty && city != 'همه شهرها') 'city': city,
+      if (maxPrice != null) 'maxPrice': '$maxPrice',
+      if (maxDeposit != null) 'maxDeposit': '$maxDeposit',
+      if (verifiedOnly) 'verifiedOnly': '1',
+      if (condition != null && condition != 'all') 'condition': condition,
+      if (rentalUnit != null) 'rentalUnit': rentalUnit,
+      if (sort != null) 'sort': sort,
+      if (page != null) 'page': '$page',
+      if (limit != null) 'limit': '$limit',
+      if (ids != null && ids.isNotEmpty) 'ids': ids.join(','),
+      if (ownerId != null) 'ownerId': ownerId,
+      if (excludeId != null) 'excludeId': excludeId,
+      'showcase': showcase ? '1' : '0',
+    };
+    final r = await client.get('/api/marketplace', auth: false, query: query);
     return MarketplaceData.fromJson(r);
   }
 
@@ -50,16 +105,22 @@ class EjarehApi {
     return CmsContent.fromJson(asMap(r));
   }
 
+  /// گزارش ایمنی — بدنه‌ی سرور: {reportType, targetRef?, description}
   Future<void> submitSafetyReport({String? listingId, required String reason, String? note}) async {
     if (kDemoMode) return;
+    final description = [
+      reason.trim(),
+      if (note != null && note.trim().isNotEmpty) note.trim(),
+    ].join('\n');
     await client.post('/api/safety-reports', body: {
-      'listingId': listingId,
-      'reason': reason,
-      'note': note,
+      'reportType': listingId != null ? 'listing' : 'user',
+      if (listingId != null) 'targetRef': listingId,
+      'description': description,
     });
   }
 
   // ---------- احراز هویت و حساب ----------
+
   Future<Map<String, dynamic>> requestOtp(String phone) async {
     if (kDemoMode) return {'ok': true, 'demo': true};
     final r = await client.post('/api/auth/otp/request', auth: false, body: {'phone': phone});
@@ -71,11 +132,13 @@ class EjarehApi {
       final user = _demo.loginByPhone(phone);
       return {'token': 'demo-token-${user.id}', 'user': user};
     }
+    // clientPlatform:'mobile' باعث می‌شود سرور sessionToken (توکن Bearer موبایل) برگرداند
     final r = await client.post('/api/auth/otp/verify', auth: false, body: {
       'phone': phone,
       'code': code,
+      'clientPlatform': 'mobile',
     });
-    return asMap(r); // { token, user }
+    return asMap(r); // { sessionToken, expiresAt, user }
   }
 
   Future<void> logout() async {
@@ -94,19 +157,44 @@ class EjarehApi {
     await client.post('/api/auth/logout-all');
   }
 
-  /// حذف حساب کاربری (الزامی برای کافه‌بازار و گوگل‌پلی)
+  /// حذف حساب: بک‌اند مشترک سایت هنوز این مسیر را ندارد (`DELETE /api/me` پیاده نشده)،
+  /// پس در حالت زنده پیام راهنما داده می‌شود و عملیات انجام نمی‌شود.
   Future<void> deleteAccount() async {
     if (kDemoMode) {
       _demo.resetSession();
       return;
     }
-    await client.delete('/api/me');
+    throw const ApiException(0,
+        'حذف خودکار حساب در نسخه‌ی فعلی سامانه فعال نیست؛ برای حذف حساب با پشتیبانی تماس بگیرید.');
+  }
+
+  /// بسته‌ی کامل کاربر جاری از GET /api/me (کاربر + درخواست‌ها + اعلان‌ها + گفتگوها + علاقه‌مندی‌ها)
+  Future<MeBundle> meBundle() async {
+    if (kDemoMode) {
+      return MeBundle(
+        user: _demo.currentUser ?? _demo.regularUser,
+        requests: List.unmodifiable(_demo.requests),
+        notifications: List.unmodifiable(_demo.notifications),
+        conversations: List.unmodifiable(_demo.conversations),
+        favorites: const [],
+      );
+    }
+    final r = asMap(await client.get('/api/me'));
+    return MeBundle(
+      user: AppUser.fromJson(r),
+      requests:
+          asList(r['requests']).map((e) => RentalRequest.fromJson(asMap(e))).toList(),
+      notifications:
+          asList(r['notifications']).map((e) => AppNotification.fromJson(asMap(e))).toList(),
+      conversations:
+          asList(r['conversations']).map((e) => Conversation.fromJson(asMap(e))).toList(),
+      favorites: asList(r['favorites']).map((e) => e.toString()).toList(),
+    );
   }
 
   Future<AppUser> me() async {
     if (kDemoMode) return _demo.currentUser ?? _demo.regularUser;
-    final r = await client.get('/api/me');
-    return AppUser.fromJson(asMap(r));
+    return (await meBundle()).user;
   }
 
   Future<AppUser> updateMe({
@@ -134,11 +222,18 @@ class EjarehApi {
     if (email != null) body['email'] = email;
     if (role != null) body['role'] = role;
     if (smsOptIn != null) body['smsOptIn'] = smsOptIn;
-    final r = await client.patch('/api/me', body: body);
-    return AppUser.fromJson(asMap(r));
+    await client.patch('/api/me', body: body);
+    // پاسخ PATCH فقط زیرمجموعه‌ی کاربر است؛ نسخه‌ی کامل را از meBundle می‌گیریم
+    try {
+      return (await meBundle()).user;
+    } catch (_) {
+      return AppUser.fromJson(const {});
+    }
   }
 
+  /// احراز هویت KYC — سرور هر سه فیلد را می‌خواهد: fullName + nationalCode + bankCardLast4
   Future<Map<String, dynamic>> submitKyc({
+    required String fullName,
     required String nationalCode,
     required String bankCardLast4,
   }) async {
@@ -148,21 +243,51 @@ class EjarehApi {
       return {'ok': true};
     }
     final r = await client.post('/api/me/kyc', body: {
+      'fullName': fullName.trim(),
       'nationalCode': nationalCode,
       'bankCardLast4': bankCardLast4,
     });
     return asMap(r);
   }
 
-  /// پاسخ شامل سفارش‌ها و تنظیمات است؛ با ساختارهای مختلف سازگار می‌شود
-  Future<List<Order>> myBilling() async {
-    if (kDemoMode) return List.unmodifiable(_demo.orders);
+  /// صورتحساب کامل از GET /api/me/billing (سفارش‌ها + آگهی‌های من + پلن/اعتبار)
+  Future<BillingOverview> myBillingOverview() async {
+    if (kDemoMode) {
+      final uid = _demo.currentUser?.id;
+      return BillingOverview(
+        orders: List.unmodifiable(_demo.orders),
+        listingsMeta: _demo.listings
+            .where((l) => uid == null || l.ownerId == uid)
+            .map((l) => ListingMeta(
+                  id: l.id,
+                  title: l.title,
+                  description: l.description,
+                  city: l.city,
+                  neighborhood: l.neighborhood ?? '',
+                  priceDaily: l.priceDaily,
+                  deposit: l.deposit,
+                  status: l.status,
+                  paymentStatus: l.paymentStatus,
+                  isUrgent: l.isUrgent,
+                  isPelle: l.isPelle,
+                  ladderCount: l.ladderCount,
+                  expiresAt: l.expiresAt?.toIso8601String(),
+                  listingFeeAmount: null,
+                  rejectionReason: l.rejectionReason,
+                ))
+            .toList(),
+        kycStatus: _demo.currentUser?.kycStatus == 'none'
+            ? 'unverified'
+            : (_demo.currentUser?.kycStatus ?? 'unverified'),
+        adCreditBalance: _demo.currentUser?.adCredits ?? 0,
+      );
+    }
     final r = await client.get('/api/me/billing');
-    final list = asList(r is List
-        ? r
-        : (r is Map ? (r['orders'] ?? r['invoices'] ?? r['items']) : null));
-    return list.map((e) => Order.fromJson(asMap(e))).toList();
+    return BillingOverview.fromJson(asMap(r));
   }
+
+  /// سازگاری با فراخوان‌های قدیمی: فقط سفارش‌ها
+  Future<List<Order>> myBilling() async => (await myBillingOverview()).orders;
 
   Future<List<SafetyReport>> myReports() async {
     if (kDemoMode) return List.unmodifiable(_demo.reports);
@@ -171,25 +296,27 @@ class EjarehApi {
     return list.map((e) => SafetyReport.fromJson(asMap(e))).toList();
   }
 
-  // ---------- آگهی‌ها، علاقه‌مندی، بازدید و نظرات ----------
-  /// ایجاد آگهی: ابتدا تصاویر آپلود می‌شوند، بعد بدنه با URLها ثبت می‌شود.
-  /// خروجی: { id, status, order, listing }
+  // ---------- آگهی‌ها، علاقه‌مندی و نظرات ----------
+
+  /// ایجاد آگهی. عکس‌ها در سایت آپلود نمی‌شوند؛ به‌صورت dataURL فشرده داخل بدنه می‌روند
+  /// (دقیقاً مثل وب). خروجی: { id, status, order, listing }
   Future<Map<String, dynamic>> createListing(
     Map<String, dynamic> payload, {
     List<({List<int> bytes, String filename})> images = const [],
   }) async {
+    final body = Map<String, dynamic>.from(payload);
     if (kDemoMode) {
       final urls = List<String>.generate(images.length, (i) => 'demo://photo-${i + 1}');
-      final listing = _demo.addListingFromPayload(payload, urls);
+      final listing = _demo.addListingFromPayload(body, urls);
       return {'id': listing.id, 'status': listing.status, 'listing': listing.toJson()};
     }
-    final urls = <String>[];
-    for (final img in images) {
-      final url = await client.uploadImage(img.bytes, img.filename);
-      if (url != null) urls.add(url);
+    if (images.isNotEmpty) {
+      try {
+        body['images'] = images.take(8).map((img) => jpegDataUrl(img.bytes)).toList();
+      } on FormatException catch (e) {
+        throw ApiException(400, e.message);
+      }
     }
-    final body = Map<String, dynamic>.from(payload);
-    body['images'] = urls;
     final r = await client.post('/api/listings', body: body);
     return asMap(r);
   }
@@ -205,7 +332,20 @@ class EjarehApi {
       }
       throw const ApiException(404, 'آگهی یافت نشد.');
     }
-    final r = await client.patch('/api/listings/$id', body: payload);
+    // سرور فقط {title,description,priceDaily,deposit,city,neighborhood,status} را می‌پذیرد
+    final allowed = <String, dynamic>{
+      for (final k in const [
+        'title',
+        'description',
+        'priceDaily',
+        'deposit',
+        'city',
+        'neighborhood',
+        'status',
+      ])
+        if (payload.containsKey(k)) k: payload[k],
+    };
+    final r = await client.patch('/api/listings/$id', body: allowed);
     return Listing.fromJson(asMap(r));
   }
 
@@ -217,18 +357,39 @@ class EjarehApi {
     await client.delete('/api/listings/$id');
   }
 
+  /// جزئیات کامل آگهی از GET /api/listings/:id → {listing, similarListings, owners}
+  Future<({Listing listing, List<Listing> similar})> getListingDetail(String listingId) async {
+    if (kDemoMode) {
+      Listing? found;
+      for (final l in _demo.listings) {
+        if (l.id == listingId) found = l;
+      }
+      if (found == null) throw const ApiException(404, 'آگهی یافت نشد.');
+      final similar = _demo.listings
+          .where((l) => l.id != listingId && l.categorySlug == found!.categorySlug)
+          .take(8)
+          .toList();
+      return (listing: found, similar: similar);
+    }
+    final r = asMap(await client.get('/api/listings/$listingId', auth: false));
+    return (
+      listing: Listing.fromJson(asMap(r['listing'])),
+      similar: asList(r['similarListings']).map((e) => Listing.fromJson(asMap(e))).toList(),
+    );
+  }
+
   Future<Map<String, dynamic>> toggleFavorite(String listingId) async {
     if (kDemoMode) return {'ok': true};
-    final r = await client.post('/api/favorites/toggle', body: {'listingId': listingId});
+    final idValue = int.tryParse(listingId) ?? listingId;
+    final r = await client.post('/api/favorites/toggle', body: {'listingId': idValue});
     return asMap(r);
   }
 
+  /// نظرات آگهی: سایت مسیر GET جدا ندارد؛ نظرات داخل جزئیات آگهی جاسازی شده‌اند.
   Future<List<ListingReview>> listListingReviews(String listingId) async {
     if (kDemoMode) return List.unmodifiable(_demo.reviewsByListing[listingId] ?? const []);
-    final r = await client.get('/api/listings/$listingId/reviews');
-    final list = (r is List ? r : (r is Map ? (r['reviews'] ?? r['items']) : null));
-    if (list is! List) return const [];
-    return list.map((e) => ListingReview.fromJson(asMap(e))).toList();
+    final detail = await getListingDetail(listingId);
+    return detail.listing.reviews;
   }
 
   Future<ListingReview> createReview(String listingId, double rating, String comment) async {
@@ -244,39 +405,66 @@ class EjarehApi {
       return review;
     }
     final r = await client.post('/api/listings/$listingId/reviews', body: {
-      'rating': rating,
+      'rating': rating == rating.truncateToDouble() ? rating.toInt() : rating,
       'comment': comment,
     });
     return ListingReview.fromJson(asMap(r));
   }
 
-  // ---------- گفتگو ----------
+  // ---------- گفتگو (منبع: بسته‌ی /api/me + ساخت/ارسال/خوانده‌شدن) ----------
+
   Future<Conversation> createConversation(String listingId) async {
     if (kDemoMode) return _demo.ensureConversation(listingId);
-    final r = await client.post('/api/conversations', body: {'listingId': listingId});
-    return Conversation.fromJson(asMap(r));
+    final idValue = int.tryParse(listingId) ?? listingId;
+    final r = asMap(await client.post('/api/conversations', body: {'listingId': idValue}));
+    // پاسخ سرور: { conversationId, conversations[] }
+    final convId = r['conversationId']?.toString();
+    for (final e in asList(r['conversations'])) {
+      final conv = Conversation.fromJson(asMap(e));
+      if (conv.id == convId) return conv;
+    }
+    return Conversation(id: convId ?? '', listingId: listingId);
   }
 
-  Future<ChatMessage> sendMessage(String conversationId, String text) async {
+  Future<ChatMessage> sendMessage(String conversationId, String text,
+      {String? imageDataUrl, bool isRentalShortcut = false}) async {
     if (kDemoMode) return _demo.appendMessage(conversationId, text);
-    final r = await client.post('/api/conversations/$conversationId/messages', body: {'text': text});
+    final r = await client.post('/api/conversations/$conversationId/messages', body: {
+      'text': text,
+      if (imageDataUrl != null) 'imageUrl': imageDataUrl,
+      if (isRentalShortcut) 'isRentalShortcut': true,
+    });
     return ChatMessage.fromJson(asMap(r));
   }
 
+  /// فهرست گفتگوها از بسته‌ی /api/me (شامل پیام‌های جاسازی‌شده و unreadCount واقعی)
   Future<List<Conversation>> listConversations() async {
     if (kDemoMode) return List.unmodifiable(_demo.conversations);
-    return _tryList('/api/conversations', (e) => Conversation.fromJson(e), keys: const ['conversations']);
+    return (await meBundle()).conversations;
   }
 
+  /// پیام‌های یک گفتگو از همان بسته‌ی /api/me (سرور مسیر GET پیام ندارد)
   Future<List<ChatMessage>> listMessages(String conversationId) async {
     if (kDemoMode) return List.unmodifiable(_demo.messagesByConv[conversationId] ?? const []);
-    return _tryList('/api/conversations/$conversationId/messages', (e) => ChatMessage.fromJson(e), keys: const ['messages']);
+    final bundle = await meBundle();
+    for (final c in bundle.conversations) {
+      if (c.id == conversationId) return c.messages;
+    }
+    return const [];
+  }
+
+  /// علامت‌گذاری پیام‌های طرف مقابل به‌عنوان خوانده‌شده (سرور: {ok, marked})
+  Future<void> markConversationRead(String conversationId) async {
+    if (kDemoMode) return;
+    await client.post('/api/conversations/$conversationId/read');
   }
 
   // ---------- اعلان‌ها ----------
+
   Future<List<AppNotification>> notifications() async {
     if (kDemoMode) return List.unmodifiable(_demo.notifications);
-    return _tryList('/api/notifications', (e) => AppNotification.fromJson(e), keys: const ['notifications']);
+    return _tryList('/api/notifications', (e) => AppNotification.fromJson(e),
+        keys: const ['notifications']);
   }
 
   Future<void> markAllNotificationsRead() async {
@@ -290,6 +478,7 @@ class EjarehApi {
           read: true,
           createdAt: n.createdAt,
           type: n.type,
+          timeAgo: n.timeAgo,
         );
       }
       return;
@@ -309,6 +498,7 @@ class EjarehApi {
             read: true,
             createdAt: n.createdAt,
             type: n.type,
+            timeAgo: n.timeAgo,
           );
         }
       }
@@ -318,32 +508,48 @@ class EjarehApi {
   }
 
   // ---------- درخواست‌های اجاره ----------
+
+  /// ساخت درخواست اجاره — بدنه‌ی سرور:
+  /// {listingId, startDateLabel, endDateLabel, days, notes?}
+  /// قیمت و جریمه را سرور محاسبه می‌کند؛ لیبل‌ها متن جلالی کامل‌اند (مثل «۲۷ آذر ۱۴۰۵»).
   Future<RentalRequest> createRequest({
     required String listingId,
-    required String startDate,
-    required String endDate,
-    int? totalPrice,
-    int? deposit,
+    required String startDateLabel,
+    required String endDateLabel,
+    required int days,
+    String? notes,
   }) async {
     if (kDemoMode) {
+      // در دمو مبلغ نمایشی از قیمت آگهی حساب می‌شود تا کارت‌ها خالی نباشند
+      int? total;
+      int? deposit;
+      for (final l in _demo.listings) {
+        if (l.id == listingId) {
+          total = (l.priceDaily ?? 0) * days + (l.deposit ?? 0);
+          deposit = l.deposit;
+          break;
+        }
+      }
       return _demo.createRentalRequest(
         listingId: listingId,
-        startDate: startDate,
-        endDate: endDate,
-        totalPrice: totalPrice,
+        startDate: startDateLabel,
+        endDate: endDateLabel,
+        totalPrice: total,
         deposit: deposit,
       );
     }
     final r = await client.post('/api/requests', body: {
-      'listingId': listingId,
-      'startDate': startDate,
-      'endDate': endDate,
-      if (totalPrice != null) 'totalPrice': totalPrice,
-      if (deposit != null) 'deposit': deposit,
+      'listingId': int.tryParse(listingId) ?? listingId,
+      'startDateLabel': startDateLabel,
+      'endDateLabel': endDateLabel,
+      'days': days,
+      if (notes != null && notes.trim().isNotEmpty) 'notes': notes.trim(),
     });
     return RentalRequest.fromJson(asMap(r));
   }
 
+  /// تغییر وضعیت — کلید داخلی اپ به مقدار فارسی سرور ترجمه می‌شود
+  /// (از جمله rejected ← «لغو شده» که تنها معادل رد در ماشین وضعیت سرور است).
   Future<RentalRequest> updateRequestStatus(String id, String status) async {
     if (kDemoMode) {
       final idx = _demo.requests.indexWhere((r) => r.id == id);
@@ -371,57 +577,59 @@ class EjarehApi {
       }
       throw const ApiException(404, 'درخواست یافت نشد.');
     }
-    final r = await client.patch('/api/requests/$id/status', body: {'status': status});
+    final r = await client.patch('/api/requests/$id/status',
+        body: {'status': requestStatusToSite(status)});
     return RentalRequest.fromJson(asMap(r));
   }
 
+  /// صورت‌جلسه‌ی تحویل — سرور: {photos: dataURL[] (≤۶), note, confirm}
+  /// تغییر وضعیت به «در حال اجاره» را سرور پس از تأیید هر دو طرف انجام می‌دهد.
   Future<Map<String, dynamic>> submitHandover(
     String id, {
-    required Map<String, bool> checklist,
-    String? notes,
-    required List<String> photoUrls,
-    String? contractCode,
+    required List<String> photoDataUrls,
+    String? note,
+    bool confirm = true,
   }) async {
     if (kDemoMode) {
       await updateRequestStatus(id, 'active');
       return {'ok': true};
     }
     final r = await client.post('/api/requests/$id/handover', body: {
-      'checklist': checklist,
-      'notes': notes,
-      'photos': photoUrls,
-      'contractCode': contractCode,
+      'photos': photoDataUrls.take(6).toList(),
+      'note': note ?? '',
+      'confirm': confirm,
     });
     return asMap(r);
   }
 
+  /// صورت‌جلسه‌ی بازگشت — جریمه‌ی دیرکرد را سرور از lateFeePerDay حساب می‌کند و
+  /// پس از تأیید هر دو طرف وضعیت «پایان‌یافته» می‌شود.
   Future<Map<String, dynamic>> submitReturn(
     String id, {
-    required Map<String, bool> checklist,
-    String? condition,
-    String? notes,
-    required List<String> photoUrls,
-    int? lateFeeAmount,
+    required List<String> photoDataUrls,
+    String? note,
+    bool confirm = true,
   }) async {
     if (kDemoMode) {
       await updateRequestStatus(id, 'completed');
       return {'ok': true};
     }
     final r = await client.post('/api/requests/$id/return', body: {
-      'checklist': checklist,
-      'condition': condition,
-      'notes': notes,
-      'photos': photoUrls,
-      if (lateFeeAmount != null) 'lateFeeAmount': lateFeeAmount,
+      'photos': photoDataUrls.take(6).toList(),
+      'note': note ?? '',
+      'confirm': confirm,
     });
     return asMap(r);
   }
 
-  Future<Map<String, dynamic>> submitExtension(String id, {required String newEndDate, String? reason}) async {
+  /// تمدید اجاره — سرور: {action: 'request'|'approve'|'reject', extraDays?}
+  /// فقط مستأجر درخواست می‌دهد و فقط مالک تأیید/رد می‌کند.
+  Future<Map<String, dynamic>> submitExtension(String id,
+      {required String action, int? extraDays}) async {
     if (kDemoMode) return {'ok': true};
     final r = await client.post('/api/requests/$id/extension', body: {
-      'newEndDate': newEndDate,
-      if (reason != null) 'reason': reason,
+      'action': action,
+      if (extraDays != null) 'extraDays': extraDays,
     });
     return asMap(r);
   }
@@ -431,25 +639,32 @@ class EjarehApi {
     await client.post('/api/requests/$id/reminder');
   }
 
-  Future<Map<String, dynamic>> submitRenterReview(String id, {required double rating, String? comment}) async {
+  Future<Map<String, dynamic>> submitRenterReview(String id,
+      {required double rating, String? comment, bool onTimeReturn = true, bool itemConditionOk = true}) async {
     if (kDemoMode) return {'ok': true};
     final r = await client.post('/api/requests/$id/renter-review', body: {
       'rating': rating,
-      'comment': comment,
+      'onTimeReturn': onTimeReturn,
+      'itemConditionOk': itemConditionOk,
+      'comment': comment ?? '',
     });
     return asMap(r);
   }
 
+  /// فهرست درخواست‌های کاربر از بسته‌ی /api/me (سرور مسیر GET جدا ندارد)
   Future<List<RentalRequest>> listRequests() async {
     if (kDemoMode) return List.unmodifiable(_demo.requests);
-    return _tryList('/api/requests', (e) => RentalRequest.fromJson(e), keys: const ['requests']);
+    return (await meBundle()).requests;
   }
 
   // ---------- صورت‌حساب و پرداخت ----------
+
   Future<Map<String, dynamic>> validateCoupon(String code, String orderType) async {
     if (kDemoMode) {
       final normalized = code.trim().toUpperCase();
-      final match = _demo.activePromos.where((p) => (p['code'] ?? '').toString().toUpperCase() == normalized).toList();
+      final match = _demo.activePromos
+          .where((p) => (p['code'] ?? '').toString().toUpperCase() == normalized)
+          .toList();
       if (match.isNotEmpty) return {'valid': true, 'message': 'کد تخفیف ${match.first['code']} اعمال شد.'};
       return {'valid': false, 'message': 'کد تخفیف معتبر نیست.'};
     }
@@ -475,7 +690,7 @@ class EjarehApi {
     }
     final r = await client.post('/api/orders', body: {
       'orderType': orderType,
-      if (listingId != null) 'listingId': listingId,
+      if (listingId != null) 'listingId': int.tryParse(listingId) ?? listingId,
       if (couponCode != null) 'couponCode': couponCode,
     });
     return Order.fromJson(asMap(r));
@@ -496,7 +711,7 @@ class EjarehApi {
           id: old.id,
           orderType: old.orderType,
           amount: old.amount,
-          status: 'pending_payment',
+          status: 'awaiting_review',
           listingId: old.listingId,
           listingTitle: old.listingTitle,
           trackingRef: trackingRef,
@@ -522,13 +737,14 @@ class EjarehApi {
   Future<Map<String, dynamic>> initiatePayment(String orderId, {String? provider}) async {
     if (kDemoMode) return {'error': 'در درگاه حالت دمو، از بخش کارت‌به‌کارت استفاده کنید.'};
     final r = await client.post('/api/payments/initiate', body: {
-      'orderId': orderId,
+      'orderId': int.tryParse(orderId) ?? orderId,
       if (provider != null) 'provider': provider,
     });
-    return asMap(r); // { url, ... }
+    return asMap(r); // { provider, trackingId, redirectUrl }
   }
 
   // ---------- ابزار کمکی: لیست‌های اختیاری با fallback خالی ----------
+
   Future<List<T>> _tryList<T>(
     String path,
     T Function(Map<String, dynamic>) fromJson, {

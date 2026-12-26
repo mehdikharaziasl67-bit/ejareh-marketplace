@@ -93,6 +93,13 @@ class Listing {
     this.isLongTerm = false,
     this.createdAt,
     this.unavailableDates = const [],
+    this.unavailableDayOffsets = const [],
+    this.artType,
+    this.paymentStatus,
+    this.expiresAt,
+    this.rejectionReason,
+    this.ladderCount = 0,
+    this.reviews = const [],
   });
 
   bool get isPromoted => isPelle || isLadder;
@@ -145,7 +152,14 @@ class Listing {
       reviewCount: asInt(m['reviewCount'] ?? m['ratingCount']) ?? 0,
       isLongTerm: asBool(m['isLongTerm'] ?? m['long_term']),
       createdAt: asDateTime(m['createdAt'] ?? m['created_at']),
-      unavailableDates: asStringList(m['unavailableDates'] ?? m['booked_dates'] ?? m['unavailableDays']),
+      unavailableDates: _unavailableIsoDates(m['unavailableDates'] ?? m['booked_dates']),
+      unavailableDayOffsets: _unavailableOffsets(m['unavailableDays']),
+      artType: asStrOrNull(m['artType']),
+      paymentStatus: asStrOrNull(m['paymentStatus']),
+      expiresAt: asDateTime(m['expiresAt']),
+      rejectionReason: asStrOrNull(m['rejectionReason']),
+      ladderCount: asInt(m['ladderCount']) ?? 0,
+      reviews: asList(m['reviews']).map((e) => ListingReview.fromJson(asMap(e))).toList(),
     );
   }
 
@@ -200,6 +214,22 @@ String listingStatusLabel(String status) {
     default:
       return status;
   }
+}
+
+/// آفست‌های عددی روزهای غیرفعال سایت (`unavailable_days`: عدد نسبت به امروز)
+List<int> _unavailableOffsets(dynamic v) {
+  if (v is! List) return const [];
+  return v.map(asInt).whereType<int>().toList();
+}
+
+/// تاریخ‌های ISO روزهای غیرفعال (فقط حالت دمو/قالب قدیمی با رشته‌ی تاریخ)
+List<String> _unavailableIsoDates(dynamic v) {
+  if (v is! List) return const [];
+  return v
+      .where((e) => e is String)
+      .map((e) => e.toString())
+      .where((e) => e.isNotEmpty)
+      .toList();
 }
 
 /// specs در سایت آرایه‌ی {label, value} از جدول listing_specs است؛ نقشه‌ی قدیمی هم پشتیبانی می‌شود.

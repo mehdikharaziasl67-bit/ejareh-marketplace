@@ -8,7 +8,7 @@ enum AppCategory {
   realEstate,
   electronics,
   events,
-  camping,
+  other,
   sports,
   office,
   appliances,
@@ -104,10 +104,10 @@ const Map<AppCategory, CategoryInfo> kCategories = {
       CategorySpecField('توان/ظرفیت', 'مثلاً ۵۰۰ وات'),
     ],
   ),
-  AppCategory.camping: CategoryInfo(
-    slug: 'camping',
-    title: 'کمپینگ و سفر',
-    icon: Icons.outdoor_grill_outlined,
+  AppCategory.other: CategoryInfo(
+    slug: 'other',
+    title: 'سایر',
+    icon: Icons.folder_open_outlined,
     specFields: [
       CategorySpecField('نوع وسیله', 'مثلاً چادر / کولر گازی ۱۲V'),
       CategorySpecField('ظرفیت', 'مثلاً ۴ نفره'),
@@ -153,7 +153,7 @@ const List<AppCategory> kCategoryOrder = [
   AppCategory.realEstate,
   AppCategory.electronics,
   AppCategory.events,
-  AppCategory.camping,
+  AppCategory.other,
   AppCategory.sports,
   AppCategory.office,
   AppCategory.appliances,
@@ -172,19 +172,18 @@ CategoryInfo infoForSlug(String? slug) =>
 
 /// وضعیت سلامت کالا
 const List<String> kConditions = [
-  'نو (آکبند)',
+  'نو',
   'در حد نو',
-  'بسیار خوب',
+  'کارکرده تمیز',
   'خوب',
-  'نیازمند تعمیر جزئی',
 ];
 
 /// نوع گارانتی/تضمین
 const List<String> kGuaranteeTypes = [
   'بدون تضمین',
-  'ضمانت پرداخت در صورت آسیب',
   'کارت ملی + سفته',
   'مبلغ ودیعه نقدی',
+  'ضمانت پرداخت در صورت آسیب',
 ];
 
 /// مدارک لازم از اجاره‌گیرنده
@@ -197,13 +196,37 @@ const List<String> kRequiredDocOptions = [
   'سفته حسن انجام کار',
 ];
 
-/// سیاست لغو
+/// سیاست لغو (گزینه‌ی اول همان پیش‌فرض سرور است)
 const List<String> kCancellationPolicies = [
-  'لغو تا ۲۴ ساعت قبل بدون جریمه',
-  'لغو تا ۱۲ ساعت قبل با کسر ۳۰٪',
-  'لغو تا ۱ ساعت قبل با کسر ۵۰٪',
+  'لغو رایگان تا ۲۴ ساعت قبل از تحویل',
+  'لغو تا ۱۲ ساعت قبل با کسر بخشی از مبلغ',
   'غیرقابل استرداد پس از تایید',
 ];
+
+/// نوع تصویر آگهی در سایت (artType) بر اساس دسته — مجموعه‌ی مجاز سرور محدود است
+String artTypeForCategory(String? slug) {
+  switch (slug) {
+    case 'cameras':
+      return 'camera';
+    case 'tools':
+      return 'drill';
+    case 'vehicles':
+      return 'vehicle';
+    case 'real-estate':
+      return 'villa';
+    case 'events':
+      return 'speaker';
+    case 'sports':
+      return 'bike';
+    case 'home-appliances':
+      return 'espresso';
+    case 'electronics':
+    case 'office':
+    case 'other':
+    default:
+      return 'laptop';
+  }
+}
 
 /// واحدهای قیمت‌گذاری
 enum RentalUnit { daily, weekly, monthly }

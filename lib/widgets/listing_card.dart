@@ -1,8 +1,8 @@
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
 import '../core/persian_format.dart';
 import '../models/listing.dart';
+import 'app_image.dart';
 import 'verified_badge.dart';
 
 class ListingCard extends StatelessWidget {
@@ -131,12 +131,10 @@ class _ImageSection extends StatelessWidget {
           aspectRatio: 4 / 3,
           child: listing.images.isEmpty
               ? _fallback(scheme)
-              : CachedNetworkImage(
+              : AppImage(
                   imageUrl: listing.images.first,
                   fit: BoxFit.cover,
                   width: double.infinity,
-                  placeholder: (_, __) => _fallback(scheme),
-                  errorWidget: (_, __, ___) => _fallback(scheme),
                 ),
         ),
         // نشان‌های تبلیغاتی

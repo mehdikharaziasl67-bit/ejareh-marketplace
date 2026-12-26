@@ -5,7 +5,6 @@ import 'package:provider/provider.dart';
 import '../../../core/iran_locations.dart';
 import '../../../core/persian_format.dart';
 import '../../../providers/wizard_provider.dart';
-import '../../../widgets/currency_field.dart';
 import '../../../widgets/osm_map.dart';
 
 class Step5Location extends StatefulWidget {
@@ -201,16 +200,7 @@ class _Step5LocationState extends State<Step5Location> {
                 title: const Text('ارسال با پیک / پست / تیپاکس', style: TextStyle(fontSize: 13)),
                 secondary: const Icon(Icons.local_shipping_outlined),
               ),
-              if (w.deliveryAvailable)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-                  child: CurrencyField(
-                    label: 'هزینه ارسال',
-                    hint: 'اختیاری — در صورت ثابت بودن',
-                    initialValue: w.deliveryCost,
-                    onChanged: w.setDeliveryCost,
-                  ),
-                ),
+              // سایت هزینه‌ی ارسال ثابت ندارد؛ فقط امکان ارسال/تحویل ثبت می‌شود
             ],
           ),
         ),

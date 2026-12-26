@@ -40,8 +40,30 @@ class ChatProvider extends ChangeNotifier {
       final list = await api.listMessages(conversationId);
       if (list.isNotEmpty || !_messages.containsKey(conversationId)) {
         _messages[conversationId] = list;
-        notifyListeners();
       }
+      // پیام‌های طرف مقابل خوانده‌شده علامت بخورند تا شمارنده‌ی واقعی سرور صفر شود
+      try {
+        await api.markConversationRead(conversationId);
+      } catch (_) {/* در دمو/خطای شبکه مهم نیست */}
+      final idx = conversations.indexWhere((c) => c.id == conversationId);
+      if (idx >= 0 && conversations[idx].unreadCount != 0) {
+        final c = conversations[idx];
+        conversations[idx] = Conversation(
+          id: c.id,
+          listingId: c.listingId,
+          listingTitle: c.listingTitle,
+          listingImage: c.listingImage,
+          counterpartId: c.counterpartId,
+          counterpartName: c.counterpartName,
+          counterpartInitials: c.counterpartInitials,
+          counterpartVerified: c.counterpartVerified,
+          lastMessage: c.lastMessage,
+          lastMessageAt: c.lastMessageAt,
+          unreadCount: 0,
+          messages: c.messages,
+        );
+      }
+      notifyListeners();
     } on ApiException {
       // اگر اندپوینت لیست پیام نداشت، فقط پیام‌های ارسالی همین نشست را نشان می‌دهیم
     }

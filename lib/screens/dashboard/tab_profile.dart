@@ -85,7 +85,8 @@ class _TabProfileState extends State<TabProfile> {
     }
     setState(() => _kycSaving = true);
     try {
-      await context.read<AuthProvider>().submitKyc(nationalCode: code, bankCardLast4: last4);
+      await context.read<AuthProvider>().submitKyc(
+          fullName: _fullName.text.trim(), nationalCode: code, bankCardLast4: last4);
       if (mounted) {
         setState(() {
           _kycError = null;

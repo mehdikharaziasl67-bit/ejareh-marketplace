@@ -1,10 +1,10 @@
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/jalali.dart';
 import '../../core/persian_format.dart';
 import '../../providers/chat_provider.dart';
+import '../../widgets/app_image.dart';
 import '../../widgets/avatar_initial.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/error_view.dart';
@@ -60,12 +60,11 @@ class _MessagesScreenState extends State<MessagesScreen> {
                                 if (c.listingImage != null && c.listingImage!.isNotEmpty)
                                   ClipRRect(
                                     borderRadius: BorderRadius.circular(10),
-                                    child: CachedNetworkImage(
+                                    child: AppImage(
                                       imageUrl: c.listingImage!,
                                       width: 52,
                                       height: 52,
                                       fit: BoxFit.cover,
-                                      errorWidget: (_, __, ___) => const SizedBox(width: 52, height: 52, child: Icon(Icons.image_outlined)),
                                     ),
                                   )
                                 else

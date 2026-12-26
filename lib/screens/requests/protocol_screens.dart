@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 
-import '../../core/jalali.dart';
+import '../../core/image_data_url.dart';
 import '../../core/persian_format.dart';
 import '../../models/request.dart';
 import '../../api/ejareh_api.dart';
@@ -31,17 +31,13 @@ abstract class _ProtocolBase<T extends StatefulWidget> extends State<T> {
   }
 
   Future<void> submitPhotos() async {
-    // آپلود عکس‌ها؛ در صورت نبود اندپوینت آپلود، URLها خالی و چک‌لیست متنی ثبت می‌شود
-    final api = context.read<EjarehApi>();
-    final urls = <String>[];
+    // الگوی سایت: عکس‌ها آپلود نمی‌شوند؛ dataURL فشرده داخل بدنه‌ی پروتکل می‌رود
+    final dataUrls = <String>[];
     for (final photo in photos) {
-      try {
-        final bytes = await photo.readAsBytes();
-        final url = await api.client.uploadImage(bytes, photo.name);
-        if (url != null) urls.add(url);
-      } catch (_) {/* رسید اختیاری است */}
+      final bytes = await photo.readAsBytes();
+      dataUrls.add(jpegDataUrl(bytes));
     }
-    await submit(urls);
+    await submit(dataUrls);
   }
 
   Future<void> submit(List<String> photoUrls);
@@ -65,7 +61,7 @@ abstract class _ProtocolBase<T extends StatefulWidget> extends State<T> {
             child: ListTile(
               leading: const Icon(Icons.inventory_2_outlined),
               title: Text(request.listingTitle ?? 'آگهی', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
-              subtitle: Text('${request.startDate == null ? '' : JalaliDate.fromGregorian(DateTime.tryParse(request.startDate!) ?? DateTime.now()).toMediumString()} ← ${request.endDate == null ? '' : JalaliDate.fromGregorian(DateTime.tryParse(request.endDate!) ?? DateTime.now()).toMediumString()}'),
+              subtitle: Text('${request.startDate ?? ''} ← ${request.endDate ?? ''}'),
             ),
           ),
           const SizedBox(height: 12),
@@ -148,29 +144,22 @@ class HandoverScreen extends StatefulWidget {
 }
 
 class _HandoverScreenState extends _ProtocolBase<HandoverScreen> {
-  final _contractCode = TextEditingController();
-
   @override
   RentalRequest get request => widget.request;
 
   @override
-  void dispose() {
-    _contractCode.dispose();
-    super.dispose();
-  }
-
-  @override
   Future<void> submit(List<String> photoUrls) async {
     final api = context.read<EjarehApi>();
+    // چک‌لیست فقط راهنمای محلی است؛ سرور عکس + یادداشت + تأیید را ثبت می‌کند
+    // و پس از تأیید طرفین، وضعیت را خودش به «در حال اجاره» می‌برد.
     await api.submitHandover(
       request.id,
-      checklist: checklist,
-      notes: notesController.text.trim().isEmpty ? null : notesController.text.trim(),
-      photoUrls: photoUrls,
-      contractCode: _contractCode.text.trim().isEmpty ? null : _contractCode.text.trim(),
+      photoDataUrls: photoUrls,
+      note: notesController.text.trim(),
+      confirm: true,
     );
     if (mounted) {
-      await context.read<DashboardProvider>().updateRequestStatus(request.id, 'active');
+      await context.read<DashboardProvider>().load();
     }
   }
 
@@ -188,12 +177,12 @@ class _HandoverScreenState extends _ProtocolBase<HandoverScreen> {
         (key: 'photos', label: 'عکس قبل از تحویل گرفته شد'),
       ],
       extraFields: [
-        const SizedBox(height: 8),
-        TextField(
-          controller: _contractCode,
-          textDirection: TextDirection.ltr,
-          decoration: const InputDecoration(labelText: 'کد قرارداد (اختیاری)', hintText: 'مثلاً EJ-1405-000123', helperText: 'در صورت صدور کد قرارداد توسط سامانه'),
-        ),
+        if (request.contractCode != null) ...[
+          const SizedBox(height: 8),
+          Text('کد قرارداد سامانه: ${request.contractCode}',
+              textDirection: TextDirection.rtl,
+              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+        ],
       ],
     );
   }
@@ -232,24 +221,32 @@ class _ReturnScreenState extends _ProtocolBase<ReturnScreen> {
 
   int? get _lateFee {
     final days = parsePersianNumber(_lateDays.text) ?? 0;
+    if (days <= 0) return 0;
+    // جریمه‌ی هر روز را سرور هنگام ساخت درخواست حساب کرده (lateFeePerDay)
+    final perDay = request.lateFeePerDay;
+    if (perDay != null && perDay > 0) return perDay * days;
     final price = widget.dailyPrice;
-    if (days <= 0 || price == null) return days <= 0 ? 0 : null;
+    if (price == null) return null;
     return (price * widget.lateFeeMultiplier * days).round();
   }
 
   @override
   Future<void> submit(List<String> photoUrls) async {
     final api = context.read<EjarehApi>();
+    // وضعیت کالا و چک‌لیست محلی‌اند؛ سرور پس از تأیید دوطرفه اجاره را پایان‌یافته می‌کند.
+    // وضعیت انتخاب‌شده در یادداشت ثبت می‌شود تا در پرونده‌ی قرارداد بماند.
+    final noteParts = [
+      if (notesController.text.trim().isNotEmpty) notesController.text.trim(),
+      'وضعیت کالا هنگام بازگشت: ${_condition}',
+    ];
     await api.submitReturn(
       request.id,
-      checklist: checklist,
-      condition: _condition,
-      notes: notesController.text.trim().isEmpty ? null : notesController.text.trim(),
-      photoUrls: photoUrls,
-      lateFeeAmount: _lateFee,
+      photoDataUrls: photoUrls,
+      note: noteParts.join('\n'),
+      confirm: true,
     );
     if (mounted) {
-      await context.read<DashboardProvider>().updateRequestStatus(request.id, 'completed');
+      await context.read<DashboardProvider>().load();
     }
   }
 
@@ -284,9 +281,11 @@ class _ReturnScreenState extends _ProtocolBase<ReturnScreen> {
           keyboardType: TextInputType.number,
           decoration: InputDecoration(
             labelText: 'تعداد روزهای تأخیر',
-            helperText: widget.dailyPrice == null
-                ? 'مبلغ جریمه توسط مدیر محاسبه می‌شود'
-                : 'جریمه = ${formatToman(widget.dailyPrice)} × ${toPersianDigits(widget.lateFeeMultiplier.toStringAsFixed(1))} × روز',
+            helperText: request.lateFeePerDay != null && request.lateFeePerDay! > 0
+                ? 'جریمه هر روز تأخیر طبق قرارداد: ${formatToman(request.lateFeePerDay)}'
+                : widget.dailyPrice == null
+                    ? 'مبلغ جریمه توسط سامانه محاسبه می‌شود'
+                    : 'جریمه = ${formatToman(widget.dailyPrice)} × ${toPersianDigits(widget.lateFeeMultiplier.toStringAsFixed(1))} × روز',
           ),
           onChanged: (_) => setState(() {}),
         ),

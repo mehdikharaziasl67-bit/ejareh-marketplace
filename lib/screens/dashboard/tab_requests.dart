@@ -169,11 +169,33 @@ class _RequestList extends StatelessWidget {
                         icon: const Icon(Icons.notification_add_outlined, size: 15),
                         label: const Text('یادآوری', style: TextStyle(fontSize: 11)),
                       ),
-                    if (r.status == 'approved' || r.status == 'active')
+                    if (asOwner && r.extensionStatus == 'pending') ...[
+                      FilledButton(
+                        style: FilledButton.styleFrom(minimumSize: const Size(72, 36), padding: const EdgeInsets.symmetric(horizontal: 12)),
+                        onPressed: () => _extensionAction(context, r, 'approve'),
+                        child: Text(
+                            'تأیید تمدید${r.extensionRequestedDays != null ? ' (${toPersianDigits(r.extensionRequestedDays.toString())} روز)' : ''}',
+                            style: const TextStyle(fontSize: 11)),
+                      ),
+                      OutlinedButton(
+                        style: OutlinedButton.styleFrom(minimumSize: const Size(64, 36), padding: const EdgeInsets.symmetric(horizontal: 12), foregroundColor: const Color(0xFFF43F5E)),
+                        onPressed: () => _extensionAction(context, r, 'reject'),
+                        child: const Text('رد تمدید', style: TextStyle(fontSize: 11)),
+                      ),
+                    ],
+                    if (!asOwner && r.extensionStatus == 'pending')
+                      const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 6),
+                        child: Text('درخواست تمدید در انتظار بررسی مالک است',
+                            style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
+                      ),
+                    if (!asOwner &&
+                        (r.status == 'approved' || r.status == 'active') &&
+                        r.extensionStatus != 'pending')
                       OutlinedButton.icon(
                         onPressed: () => _extend(context, r),
                         icon: const Icon(Icons.event_repeat_outlined, size: 15),
-                        label: const Text('تمدید اجاره', style: TextStyle(fontSize: 11)),
+                        label: const Text('درخواست تمدید', style: TextStyle(fontSize: 11)),
                       ),
                     if (r.status == 'completed')
                       OutlinedButton.icon(
@@ -197,10 +219,12 @@ class _RequestList extends StatelessWidget {
     );
   }
 
-  String _faDate(String? iso) {
-    final dt = iso == null ? null : DateTime.tryParse(iso);
-    if (dt == null) return '—';
-    return JalaliDate.fromGregorian(dt).toMediumString();
+  String _faDate(String? value) {
+    if (value == null || value.isEmpty) return '—';
+    // سرور لیبل جلالی کامل می‌فرستد (مثل «۲۷ آذر ۱۴۰۵»)؛ ISOهای قدیمی دمو هم پشتیبانی می‌شوند
+    final dt = DateTime.tryParse(value);
+    if (dt == null) return value;
+    return JalaliDate.toPersianDigits(JalaliDate.fromGregorian(dt).toMediumString());
   }
 
   Future<void> _setStatus(BuildContext context, RentalRequest r, String status) async {
@@ -216,54 +240,68 @@ class _RequestList extends StatelessWidget {
     }
   }
 
+  /// تأیید/رد مالک برای درخواست تمدیدِ در انتظار (action سمت سرور)
+  Future<void> _extensionAction(BuildContext context, RentalRequest r, String action) async {
+    try {
+      await context.read<EjarehApi>().submitExtension(r.id, action: action);
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text(action == 'approve' ? 'تمدید اجاره تأیید شد.' : 'درخواست تمدید رد شد.')));
+        await context.read<DashboardProvider>().load();
+      }
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(_msg(e))));
+      }
+    }
+  }
+
   Future<void> _extend(BuildContext context, RentalRequest r) async {
-    final reasonController = TextEditingController();
-    DateTime? newEnd;
+    final api = context.read<EjarehApi>();
+    final dashboard = context.read<DashboardProvider>();
+    var extraDays = 7;
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) => AlertDialog(
-          title: const Text('تمدید اجاره'),
+          title: const Text('درخواست تمدید اجاره'),
           content: Column(
             mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('پایان فعلی: ${_faDate(r.endDate)}', style: const TextStyle(fontSize: 12)),
+              Text('پایان فعلی قرارداد: ${_faDate(r.endDate)}', style: const TextStyle(fontSize: 12)),
               const SizedBox(height: 12),
-              OutlinedButton.icon(
-                onPressed: () async {
-                  final picked = await showDatePicker(
-                    context: ctx,
-                    initialDate: (DateTime.tryParse(r.endDate ?? '') ?? DateTime.now()).add(const Duration(days: 7)),
-                    firstDate: DateTime.now(),
-                    lastDate: DateTime(2035),
-                    helpText: 'تاریخ پایان جدید',
-                  );
-                  if (picked != null) setDialogState(() => newEnd = picked);
-                },
-                icon: const Icon(Icons.date_range_outlined),
-                label: Text(newEnd == null ? 'انتخاب تاریخ پایان جدید' : 'تاریخ پایان جدید انتخاب شد'),
+              const Text('چند روز تمدید می‌خواهید؟', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                children: [
+                  for (final d in const [1, 3, 7, 14, 30, 60, 90])
+                    ChoiceChip(
+                      label: Text('${toPersianDigits(d.toString())} روز'),
+                      selected: extraDays == d,
+                      onSelected: (_) => setDialogState(() => extraDays = d),
+                    ),
+                ],
               ),
               const SizedBox(height: 10),
-              TextField(controller: reasonController, maxLines: 2, decoration: const InputDecoration(labelText: 'دلیل تمدید (اختیاری)')),
+              const Text('پس از تأیید مالک، تاریخ پایان و مبلغ اجاره به‌روز می‌شود.',
+                  style: TextStyle(fontSize: 11)),
             ],
           ),
           actions: [
             TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('انصراف')),
-            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('ثبت تمدید')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('ثبت درخواست تمدید')),
           ],
         ),
       ),
     );
-    if (ok != true || newEnd == null) return;
+    if (ok != true || !context.mounted) return;
     try {
-      await context.read<EjarehApi>().submitExtension(
-            r.id,
-            newEndDate: newEnd!.toIso8601String().split('T').first,
-            reason: reasonController.text.trim().isEmpty ? null : reasonController.text.trim(),
-          );
+      await api.submitExtension(r.id, action: 'request', extraDays: extraDays);
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('درخواست تمدید ثبت شد و در حال بررسی است.')));
-        await context.read<DashboardProvider>().load();
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('درخواست تمدید برای مالک ارسال شد و در انتظار بررسی است.')));
+        await dashboard.load();
       }
     } catch (e) {
       if (context.mounted) {
@@ -274,6 +312,8 @@ class _RequestList extends StatelessWidget {
 
   Future<void> _rate(BuildContext context, RentalRequest r, bool asOwner) async {
     double stars = 5;
+    var onTimeReturn = true;
+    var itemConditionOk = true;
     final commentController = TextEditingController();
     final ok = await showDialog<bool>(
       context: context,
@@ -293,6 +333,22 @@ class _RequestList extends StatelessWidget {
                   ),
                 ),
               ),
+              if (asOwner) ...[
+                SwitchListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('بازگرداندن سر وقت انجام شد', style: TextStyle(fontSize: 12)),
+                  value: onTimeReturn,
+                  onChanged: (v) => setDialogState(() => onTimeReturn = v),
+                ),
+                SwitchListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('کالا سالم و در وضعیت درست برگشت داده شد', style: TextStyle(fontSize: 12)),
+                  value: itemConditionOk,
+                  onChanged: (v) => setDialogState(() => itemConditionOk = v),
+                ),
+              ],
               TextField(controller: commentController, maxLines: 3, decoration: const InputDecoration(hintText: 'بازخورد شما درباره این تجربه…')),
             ],
           ),
@@ -305,11 +361,20 @@ class _RequestList extends StatelessWidget {
     );
     if (ok != true || !context.mounted) return;
     try {
-      await context.read<EjarehApi>().client.post('/api/requests/${r.id}/review', body: {
-        'rating': stars,
-        'comment': commentController.text.trim(),
-        'target': asOwner ? 'renter' : 'owner',
-      });
+      final api = context.read<EjarehApi>();
+      if (asOwner) {
+        // مالک به مستأجر امتیاز می‌دهد (POST /api/requests/:id/renter-review)
+        await api.submitRenterReview(
+          r.id,
+          rating: stars,
+          comment: commentController.text.trim(),
+          onTimeReturn: onTimeReturn,
+          itemConditionOk: itemConditionOk,
+        );
+      } else {
+        // مستأجر به مالک از مسیر نظر آگهی امتیاز می‌دهد (POST /api/listings/:id/reviews)
+        await api.createReview(r.listingId, stars, commentController.text.trim());
+      }
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('امتیاز شما ثبت شد؛ از همراهی شما ممنونیم.')));
       }

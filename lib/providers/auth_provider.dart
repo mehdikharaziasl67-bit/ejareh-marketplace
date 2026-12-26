@@ -94,7 +94,7 @@ class AuthProvider extends ChangeNotifier {
         throw const ApiException(422, 'در حالت دمو کد تایید 123456 است.');
       }
       final res = await api.verifyOtp(phone, code);
-      final token = (res['token'] ?? res['accessToken'] ?? res['access_token'])?.toString();
+      final token = (res['sessionToken'] ?? res['token'] ?? res['accessToken'] ?? res['access_token'])?.toString();
       if (token == null || token.isEmpty) {
         throw const ApiException(0, 'پاسخ سرور فاقد توکن معتبر است.');
       }
@@ -158,8 +158,9 @@ class AuthProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> submitKyc({required String nationalCode, required String bankCardLast4}) async {
-    await api.submitKyc(nationalCode: nationalCode, bankCardLast4: bankCardLast4);
+  Future<void> submitKyc(
+      {required String fullName, required String nationalCode, required String bankCardLast4}) async {
+    await api.submitKyc(fullName: fullName, nationalCode: nationalCode, bankCardLast4: bankCardLast4);
     _user = _user?.copyWith(kycStatus: 'pending');
     notifyListeners();
   }

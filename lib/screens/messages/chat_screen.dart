@@ -6,6 +6,7 @@ import '../../core/persian_format.dart';
 import '../../models/chat.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/chat_provider.dart';
+import '../../widgets/app_image.dart';
 import '../../widgets/avatar_initial.dart';
 import '../../widgets/empty_state.dart';
 
@@ -104,7 +105,7 @@ class _ChatScreenState extends State<ChatScreen> {
                     itemCount: messages.length,
                     itemBuilder: (context, i) {
                       final m = messages[i];
-                      final mine = myId != null && m.senderId == myId;
+                      final mine = m.isMine(myId);
                       return Align(
                         alignment: mine ? Alignment.centerLeft : Alignment.centerRight,
                         child: Container(
@@ -123,9 +124,17 @@ class _ChatScreenState extends State<ChatScreen> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.end,
                             children: [
-                              Text(m.text, style: TextStyle(fontSize: 13, height: 1.8, color: mine ? scheme.onPrimary : scheme.onSurface)),
+                              if (m.imageUrl != null && m.imageUrl!.isNotEmpty) ...[
+                                ClipRRect(
+                                  borderRadius: BorderRadius.circular(8),
+                                  child: AppImage(imageUrl: m.imageUrl!, width: 180, height: 120, fit: BoxFit.cover),
+                                ),
+                                const SizedBox(height: 4),
+                              ],
+                              if (m.text.isNotEmpty)
+                                Text(m.text, style: TextStyle(fontSize: 13, height: 1.8, color: mine ? scheme.onPrimary : scheme.onSurface)),
                               const SizedBox(height: 2),
-                              Text(_time(m.createdAt), style: TextStyle(fontSize: 8.5, color: mine ? scheme.onPrimary.withValues(alpha: 0.75) : scheme.onSurfaceVariant)),
+                              Text(m.timestampLabel ?? _time(m.createdAt), style: TextStyle(fontSize: 8.5, color: mine ? scheme.onPrimary.withValues(alpha: 0.75) : scheme.onSurfaceVariant)),
                             ],
                           ),
                         ),

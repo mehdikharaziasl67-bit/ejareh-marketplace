@@ -52,7 +52,6 @@ class DemoDataStore {
       smsOptIn: true,
       kycStatus: 'verified',
       isVerified: true,
-      isAdmin: false,
       rating: 4.8,
       ratingCount: 14,
       adCredits: 3,
@@ -183,7 +182,7 @@ class DemoDataStore {
         ownerRatingCount: 19,
         title: 'چادر کمپینگ ۴ نفره ضدآب + کیسه خواب دوپوش',
         description: 'ست کامل کمپینگ تمیز و سبک با نصب سریع، مناسب سفرهای شمال و کویر. تحویل در اصفهان.',
-        categorySlug: 'camping',
+        categorySlug: 'sports', // ست کمپینگ در سایت زیرمجموعه‌ی دسته‌ی ورزشی است
         brand: 'Naturehike',
         condition: 'در حد نو',
         specs: const {'ظرفیت': '۴ نفر', 'ضدآب': 'PU3000', 'وزن': '۳٫۲ کیلوگرم'},

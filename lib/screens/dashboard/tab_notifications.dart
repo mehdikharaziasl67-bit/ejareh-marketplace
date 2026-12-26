@@ -53,7 +53,7 @@ class TabNotifications extends StatelessWidget {
                         ),
                         title: Text(n.title, style: TextStyle(fontSize: 12.5, fontWeight: n.read ? FontWeight.w500 : FontWeight.w800)),
                         subtitle: Text(n.body, style: const TextStyle(fontSize: 11, height: 1.7)),
-                        trailing: n.createdAt != null ? Text(_time(n.createdAt!), style: TextStyle(fontSize: 9.5, color: scheme.onSurfaceVariant)) : null,
+                        trailing: Text(n.timeAgo ?? (n.createdAt != null ? _time(n.createdAt!) : ''), style: TextStyle(fontSize: 9.5, color: scheme.onSurfaceVariant)),
                       );
                     },
                   ),

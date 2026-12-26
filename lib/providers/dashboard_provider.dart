@@ -6,6 +6,8 @@ import '../models/listing.dart';
 import '../models/request.dart';
 
 /// داده‌های تب «حساب من»: آگهی‌های من و درخواست‌های اجاره
+/// منبع واقعی سرور: بسته‌ی GET /api/me (درخواست‌ها با roleView) +
+/// GET /api/marketplace?ownerId + listingsMeta در GET /api/me/billing
 class DashboardProvider extends ChangeNotifier {
   final EjarehApi api;
 
@@ -21,19 +23,36 @@ class DashboardProvider extends ChangeNotifier {
 
   Future<void> load({String? myUserId}) async {
     if (myUserId != null) _myUserId = myUserId;
-    final uid = _myUserId;
     loading = true;
     error = null;
     notifyListeners();
     try {
-      // آگهی‌های من (فیلتر روی نتیجه‌ی بازار؛ بک‌اند اندپوینت اختصاصی ندارد)
-      final market = await api.getMarketplace();
-      myListings = uid == null ? const [] : market.listings.where((l) => l.ownerId == uid).toList();
-      // درخواست‌ها (اندپوینت لیست در صورت وجود)
-      final requests = await api.listRequests();
-      outgoingRequests = requests.where((r) => r.renterId == null || r.renterId == uid || uid == null).toList();
-      incomingRequests = uid == null ? const [] : requests.where((r) => r.ownerId == uid).toList();
-      requestHistory = requests.where((r) => r.status == 'completed' || r.status == 'cancelled').toList();
+      // درخواست‌ها از بسته‌ی /api/me با roleView (مالک/مستأجر) تفکیک می‌شوند
+      final bundle = await api.meBundle();
+      final uid = _myUserId ?? bundle.user.id;
+      _myUserId = uid;
+      final requests = bundle.requests;
+      outgoingRequests = requests.where((r) => !r.isOwnerView(uid)).toList();
+      incomingRequests = requests.where((r) => r.isOwnerView(uid)).toList();
+      requestHistory = requests
+          .where((r) => r.status == 'completed' || r.status == 'cancelled' || r.status == 'rejected')
+          .toList();
+
+      // آگهی‌های من: نسخه‌ی کامل بازار با فیلتر ownerId سمت سرور،
+      // به‌علاوه‌ی listingsMeta صورتحساب برای آگهی‌های غایب از بازار
+      // (در انتظار پرداخت/بررسی، ردشده، متوقف، منقضی)
+      final market = await api.getMarketplace(ownerId: uid.isEmpty ? null : uid);
+      final byId = <String, Listing>{
+        for (final l in market.listings)
+          if (uid.isEmpty || l.ownerId == uid || l.ownerId == null) l.id: l,
+      };
+      try {
+        final overview = await api.myBillingOverview();
+        for (final meta in overview.listingsMeta) {
+          byId.putIfAbsent(meta.id, () => Listing.fromJson(meta.toListingJson()));
+        }
+      } catch (_) {/* listingsMeta ضروری نیست؛ فهرست بازار کافی است */}
+      myListings = byId.values.toList();
     } on ApiException catch (e) {
       error = e.message;
     } catch (_) {

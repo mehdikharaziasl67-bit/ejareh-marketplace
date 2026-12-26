@@ -40,6 +40,7 @@ class ApiClient {
       'Content-Type': 'application/json',
     };
     h['x-requested-with'] = 'Ejareh-Web'; // سایت برای نوشتن این هدر را می‌خواهد
+    h['x-client-platform'] = 'mobile'; // سرور سایت با این هدر توکن موبایل برمی‌گرداند
     if (auth && _token != null) {
       h['Authorization'] = 'Bearer $_token';
       h['Cookie'] = 'ejareh_session=$_token'; // نشست سایت با کوکی ejareh_session است
@@ -166,41 +167,20 @@ class ApiClient {
     }
   }
 
-  /// آپلود تصویر به صورت multipart؛ در صورت موفقیت URL برمی‌گرداند.
-  /// اگر سرور اندپوینت آپلود نداشته باشد null برمی‌گرداند (کلاینت تصمیم می‌گیرد).
-  Future<String?> uploadImage(List<int> bytes, String filename) async {
-    final uri = _uri('/api/uploads');
-    final request = http.MultipartRequest('POST', uri);
-    if (_token != null) {
-      request.headers['Authorization'] = 'Bearer $_token';
-      request.headers['Cookie'] = 'ejareh_session=$_token';
+  /// حذف کلیدهای با مقدار null از بدنه: اعتبارسنجی سرور (Zod) با `null` برای
+  /// فیلدهای optional سازگار نیست؛ فیلد خالی باید اصلاً ارسال نشود.
+  static dynamic _sanitizeBody(dynamic value) {
+    if (value is Map) {
+      final out = <String, dynamic>{};
+      value.forEach((key, v) {
+        if (v == null) return;
+        out[key.toString()] = _sanitizeBody(v);
+      });
+      return out;
     }
-    request.headers['x-requested-with'] = 'Ejareh-Web';
-    request.files.add(http.MultipartFile.fromBytes('file', bytes, filename: filename));
-    http.StreamedResponse streamed;
-    try {
-      streamed = await request.send().timeout(const Duration(seconds: 45));
-    } on SocketException {
-      throw const ApiException(0, 'اتصال به اینترنت برقرار نیست.');
-    } on TimeoutException {
-      throw const ApiException(0, 'آپلود تصویر بیش از حد طول کشید.');
+    if (value is List) {
+      return value.map(_sanitizeBody).toList();
     }
-    final body = await streamed.stream.bytesToString();
-    dynamic decoded;
-    try {
-      decoded = body.isNotEmpty ? jsonDecode(body) : null;
-    } catch (_) {
-      decoded = null;
-    }
-    if (streamed.statusCode >= 200 && streamed.statusCode < 300) {
-      if (decoded is Map) {
-        return asStrOrNull(decoded['url']) ??
-            asStrOrNull(decoded['location']) ??
-            asStrOrNull(decoded['path']);
-      }
-      return null;
-    }
-    if (streamed.statusCode == 404) return null; // اندپوینت آپلود وجود ندارد
-    throw ApiException(streamed.statusCode, 'آپلود تصویر ناموفق بود.', decoded);
+    return value;
   }
 }

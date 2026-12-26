@@ -41,6 +41,7 @@ class NotificationsProvider extends ChangeNotifier {
             read: true,
             createdAt: n.createdAt,
             type: n.type,
+            timeAgo: n.timeAgo,
           )).toList();
       notifyListeners();
     } catch (_) {/* بی‌اهمیت */}
@@ -58,6 +59,7 @@ class NotificationsProvider extends ChangeNotifier {
                   read: true,
                   createdAt: n.createdAt,
                   type: n.type,
+                  timeAgo: n.timeAgo,
                 )
               : n)
           .toList();

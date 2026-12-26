@@ -62,6 +62,25 @@ class _HomeScreenState extends State<HomeScreen> {
     super.dispose();
   }
 
+  /// ریل دسته‌ها: اول از دسته‌های واقعی سرور (پاسخ marketplace)، وگرنه فهرست ثابت اپ.
+  /// دسته‌ی ناشناخته از سرور نادیده گرفته می‌شود تا با داده‌ی جدید سایت هم نسوزد.
+  List<({AppCategory cat, String title})> _railCategories(MarketplaceProvider market) {
+    final fromServer = <({AppCategory cat, String title})>[];
+    for (final c in market.serverCategories) {
+      final appCat = categoryFromSlug(c['id']?.toString());
+      if (appCat == null) continue;
+      final name = c['name']?.toString();
+      fromServer.add((
+        cat: appCat,
+        title: (name != null && name.isNotEmpty) ? name : kCategories[appCat]!.title,
+      ));
+    }
+    if (fromServer.isNotEmpty) return fromServer;
+    return [
+      for (final a in kCategoryOrder) (cat: a, title: kCategories[a]!.title),
+    ];
+  }
+
   void _openSearch({String? city, String? categorySlug}) {
     final market = context.read<MarketplaceProvider>();
     if (categorySlug != null) market.setCategory(categorySlug);
@@ -171,10 +190,11 @@ class _HomeScreenState extends State<HomeScreen> {
                   child: ListView.separated(
                     scrollDirection: Axis.horizontal,
                     padding: const EdgeInsets.symmetric(horizontal: 16),
-                    itemCount: kCategoryOrder.length,
+                    itemCount: _railCategories(market).length,
                     separatorBuilder: (_, __) => const SizedBox(width: 14),
                     itemBuilder: (context, i) {
-                      final cat = kCategories[kCategoryOrder[i]]!;
+                      final rail = _railCategories(market)[i];
+                      final cat = rail.cat;
                       return InkWell(
                         onTap: () => _openSearch(categorySlug: cat.slug),
                         borderRadius: BorderRadius.circular(14),
@@ -192,7 +212,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                 child: Icon(cat.icon, color: scheme.primary, size: 26),
                               ),
                               const SizedBox(height: 5),
-                              Text(cat.title,
+                              Text(rail.title,
                                   maxLines: 2,
                                   textAlign: TextAlign.center,
                                   overflow: TextOverflow.ellipsis,

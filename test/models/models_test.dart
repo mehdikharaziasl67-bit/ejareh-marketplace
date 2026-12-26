@@ -111,7 +111,7 @@ void main() {
       expect(b.kycStatus, 'pending');
       final c = AppUser.fromJson({'id': 'U3', 'phone': '09120000002'});
       expect(c.kycStatus, 'none');
-      expect(c.isAdmin, isFalse);
+      expect(c.monetizationPlan, isNull);
     });
   });
 
