@@ -46,7 +46,6 @@ interface HomeViewProps {
   heroSubtitle?: string;
 }
 
-const HOME_VISIBLE_STEP = 6;
 const HOME_FETCH_PAGE_SIZE = 24;
 
 export const HomeView: React.FC<HomeViewProps> = ({
@@ -71,7 +70,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const [query, setQuery] = useState('');
   const [categoryId, setCategoryId] = useState<CategoryId | 'all'>('all');
   const [city, setCity] = useState('همه شهرها');
-  const [visibleCount, setVisibleCount] = useState<number>(HOME_VISIBLE_STEP);
   const [extraListings, setExtraListings] = useState<Listing[]>([]);
   const [extraOwners, setExtraOwners] = useState<Record<string, OwnerProfile>>({});
   const [serverPage, setServerPage] = useState<number>(1);
@@ -87,7 +85,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const isForcedDark = concept === 'dark';
 
   useEffect(() => {
-    setServerTotal((prev) => Math.max(prev, totalListings ?? listings.length));
+    setServerTotal(totalListings ?? listings.length);
   }, [totalListings, listings.length]);
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -113,24 +111,20 @@ export const HomeView: React.FC<HomeViewProps> = ({
     [owners, extraOwners]
   );
 
-  const displayListings = allListings.slice(0, visibleCount);
-  const hasMoreLocal = visibleCount < allListings.length;
+  // Always show every fetched active listing on the Home page (no artificial slice cap)
+  const displayListings = allListings;
   const hasMoreRemote = allListings.length < serverTotal;
-  const hasMore = hasMoreLocal || hasMoreRemote;
+  const hasMore = hasMoreRemote;
 
   const loadMoreListings = useCallback(async () => {
-    if (fetchingRef.current) return;
-    if (hasMoreLocal) {
-      setVisibleCount((prev) => prev + HOME_VISIBLE_STEP);
-      return;
-    }
-    if (!hasMoreRemote) return;
+    if (fetchingRef.current || !hasMoreRemote) return;
 
     fetchingRef.current = true;
     setLoadingMore(true);
     try {
       const nextPage = serverPage + 1;
       const data = await fetchMarketplace({
+        sort: 'priority',
         page: nextPage,
         limit: HOME_FETCH_PAGE_SIZE,
       });
@@ -143,7 +137,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
         });
         setExtraOwners((prev) => ({ ...prev, ...data.owners }));
         setServerPage(nextPage);
-        setVisibleCount((prev) => prev + HOME_VISIBLE_STEP);
         if (fresh.length === 0) {
           setServerTotal(allListings.length);
         } else if (data.pagination?.total !== undefined) {
@@ -158,7 +151,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
       fetchingRef.current = false;
       setLoadingMore(false);
     }
-  }, [allListings, hasMoreLocal, hasMoreRemote, serverPage]);
+  }, [allListings, hasMoreRemote, serverPage]);
 
   // Infinite scroll observer near the bottom of the home listings grid
   useEffect(() => {
