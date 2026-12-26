@@ -1,5 +1,5 @@
 import { randomBytes } from 'crypto';
-import { and, asc, count, desc, eq, inArray, like, lt, max, ne, or, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray, isNull, like, lt, max, ne, or, sql } from 'drizzle-orm';
 import { db } from './index.ts';
 import {
   dispatchSmsNotification,
@@ -8,6 +8,13 @@ import {
 } from './promoAndSmsRepo.ts';
 import { addDays, formatJalaliFull, parseJalaliLabel } from '../utils/jalali.ts';
 import { evaluateListingModeration } from '../lib/autoModeration.ts';
+import {
+  getFreeListingEndsAt,
+  getFreePelleEndsAt,
+  isFreePelleEligible,
+  isWithinFirstMonth,
+  isWithinFirstYear,
+} from '../lib/billingPolicy.ts';
 import {
   PAYMENT_NOTIFICATION_TYPE,
   PAYMENT_REMINDER_MARKER_PREFIX,
@@ -518,6 +525,13 @@ export async function createPromotionOrPackageOrder(
   }
 ) {
   const settings = await getMonetizationSettingsRow();
+  const [ownerRow] = await db
+    .select({ id: users.id, createdAt: users.createdAt })
+    .from(users)
+    .where(eq(users.id, userId))
+    .limit(1);
+  if (!ownerRow) throw new Error('USER_NOT_FOUND');
+
   let listingRow: typeof listings.$inferSelect | null = null;
   if (input.listingId) {
     const [found] = await db
@@ -561,32 +575,89 @@ export async function createPromotionOrPackageOrder(
       : Number(settings.itemListingFee);
   }
 
-  let appliedCoupon: { discountCodeId: number; code: string; discountAmount: number; finalAmount: number } | null = null;
-  if (input.couponCode && input.couponCode.trim()) {
-    const check = await validateAndComputeDiscount(userId, input.couponCode, input.orderType, baseAmount);
-    if (!check.valid) {
-      throw new Error(`COUPON:${'error' in check ? check.error : 'کد تخفیف نامعتبر است.'}`);
-    }
-    appliedCoupon = {
-      discountCodeId: check.discountCodeId,
-      code: check.code,
-      discountAmount: check.discountAmount,
-      finalAmount: check.finalAmount,
-    };
-  }
-
-  const finalAmount = appliedCoupon ? appliedCoupon.finalAmount : baseAmount;
-  const discountAmount = appliedCoupon ? appliedCoupon.discountAmount : 0;
-
-  const hasTracking = Boolean(input.trackingRef && input.trackingRef.trim().length >= 3);
-  const autoApply =
-    (!settings.requirePaymentBeforePublish && settings.gatewayMode === 'manual' && !hasTracking) ||
-    (Boolean(appliedCoupon) && finalAmount === 0);
-  const orderStatus = hasTracking ? 'awaiting_review' : autoApply ? 'paid' : 'pending';
-  const method = autoApply ? (appliedCoupon && finalAmount === 0 ? 'free_quota' : 'admin_waived') : 'manual_card';
-
   const pendingSms: PendingSms[] = [];
   const order = await db.transaction(async (tx) => {
+    const now = new Date();
+    let freeQuotaApplied = false;
+
+    // Enforce free-quota policies atomically inside the transaction:
+    //   1) First month (30 days): listing_fee is free.
+    //   2) First year (365 days): pelle is free once per listing (locked to prevent races).
+    //   3) Renewals, ladder, urgent, packages, and repeat pelle ALWAYS require payment.
+    if (input.orderType === 'listing_fee' && isWithinFirstMonth(ownerRow.createdAt, now)) {
+      freeQuotaApplied = true;
+    } else if (input.orderType === 'pelle' && listingRow && isWithinFirstYear(ownerRow.createdAt, now)) {
+      const [lockedListing] = await tx
+        .select({ id: listings.id })
+        .from(listings)
+        .where(and(eq(listings.id, listingRow.id), eq(listings.ownerId, userId)))
+        .for('update');
+      if (!lockedListing) throw new Error('LISTING_NOT_FOUND');
+
+      const [usedFreePelle] = await tx
+        .select({ id: paymentOrders.id })
+        .from(paymentOrders)
+        .where(
+          and(
+            eq(paymentOrders.userId, userId),
+            eq(paymentOrders.listingId, lockedListing.id),
+            eq(paymentOrders.orderType, 'pelle'),
+            eq(paymentOrders.paymentMethod, 'free_quota'),
+            isNull(paymentOrders.couponCode),
+            inArray(paymentOrders.status, ['paid', 'waived'])
+          )
+        )
+        .limit(1);
+
+      if (
+        isFreePelleEligible({
+          userCreatedAt: ownerRow.createdAt,
+          alreadyUsedFreePelleForListing: Boolean(usedFreePelle),
+          now,
+        })
+      ) {
+        freeQuotaApplied = true;
+      }
+    }
+
+    let appliedCoupon: {
+      discountCodeId: number;
+      code: string;
+      discountAmount: number;
+      finalAmount: number;
+    } | null = null;
+    if (!freeQuotaApplied && input.couponCode && input.couponCode.trim()) {
+      const check = await validateAndComputeDiscount(
+        userId,
+        input.couponCode,
+        input.orderType,
+        baseAmount
+      );
+      if (!check.valid) {
+        throw new Error(`COUPON:${'error' in check ? check.error : 'کد تخفیف نامعتبر است.'}`);
+      }
+      appliedCoupon = {
+        discountCodeId: check.discountCodeId,
+        code: check.code,
+        discountAmount: check.discountAmount,
+        finalAmount: check.finalAmount,
+      };
+    }
+
+    const finalAmount = freeQuotaApplied ? 0 : appliedCoupon ? appliedCoupon.finalAmount : baseAmount;
+    const discountAmount = freeQuotaApplied ? 0 : appliedCoupon ? appliedCoupon.discountAmount : 0;
+
+    const hasTracking =
+      !freeQuotaApplied && Boolean(input.trackingRef && input.trackingRef.trim().length >= 3);
+    const couponWaived = Boolean(appliedCoupon) && finalAmount === 0;
+    const autoApply = freeQuotaApplied || couponWaived;
+    const orderStatus = hasTracking
+      ? 'awaiting_review'
+      : freeQuotaApplied || couponWaived
+      ? 'waived'
+      : 'pending';
+    const method = freeQuotaApplied || couponWaived ? 'free_quota' : 'manual_card';
+
     const [createdOrder] = await tx
       .insert(paymentOrders)
       .values({
@@ -594,13 +665,13 @@ export async function createPromotionOrPackageOrder(
         userId,
         listingId: listingRow?.id ?? null,
         orderType: input.orderType,
-        amount: autoApply && !appliedCoupon ? 0 : finalAmount,
+        amount: finalAmount,
         discountAmount,
         couponCode: appliedCoupon?.code ?? null,
         status: orderStatus,
         paymentMethod: method,
         trackingRef: hasTracking ? input.trackingRef!.trim().slice(0, 80) : null,
-        paidAt: autoApply ? new Date() : null,
+        paidAt: autoApply ? now : null,
       })
       .returning();
 
@@ -628,9 +699,9 @@ export async function createPromotionOrPackageOrder(
         description: hasTracking
           ? 'کد پیگیری کارت‌به‌کارت شما ثبت شد و پس از تأیید مدیر سایت اعمال می‌شود.'
           : appliedCoupon
-          ? `کد تخفیف ${appliedCoupon.code} (${discountAmount.toLocaleString('fa-IR')} تومان) اعمال شد. مبلغ قابل پرداخت: ${finalAmount.toLocaleString('fa-IR')} تومان.`
-          : 'سفارش شما در انتظار ثبت کد پیگیری کارت‌به‌کارت یا پرداخت از درگاه بانکی است.',
-        type: 'system',
+          ? `کد تخفیف ${appliedCoupon.code} (${discountAmount.toLocaleString('fa-IR')} تومان) اعمال شد. مبلغ قابل پرداخت: ${finalAmount.toLocaleString('fa-IR')} تومان. می‌توانید به‌صورت آنلاین یا کارت‌به‌کارت پرداخت کنید.`
+          : 'سفارش شما صادر شد. می‌توانید به انتخاب خود از طریق درگاه آنلاین یا کارت‌به‌کارت پرداخت کنید.',
+        type: 'payment',
       });
     }
 
@@ -1007,10 +1078,16 @@ async function applyPaidOrderEffectsTx(
       .where(eq(listings.id, order.listingId))
       .returning({ title: listings.title });
     if (l) {
+      const isFreeFirstYearPelle =
+        order.paymentMethod === 'free_quota' && !order.couponCode;
       await tx.insert(notifications).values({
         userId: order.userId,
-        title: `پله آگهی «${l.title}» فعال شد`,
-        description: `آگهی شما به مدت ${pelleDays.toLocaleString('fa-IR')} روز با نشان «پله» در بالای فهرست نمایش داده می‌شود.`,
+        title: isFreeFirstYearPelle
+          ? `پله رایگان سال اول آگهی «${l.title}» فعال شد`
+          : `پله آگهی «${l.title}» فعال شد`,
+        description: isFreeFirstYearPelle
+          ? `آگهی شما به مدت ${pelleDays.toLocaleString('fa-IR')} روز با استفاده از سهمیه رایگان سال اول (۱ بار برای هر آگهی) با نشان «پله» در بالای فهرست نمایش داده می‌شود.`
+          : `آگهی شما به مدت ${pelleDays.toLocaleString('fa-IR')} روز با نشان «پله» در بالای فهرست نمایش داده می‌شود.`,
         type: 'system',
       });
       pendingSms.push({
@@ -1244,10 +1321,30 @@ export async function getUserOrdersAndListings(userId: number) {
   const listingMap = new Map(listingTitleRows.map((l) => [l.id, l.title]));
   const u = userRow[0];
   const now = new Date();
+  const freeListingEligible = isWithinFirstMonth(u?.createdAt, now);
+  const freeListingEndsAt = getFreeListingEndsAt(u?.createdAt);
+  const freePelleWindowActive = isWithinFirstYear(u?.createdAt, now);
+  const freePelleEndsAt = getFreePelleEndsAt(u?.createdAt);
+  const usedFreePelleListingIds = new Set<number>(
+    orderRows
+      .filter(
+        (o) =>
+          o.orderType === 'pelle' &&
+          o.listingId != null &&
+          o.paymentMethod === 'free_quota' &&
+          !o.couponCode &&
+          (o.status === 'paid' || o.status === 'waived')
+      )
+      .map((o) => o.listingId as number)
+  );
 
   return {
     monetizationPlan: u?.monetizationPlan ?? 'free',
     adCreditBalance: u?.adCreditBalance ?? 0,
+    freeListingEligible,
+    freeListingUntil: freeListingEndsAt ? freeListingEndsAt.toLocaleDateString('fa-IR') : null,
+    freePelleWindowActive,
+    freePelleUntil: freePelleEndsAt ? freePelleEndsAt.toLocaleDateString('fa-IR') : null,
     smsOptIn: u?.smsOptIn ?? true,
     kycStatus: u?.kycStatus ?? 'unverified',
     nationalCodeMasked:
@@ -1291,6 +1388,11 @@ export async function getUserOrdersAndListings(userId: number) {
       isUrgent: l.isUrgent,
       isPelle: Boolean(l.pelleUntil && l.pelleUntil > now),
       pelleUntil: l.pelleUntil && l.pelleUntil > now ? l.pelleUntil.toLocaleDateString('fa-IR') : undefined,
+      freePelleAvailable: isFreePelleEligible({
+        userCreatedAt: u?.createdAt,
+        alreadyUsedFreePelleForListing: usedFreePelleListingIds.has(l.id),
+        now,
+      }),
       ladderCount: l.ladderCount ?? 0,
       ladderedAt: l.ladderedAt ? l.ladderedAt.toLocaleDateString('fa-IR') : undefined,
       expiresAt: l.expiresAt ? l.expiresAt.toLocaleDateString('fa-IR') : undefined,

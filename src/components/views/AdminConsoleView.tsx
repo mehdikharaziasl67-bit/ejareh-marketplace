@@ -855,22 +855,15 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
               </div>
 
               <div className="pt-4 border-t border-slate-100 dark:border-slate-800 grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
-                <label className="flex items-start gap-2.5 p-3.5 rounded-xl bg-slate-50 dark:bg-slate-900 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={settingsForm.firstListingFree}
-                    onChange={(e) =>
-                      setSettingsForm((prev) =>
-                        prev ? { ...prev, firstListingFree: e.target.checked } : prev
-                      )
-                    }
-                    className="w-4 h-4 mt-0.5 accent-[#14B8A6]"
-                  />
+                <div className="flex items-start gap-2.5 p-3.5 rounded-xl bg-teal-50/70 dark:bg-teal-950/30 border border-teal-200/80 dark:border-teal-900/60">
+                  <CheckCircle2 className="w-4 h-4 mt-0.5 text-[#0F766E] dark:text-[#2DD4BF] shrink-0" />
                   <span>
-                    <strong className="block">اولین آگهی هر کاربر رایگان باشد</strong>
-                    <span className="text-slate-500">برای جذب سریع آگهی‌دهندگان در شروع کار سایت</span>
+                    <strong className="block text-[#0F766E] dark:text-[#2DD4BF]">قانون سهمیه رایگان فعال (ثابت)</strong>
+                    <span className="text-slate-600 dark:text-slate-300 leading-relaxed">
+                      ثبت آگهی در ماه اول عضویت رایگان است. در سال اول هر آگهی ۱ بار پله رایگان دارد. تمدید، نردبان، فوری و سایر ارتقاها همواره مشمول پرداخت هزینه هستند.
+                    </span>
                   </span>
-                </label>
+                </div>
 
                 <label className="flex items-start gap-2.5 p-3.5 rounded-xl bg-slate-50 dark:bg-slate-900 cursor-pointer">
                   <input
@@ -1015,12 +1008,12 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                     }
                     className="w-full h-10 px-3 rounded-xl bg-slate-50 dark:bg-slate-900 border border-[#E2E8F0] dark:border-[#1E293B] outline-none"
                   >
-                    <option value="manual">کارت‌به‌کارت و تأیید دستی (بدون درگاه)</option>
+                    <option value="manual">فقط کارت‌به‌کارت و تأیید دستی (بدون درگاه)</option>
                     <option value="zarinpal">
-                      درگاه زرین‌پال ({data.readiness?.zarinpalConfigured ? 'کلید تنظیم شده' : 'نیازمند ZARINPAL_MERCHANT_ID'})
+                      انتخاب کاربر: زرین‌پال یا کارت‌به‌کارت ({data.readiness?.zarinpalConfigured ? 'کلید تنظیم شده' : 'نیازمند ZARINPAL_MERCHANT_ID'})
                     </option>
                     <option value="zibal">
-                      درگاه زیبال ({data.readiness?.zibalConfigured ? 'کلید تنظیم شده' : 'نیازمند ZIBAL_MERCHANT_ID'})
+                      انتخاب کاربر: زیبال یا کارت‌به‌کارت ({data.readiness?.zibalConfigured ? 'کلید تنظیم شده' : 'نیازمند ZIBAL_MERCHANT_ID'})
                     </option>
                   </select>
                 </label>

@@ -263,8 +263,14 @@ export const BillingAndPromotionPanel: React.FC<BillingAndPromotionPanelProps> =
       await loadBilling();
       await onChanged?.();
       if (res.autoApplied) {
+        const isFreeQuotaPelle =
+          orderType === 'pelle' &&
+          res.order?.paymentMethod === 'free_quota' &&
+          !res.order?.couponCode;
         onShowToast(
-          orderType === 'pelle'
+          isFreeQuotaPelle
+            ? 'پله رایگان سال اول برای این آگهی فعال شد و آگهی در صدر نتایج قرار گرفت.'
+            : orderType === 'pelle'
             ? 'پله آگهی فعال شد و آگهی در صدر نتایج قرار گرفت.'
             : orderType === 'ladder'
             ? 'نردبان انجام شد و آگهی به بالای لیست رفت.'
@@ -520,15 +526,23 @@ export const BillingAndPromotionPanel: React.FC<BillingAndPromotionPanelProps> =
                         </button>
                       )}
 
-                      {activeOnlineGateway && !showCardForm && (
+                      {activeOnlineGateway && (
                         <button
                           type="button"
                           onClick={() =>
-                            setExpandedCardOrders((prev) => ({ ...prev, [order.id]: true }))
+                            setExpandedCardOrders((prev) => ({
+                              ...prev,
+                              [order.id]: !showCardForm,
+                            }))
                           }
-                          className="h-9 px-3.5 rounded-lg border border-amber-300 dark:border-amber-800 bg-amber-50/70 dark:bg-amber-950/30 text-amber-900 dark:text-amber-300 font-semibold cursor-pointer"
+                          className={`h-9 px-3.5 rounded-lg border font-semibold cursor-pointer inline-flex items-center justify-center gap-1.5 ${
+                            showCardForm
+                              ? 'border-[#0F766E] bg-teal-50/70 dark:bg-teal-950/30 text-[#0F766E] dark:text-[#2DD4BF]'
+                              : 'border-[#CBD5E1] dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 hover:border-[#0F766E]'
+                          }`}
                         >
-                          درگاه مشکل دارد؟ پرداخت کارت‌به‌کارت
+                          <CreditCard className="w-4 h-4" />
+                          <span>{showCardForm ? 'مخفی کردن فرم کارت‌به‌کارت' : 'پرداخت کارت‌به‌کارت'}</span>
                         </button>
                       )}
                     </div>
@@ -728,18 +742,37 @@ export const BillingAndPromotionPanel: React.FC<BillingAndPromotionPanelProps> =
         </div>
       </div>
 
-      {/* Payment Mode Notice (Gateway + Card-to-Card Fallback Ready) */}
+      {/* Payment Mode Notice (User-Selected Online Gateway or Card-to-Card) */}
       <div className="rounded-2xl border border-teal-200/80 dark:border-teal-900/70 bg-teal-50/70 dark:bg-teal-950/30 p-5 space-y-2.5 text-xs">
         <div className="flex items-center gap-2 font-bold text-[#0F766E] dark:text-[#2DD4BF]">
           <CreditCard className="w-4 h-4 shrink-0" />
           <span>
             {activeOnlineGateway
-              ? `روش تسویه فعال: پرداخت آنلاین امن از طریق درگاه ${activeOnlineGateway === 'zarinpal' ? 'زرین‌پال' : 'زیبال'} (با پشتیبان کارت‌به‌کارت در صورت اختلال درگاه)`
-              : settings?.requirePaymentBeforePublish
-              ? 'روش تسویه فعلی: کارت‌به‌کارت با تطبیق بانکی مدیر'
-              : 'حالت راه‌اندازی اولیه: ثبت آگهی و ارتقا تا فعال‌سازی الزام پرداخت یا درگاه آنلاین در دسترس است'}
+              ? `روش‌های پرداخت فعال (به انتخاب شما): پرداخت آنلاین از طریق درگاه ${activeOnlineGateway === 'zarinpal' ? 'زرین‌پال' : 'زیبال'} یا پرداخت کارت‌به‌کارت با تأیید مدیر`
+              : 'روش پرداخت فعلی: کارت‌به‌کارت با تطبیق بانکی مدیر'}
           </span>
         </div>
+        {billing && (
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 pt-1 text-[11px] text-slate-700 dark:text-slate-200">
+            <span className="inline-flex items-center gap-1">
+              <strong className={billing.freeListingEligible ? 'text-emerald-700 dark:text-emerald-400' : 'text-slate-500'}>
+                {billing.freeListingEligible
+                  ? `ثبت آگهی رایگان (ماه اول فعال${billing.freeListingUntil ? ` تا ${billing.freeListingUntil}` : ''})`
+                  : 'دوره ثبت رایگان ماه اول به پایان رسیده است'}
+              </strong>
+            </span>
+            <span className="text-slate-300 dark:text-slate-700">|</span>
+            <span className="inline-flex items-center gap-1">
+              <strong className={billing.freePelleWindowActive ? 'text-teal-700 dark:text-teal-300' : 'text-slate-500'}>
+                {billing.freePelleWindowActive
+                  ? `سهمیه پله رایگان سال اول: ۱ بار برای هر آگهی${billing.freePelleUntil ? ` (تا ${billing.freePelleUntil})` : ''}`
+                  : 'دوره پله رایگان سال اول به پایان رسیده است'}
+              </strong>
+            </span>
+            <span className="text-slate-300 dark:text-slate-700">|</span>
+            <span>تمدید، نردبان، فوری و سایر ارتقاها مشمول تعرفه هستند.</span>
+          </div>
+        )}
         {settings?.manualCardNumber ? (
           <div className="flex flex-wrap items-center gap-3 pt-1">
             <span className="text-slate-700 dark:text-slate-200">
@@ -995,10 +1028,16 @@ export const BillingAndPromotionPanel: React.FC<BillingAndPromotionPanelProps> =
                     type="button"
                     disabled={busyKey === `pelle-${item.id}`}
                     onClick={() => void handleOrder('pelle', item.id, `pelle-${item.id}`)}
-                    className="inline-flex items-center gap-1 px-3 py-2 rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50/70 dark:bg-amber-950/30 hover:border-amber-500 text-amber-800 dark:text-amber-300 font-semibold cursor-pointer disabled:opacity-50"
+                    className={`inline-flex items-center gap-1 px-3 py-2 rounded-xl border font-semibold cursor-pointer disabled:opacity-50 ${
+                      item.freePelleAvailable
+                        ? 'border-emerald-400 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/40 hover:border-emerald-600 text-emerald-800 dark:text-emerald-300'
+                        : 'border-amber-300 dark:border-amber-800 bg-amber-50/70 dark:bg-amber-950/30 hover:border-amber-500 text-amber-800 dark:text-amber-300'
+                    }`}
                   >
                     <Layers className="w-3.5 h-3.5" />
-                    <span>پله</span>
+                    <span>
+                      {item.freePelleAvailable ? 'پله رایگان (۱ بار در سال اول)' : 'پله'}
+                    </span>
                   </button>
                   <button
                     type="button"

@@ -558,6 +558,10 @@ export async function apiCreateRenterReview(
 export interface UserBillingPayload {
   monetizationPlan: 'free' | 'pro' | 'agency';
   adCreditBalance: number;
+  freeListingEligible?: boolean;
+  freeListingUntil?: string | null;
+  freePelleWindowActive?: boolean;
+  freePelleUntil?: string | null;
   kycStatus: 'unverified' | 'pending' | 'verified' | 'rejected';
   nationalCodeMasked: string | null;
   bankCardLast4: string | null;
@@ -578,6 +582,7 @@ export interface UserBillingPayload {
     isUrgent: boolean;
     isPelle?: boolean;
     pelleUntil?: string;
+    freePelleAvailable?: boolean;
     ladderCount?: number;
     ladderedAt?: string;
     expiresAt?: string;
