@@ -139,3 +139,36 @@ export function getRemainingPromotionFreeCount(input: {
   const remaining = Math.max(0, maxCount - used);
   return { eligible: remaining > 0, remaining };
 }
+
+/**
+ * Promotions (pelle, urgent, ladder) are only permitted while a listing is
+ * actively published and before its current active cycle ends (`expiresAt`).
+ * After expiry, the owner must renew first to start a new active cycle.
+ */
+export function isListingEligibleForActivePromotion(
+  status: string | null | undefined,
+  expiresAt: Date | string | null | undefined,
+  now: Date = new Date()
+): boolean {
+  if (status !== 'active') return false;
+  const end = toValidDate(expiresAt);
+  if (!end) return false;
+  return end.getTime() > now.getTime();
+}
+
+/**
+ * Cap a timed promotion (pelle or urgent) so it never runs past the listing's
+ * current monthly / renewed expiration date (`listingExpiresAt`).
+ */
+export function computeCappedPromotionEnd(
+  now: Date,
+  durationDays: number,
+  listingExpiresAt: Date | string | null | undefined
+): Date | null {
+  const safeDays = Math.max(1, Math.floor(Number(durationDays) || 1));
+  const rawEnd = new Date(now.getTime() + safeDays * MS_PER_DAY);
+  const listingEnd = toValidDate(listingExpiresAt);
+  if (!listingEnd) return null;
+  if (listingEnd.getTime() <= now.getTime()) return null;
+  return new Date(Math.min(rawEnd.getTime(), listingEnd.getTime()));
+}

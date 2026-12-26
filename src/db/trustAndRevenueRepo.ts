@@ -9,9 +9,11 @@ import {
 import { addDays, formatJalaliFull, parseJalaliLabel } from '../utils/jalali.ts';
 import { evaluateListingModeration } from '../lib/autoModeration.ts';
 import {
+  computeCappedPromotionEnd,
   getQuotaEndsAt,
   getRemainingListingFreeCount,
   getRemainingPromotionFreeCount,
+  isListingEligibleForActivePromotion,
   isWithinQuotaDays,
 } from '../lib/billingPolicy.ts';
 import {
@@ -582,6 +584,17 @@ export async function createPromotionOrPackageOrder(
     if (!found) throw new Error('LISTING_NOT_FOUND');
     listingRow = found;
 
+    // Enforce active-cycle rule: pelle, urgent, and ladder are only allowed
+    // while the listing is active and before its current month/renewal expires.
+    if (
+      (input.orderType === 'pelle' ||
+        input.orderType === 'urgent' ||
+        input.orderType === 'ladder') &&
+      !isListingEligibleForActivePromotion(found.status, found.expiresAt, new Date())
+    ) {
+      throw new Error('PROMOTION_REQUIRES_ACTIVE_LISTING');
+    }
+
     // Avoid creating duplicate unpaid listing_fee invoices for the same listing when no coupon is applied
     if (input.orderType === 'listing_fee' && !(input.couponCode && input.couponCode.trim())) {
       const [existingPending] = await db
@@ -1131,22 +1144,29 @@ async function applyPaidOrderEffectsTx(
       }
     }
   } else if (order.orderType === 'ladder' && order.listingId) {
-    const [l] = await tx
-      .update(listings)
-      .set({
-        ladderedAt: now,
-        ladderCount: sql`${listings.ladderCount} + 1`,
-        updatedAt: now,
-      })
+    const [currentListing] = await tx
+      .select({ id: listings.id, title: listings.title, status: listings.status, expiresAt: listings.expiresAt })
+      .from(listings)
       .where(eq(listings.id, order.listingId))
-      .returning({ title: listings.title });
-    if (l) {
+      .limit(1);
+    if (
+      currentListing &&
+      isListingEligibleForActivePromotion(currentListing.status, currentListing.expiresAt, now)
+    ) {
+      await tx
+        .update(listings)
+        .set({
+          ladderedAt: now,
+          ladderCount: sql`${listings.ladderCount} + 1`,
+          updatedAt: now,
+        })
+        .where(eq(listings.id, order.listingId));
       const isFreeQuota = order.paymentMethod === 'free_quota' && !order.couponCode;
       await tx.insert(notifications).values({
         userId: order.userId,
         title: isFreeQuota
-          ? `نردبان رایگان آگهی «${l.title}» انجام شد`
-          : `نردبان آگهی «${l.title}» انجام شد`,
+          ? `نردبان رایگان آگهی «${currentListing.title}» انجام شد`
+          : `نردبان آگهی «${currentListing.title}» انجام شد`,
         description: isFreeQuota
           ? 'آگهی شما با استفاده از سهمیه رایگان نردبان به بالای فهرست آگهی‌های عادی منتقل شد.'
           : 'آگهی شما با موفقیت به بالای فهرست آگهی‌های عادی منتقل شد.',
@@ -1156,58 +1176,68 @@ async function applyPaidOrderEffectsTx(
         userId: order.userId,
         listingId: order.listingId,
         eventType: 'promotion_applied',
-        message: `اجاره: نردبان برای آگهی «${l.title.slice(0, 45)}» با موفقیت انجام شد و به بالای لیست منتقل گردید.`,
-        patternArgs: [l.title.slice(0, 45), 'نردبان شد'],
+        message: `اجاره: نردبان برای آگهی «${currentListing.title.slice(0, 45)}» با موفقیت انجام شد و به بالای لیست منتقل گردید.`,
+        patternArgs: [currentListing.title.slice(0, 45), 'نردبان شد'],
       });
     }
   } else if (order.orderType === 'pelle' && order.listingId) {
-    const pelleUntil = new Date(now.getTime() + pelleDays * 86_400_000);
-    const [l] = await tx
-      .update(listings)
-      .set({
-        pelleUntil,
-        ladderedAt: now,
-        updatedAt: now,
-      })
+    const [currentListing] = await tx
+      .select({ id: listings.id, title: listings.title, status: listings.status, expiresAt: listings.expiresAt })
+      .from(listings)
       .where(eq(listings.id, order.listingId))
-      .returning({ title: listings.title });
-    if (l) {
+      .limit(1);
+    const pelleUntil = computeCappedPromotionEnd(now, pelleDays, currentListing?.expiresAt);
+    if (currentListing && currentListing.status === 'active' && pelleUntil) {
+      await tx
+        .update(listings)
+        .set({
+          pelleUntil,
+          ladderedAt: now,
+          updatedAt: now,
+        })
+        .where(eq(listings.id, order.listingId));
+      const pelleUntilLabel = pelleUntil.toLocaleDateString('fa-IR');
       const isFreeQuota = order.paymentMethod === 'free_quota' && !order.couponCode;
       await tx.insert(notifications).values({
         userId: order.userId,
         title: isFreeQuota
-          ? `پله رایگان آگهی «${l.title}» فعال شد`
-          : `پله آگهی «${l.title}» فعال شد`,
+          ? `پله رایگان آگهی «${currentListing.title}» فعال شد`
+          : `پله آگهی «${currentListing.title}» فعال شد`,
         description: isFreeQuota
-          ? `آگهی شما به مدت ${pelleDays.toLocaleString('fa-IR')} روز با استفاده از سهمیه رایگان پله با نشان «پله» در بالای فهرست نمایش داده می‌شود.`
-          : `آگهی شما به مدت ${pelleDays.toLocaleString('fa-IR')} روز با نشان «پله» در بالای فهرست نمایش داده می‌شود.`,
+          ? `آگهی شما با استفاده از سهمیه رایگان پله تا پایان اعتبار دوره فعلی آگهی (${pelleUntilLabel}) با نشان «پله» در بالای فهرست نمایش داده می‌شود.`
+          : `آگهی شما تا ${pelleUntilLabel} (حداکثر تا پایان اعتبار ماه جاری یا دوره تمدید) با نشان «پله» در بالای فهرست نمایش داده می‌شود.`,
         type: 'system',
       });
       pendingSms.push({
         userId: order.userId,
         listingId: order.listingId,
         eventType: 'promotion_applied',
-        message: `اجاره: پله برای آگهی «${l.title.slice(0, 45)}» به مدت ${pelleDays.toLocaleString('fa-IR')} روز فعال شد.`,
-        patternArgs: [l.title.slice(0, 45), `پله ${pelleDays} روزه`],
+        message: `اجاره: پله برای آگهی «${currentListing.title.slice(0, 45)}» تا ${pelleUntilLabel} فعال شد.`,
+        patternArgs: [currentListing.title.slice(0, 45), `پله تا ${pelleUntilLabel}`],
       });
     }
   } else if (order.orderType === 'urgent' && order.listingId) {
-    const urgentUntil = new Date(now.getTime() + 7 * 86_400_000);
-    const [l] = await tx
-      .update(listings)
-      .set({ isUrgent: true, urgentUntil, updatedAt: now })
+    const [currentListing] = await tx
+      .select({ id: listings.id, title: listings.title, status: listings.status, expiresAt: listings.expiresAt })
+      .from(listings)
       .where(eq(listings.id, order.listingId))
-      .returning({ title: listings.title });
-    if (l) {
+      .limit(1);
+    const urgentUntil = computeCappedPromotionEnd(now, 7, currentListing?.expiresAt);
+    if (currentListing && currentListing.status === 'active' && urgentUntil) {
+      await tx
+        .update(listings)
+        .set({ isUrgent: true, urgentUntil, updatedAt: now })
+        .where(eq(listings.id, order.listingId));
+      const urgentUntilLabel = urgentUntil.toLocaleDateString('fa-IR');
       const isFreeQuota = order.paymentMethod === 'free_quota' && !order.couponCode;
       await tx.insert(notifications).values({
         userId: order.userId,
         title: isFreeQuota
-          ? `نشان فوری رایگان آگهی «${l.title}» فعال شد`
-          : `نشان فوری آگهی «${l.title}» فعال شد`,
+          ? `نشان فوری رایگان آگهی «${currentListing.title}» فعال شد`
+          : `نشان فوری آگهی «${currentListing.title}» فعال شد`,
         description: isFreeQuota
-          ? 'نشان «فوری» با استفاده از سهمیه رایگان به مدت ۷ روز روی آگهی شما نمایش داده می‌شود.'
-          : 'نشان «فوری» به مدت ۷ روز روی آگهی شما نمایش داده می‌شود.',
+          ? `نشان «فوری» با استفاده از سهمیه رایگان تا ${urgentUntilLabel} (حداکثر تا پایان اعتبار دوره فعلی آگهی) نمایش داده می‌شود.`
+          : `نشان «فوری» تا ${urgentUntilLabel} (حداکثر تا پایان اعتبار دوره فعلی آگهی) روی آگهی شما نمایش داده می‌شود.`,
         type: 'system',
       });
     }
@@ -1540,6 +1570,7 @@ export async function getUserOrdersAndListings(userId: number) {
         isUrgent: l.isUrgent,
         isPelle: Boolean(l.pelleUntil && l.pelleUntil > now),
         pelleUntil: l.pelleUntil && l.pelleUntil > now ? l.pelleUntil.toLocaleDateString('fa-IR') : undefined,
+        canPromoteActive: isListingEligibleForActivePromotion(l.status, l.expiresAt, now),
         freePelleAvailable: pelleQ.eligible,
         freePelleRemaining: pelleQ.remaining,
         freeLadderRemaining: ladderQ.remaining,

@@ -38,6 +38,12 @@ export async function POST(req: Request) {
         'حساب کاربری شما غیرفعال شده است و امکان ثبت سفارش جدید ندارید. برای پیگیری با مدیریت تماس بگیرید.'
       );
     }
+    if (error instanceof Error && error.message === 'PROMOTION_REQUIRES_ACTIVE_LISTING') {
+      return jsonError(
+        400,
+        'پله، فوری و نردبان فقط برای آگهی‌های فعال و تا پایان اعتبار ماه جاری یا دوره تمدید جدید قابل فعال‌سازی هستند.',
+      );
+    }
     if (error instanceof Error && error.message === 'LISTING_NOT_FOUND') {
       return jsonError(404, 'آگهی یافت نشد یا متعلق به شما نیست.');
     }

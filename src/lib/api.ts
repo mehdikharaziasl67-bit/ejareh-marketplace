@@ -583,6 +583,7 @@ export interface UserBillingPayload {
     isUrgent: boolean;
     isPelle?: boolean;
     pelleUntil?: string;
+    canPromoteActive?: boolean;
     freePelleAvailable?: boolean;
     freePelleRemaining?: number;
     freeLadderRemaining?: number;

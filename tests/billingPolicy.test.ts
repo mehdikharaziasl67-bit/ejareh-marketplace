@@ -3,11 +3,13 @@ import { describe, test } from 'node:test';
 import {
   FREE_LISTING_WINDOW_DAYS,
   FREE_PELLE_WINDOW_DAYS,
+  computeCappedPromotionEnd,
   getFreeListingEndsAt,
   getFreePelleEndsAt,
   getRemainingListingFreeCount,
   getRemainingPromotionFreeCount,
   isFreePelleEligible,
+  isListingEligibleForActivePromotion,
   isWithinFirstMonth,
   isWithinFirstYear,
 } from '../src/lib/billingPolicy.ts';
@@ -179,5 +181,36 @@ describe('billingPolicy', () => {
       }),
       { eligible: false, remaining: 0 }
     );
+  });
+
+  test('active-cycle promotion eligibility requires active status and future expiresAt', () => {
+    const now = new Date('2026-02-10T00:00:00Z');
+    const future = new Date('2026-02-20T00:00:00Z');
+    const past = new Date('2026-02-09T23:59:59Z');
+
+    assert.equal(isListingEligibleForActivePromotion('active', future, now), true);
+    assert.equal(isListingEligibleForActivePromotion('active', past, now), false);
+    assert.equal(isListingEligibleForActivePromotion('active', null, now), false);
+    assert.equal(isListingEligibleForActivePromotion('expired', future, now), false);
+    assert.equal(isListingEligibleForActivePromotion('pending_payment', future, now), false);
+    assert.equal(isListingEligibleForActivePromotion('pending_review', future, now), false);
+  });
+
+  test('computeCappedPromotionEnd never extends past listing expiry date', () => {
+    const now = new Date('2026-02-10T00:00:00Z');
+    const farExpiry = new Date('2026-03-01T00:00:00Z');
+    const nearExpiry = new Date('2026-02-12T00:00:00Z');
+    const pastExpiry = new Date('2026-02-09T00:00:00Z');
+
+    assert.equal(
+      computeCappedPromotionEnd(now, 3, farExpiry)?.getTime(),
+      now.getTime() + 3 * DAY_MS
+    );
+    assert.equal(
+      computeCappedPromotionEnd(now, 7, nearExpiry)?.getTime(),
+      nearExpiry.getTime()
+    );
+    assert.equal(computeCappedPromotionEnd(now, 3, pastExpiry), null);
+    assert.equal(computeCappedPromotionEnd(now, 3, null), null);
   });
 });

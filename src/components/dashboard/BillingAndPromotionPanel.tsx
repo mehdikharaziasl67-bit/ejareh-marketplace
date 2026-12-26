@@ -1000,6 +1000,9 @@ export const BillingAndPromotionPanel: React.FC<BillingAndPromotionPanelProps> =
             پله ({toPersianDigits(settings?.pelleDays ?? 3)} روزه): {formatToman(settings?.pelleFee ?? 65_000)} · نردبان: {formatToman(settings?.ladderFee ?? 25_000)} · فوری: {formatToman(settings?.urgentFee ?? 45_000)} · تمدید: {formatToman(settings?.renewFee ?? 30_000)}
           </span>
         </div>
+        <p className="text-[11px] text-slate-500">
+          پله، فوری و نردبان فقط روی آگهی‌های فعال و حداکثر تا پایان اعتبار ماه جاری یا دوره تمدید جدید اعمال می‌شوند.
+        </p>
         {loading && !billing ? (
           <div className="p-6 text-center text-xs text-slate-500">در حال بارگذاری...</div>
         ) : !billing || billing.listingsMeta.length === 0 ? (
@@ -1078,9 +1081,14 @@ export const BillingAndPromotionPanel: React.FC<BillingAndPromotionPanelProps> =
                   )}
                   <button
                     type="button"
-                    disabled={busyKey === `pelle-${item.id}`}
+                    disabled={busyKey === `pelle-${item.id}` || item.canPromoteActive === false}
+                    title={
+                      item.canPromoteActive === false
+                        ? 'پله فقط برای آگهی‌های فعال و تا پایان اعتبار ماه جاری/دوره تمدید در دسترس است.'
+                        : undefined
+                    }
                     onClick={() => void handleOrder('pelle', item.id, `pelle-${item.id}`)}
-                    className={`inline-flex items-center gap-1 px-3 py-2 rounded-xl border font-semibold cursor-pointer disabled:opacity-50 ${
+                    className={`inline-flex items-center gap-1 px-3 py-2 rounded-xl border font-semibold cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
                       (item.freePelleRemaining ?? 0) > 0 || item.freePelleAvailable
                         ? 'border-emerald-400 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/40 hover:border-emerald-600 text-emerald-800 dark:text-emerald-300'
                         : 'border-amber-300 dark:border-amber-800 bg-amber-50/70 dark:bg-amber-950/30 hover:border-amber-500 text-amber-800 dark:text-amber-300'
@@ -1095,9 +1103,14 @@ export const BillingAndPromotionPanel: React.FC<BillingAndPromotionPanelProps> =
                   </button>
                   <button
                     type="button"
-                    disabled={busyKey === `ladder-${item.id}`}
+                    disabled={busyKey === `ladder-${item.id}` || item.canPromoteActive === false}
+                    title={
+                      item.canPromoteActive === false
+                        ? 'نردبان فقط برای آگهی‌های فعال و تا پایان اعتبار ماه جاری/دوره تمدید در دسترس است.'
+                        : undefined
+                    }
                     onClick={() => void handleOrder('ladder', item.id, `ladder-${item.id}`)}
-                    className={`inline-flex items-center gap-1 px-3 py-2 rounded-xl border font-semibold cursor-pointer disabled:opacity-50 ${
+                    className={`inline-flex items-center gap-1 px-3 py-2 rounded-xl border font-semibold cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
                       (item.freeLadderRemaining ?? 0) > 0
                         ? 'border-emerald-400 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/40 hover:border-emerald-600 text-emerald-800 dark:text-emerald-300'
                         : 'border-[#E2E8F0] dark:border-[#1E293B] hover:border-[#14B8A6]'
@@ -1112,9 +1125,14 @@ export const BillingAndPromotionPanel: React.FC<BillingAndPromotionPanelProps> =
                   </button>
                   <button
                     type="button"
-                    disabled={busyKey === `urgent-${item.id}`}
+                    disabled={busyKey === `urgent-${item.id}` || item.canPromoteActive === false}
+                    title={
+                      item.canPromoteActive === false
+                        ? 'فوری فقط برای آگهی‌های فعال و تا پایان اعتبار ماه جاری/دوره تمدید در دسترس است.'
+                        : undefined
+                    }
                     onClick={() => void handleOrder('urgent', item.id, `urgent-${item.id}`)}
-                    className={`inline-flex items-center gap-1 px-3 py-2 rounded-xl border font-semibold cursor-pointer disabled:opacity-50 ${
+                    className={`inline-flex items-center gap-1 px-3 py-2 rounded-xl border font-semibold cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
                       (item.freeUrgentRemaining ?? 0) > 0
                         ? 'border-emerald-400 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/40 hover:border-emerald-600 text-emerald-800 dark:text-emerald-300'
                         : 'border-[#E2E8F0] dark:border-[#1E293B] hover:border-rose-400'
