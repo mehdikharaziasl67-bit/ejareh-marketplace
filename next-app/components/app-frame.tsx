@@ -13,6 +13,7 @@ import React, {
 } from 'react';
 import { usePathname } from 'next/navigation';
 import { onAuthStateChanged } from 'firebase/auth';
+import { extractOrderCodeFromReminderDescription } from '@shared/lib/paymentReminderPolicy.ts';
 import { ArrowRight, Bell, Check, ChevronLeft, X } from 'lucide-react';
 import { auth, logOut, signInWithGoogle } from '@shared/lib/firebase.ts';
 import {
@@ -1774,6 +1775,8 @@ export function AppFrame({ children }: { children: ReactNode }) {
                           ? 'پیام جدید'
                           : selectedNotification.type === 'safety'
                           ? 'امنیت و پشتیبانی'
+                          : selectedNotification.type === 'payment'
+                          ? 'پرداخت'
                           : 'اطلاع‌رسانی'}
                       </span>
                       <span>·</span>
@@ -1828,6 +1831,22 @@ export function AppFrame({ children }: { children: ReactNode }) {
                     className="w-full h-11 rounded-xl bg-[#0F766E] hover:bg-[#0D625B] dark:bg-[#14B8A6] text-white text-xs font-bold cursor-pointer transition-colors"
                   >
                     مشاهده مرکز اعتماد و امنیت
+                  </button>
+                )}
+                {selectedNotification.type === 'payment' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      handleCloseNotifications();
+                      setBillingFocusOrderCode(
+                        extractOrderCodeFromReminderDescription(selectedNotification.description),
+                      );
+                      setDashboardTab('billing');
+                      navigate('dashboard');
+                    }}
+                    className="w-full h-11 rounded-xl bg-[#0F766E] hover:bg-[#0D625B] dark:bg-[#14B8A6] text-white text-xs font-bold cursor-pointer transition-colors"
+                  >
+                    پرداخت و تکمیل سفارش
                   </button>
                 )}
               </div>
