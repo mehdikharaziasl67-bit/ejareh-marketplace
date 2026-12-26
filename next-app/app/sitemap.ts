@@ -1,0 +1,63 @@
+import type { MetadataRoute } from 'next';
+import { getMarketplaceData } from '@shared/db/repository.ts';
+import { CITIES } from '@shared/constants/marketplace.ts';
+import { getSiteBaseUrl } from '../lib/site';
+import { loadPublishedGuides } from '../lib/guides';
+
+// Sitemap is generated from live data on each request (same content as the
+// legacy Express /sitemap.xml, minus not-yet-ported static pages).
+export const dynamic = 'force-dynamic';
+
+export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
+  const baseUrl = getSiteBaseUrl();
+  const now = new Date();
+  const entries: MetadataRoute.Sitemap = [
+    { url: `${baseUrl}/`, lastModified: now, changeFrequency: 'daily', priority: 1 },
+    { url: `${baseUrl}/search`, lastModified: now, changeFrequency: 'daily', priority: 0.9 },
+    { url: `${baseUrl}/guides`, lastModified: now, changeFrequency: 'weekly', priority: 0.8 },
+  ];
+
+  const guides = await loadPublishedGuides();
+  for (const guide of guides) {
+    entries.push({
+      url: `${baseUrl}/guides/${encodeURIComponent(guide.slug)}`,
+      lastModified: now,
+      changeFrequency: 'monthly',
+      priority: 0.8,
+    });
+  }
+
+  for (const city of CITIES) {
+    if (city === 'همه شهرها') continue;
+    entries.push({
+      url: `${baseUrl}/city/${encodeURIComponent(city)}`,
+      lastModified: now,
+      changeFrequency: 'daily',
+      priority: 0.7,
+    });
+  }
+
+  try {
+    const market = await getMarketplaceData();
+    for (const cat of market.categories) {
+      entries.push({
+        url: `${baseUrl}/category/${encodeURIComponent(cat.id)}`,
+        lastModified: now,
+        changeFrequency: 'daily',
+        priority: 0.8,
+      });
+    }
+    for (const listing of market.listings) {
+      entries.push({
+        url: `${baseUrl}/listing/${encodeURIComponent(listing.id)}`,
+        lastModified: now,
+        changeFrequency: 'weekly',
+        priority: 0.9,
+      });
+    }
+  } catch {
+    // DB unreachable: return the static entries only.
+  }
+
+  return entries;
+}

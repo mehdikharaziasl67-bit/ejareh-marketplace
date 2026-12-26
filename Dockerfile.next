@@ -1,0 +1,39 @@
+# Next.js standalone image (migration Phase 5). The legacy Dockerfile at the
+# repo root still builds the Vite+Express app until the final cutover.
+FROM node:22-alpine AS builder
+WORKDIR /repo
+
+# Root deps are required at build time: Turbopack traces the shared ../src
+# backend code and resolves npm packages from the repository root.
+COPY package.json package-lock.json ./
+RUN npm ci --no-audit --no-fund
+
+COPY next-app/package.json next-app/package-lock.json ./next-app/
+RUN npm --prefix next-app ci --no-audit --no-fund
+
+COPY src ./src
+COPY next-app ./next-app
+COPY firebase-applet-config.json ./firebase-applet-config.json
+RUN npm --prefix next-app run build
+
+FROM node:22-alpine AS runner
+WORKDIR /app
+ENV NODE_ENV=production
+ENV PORT=3000
+ENV HOSTNAME=0.0.0.0
+
+COPY --from=builder /repo/next-app/.next/standalone ./
+COPY --from=builder /repo/next-app/.next/static ./next-app/.next/static
+COPY --from=builder /repo/next-app/public ./next-app/public
+
+USER node
+EXPOSE 3000
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
+  CMD wget -qO- "http://127.0.0.1:3000/api/health?strict=1" || exit 1
+
+# Runtime env (see .env.example / DEPLOYMENT.md): DATABASE_URL, JWT_SECRET,
+# APP_URL, ADMIN_EMAILS or ADMIN_PHONES, Melipayamak and gateway keys.
+# Run `npm run db:push` against the production database before first boot;
+# the image does not run migrations.
+CMD ["node", "next-app/server.js"]
