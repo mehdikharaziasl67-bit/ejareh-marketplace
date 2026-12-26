@@ -43,8 +43,12 @@ class TabNotifications extends StatelessWidget {
                     separatorBuilder: (_, __) => const SizedBox(height: 8),
                     itemBuilder: (context, i) {
                       final n = notifications.items[i];
+                      final isPayment = n.type == 'payment';
                       return ListTile(
-                        onTap: () => notifications.markRead(n.id),
+                        onTap: () {
+                          notifications.markRead(n.id);
+                          if (isPayment) _openBilling(context);
+                        },
                         tileColor: n.read ? null : scheme.primaryContainer.withValues(alpha: 0.35),
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                         leading: Icon(
@@ -52,7 +56,20 @@ class TabNotifications extends StatelessWidget {
                           color: n.read ? scheme.onSurfaceVariant : scheme.primary,
                         ),
                         title: Text(n.title, style: TextStyle(fontSize: 12.5, fontWeight: n.read ? FontWeight.w500 : FontWeight.w800)),
-                        subtitle: Text(n.body, style: const TextStyle(fontSize: 11, height: 1.7)),
+                        subtitle: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(n.body, style: const TextStyle(fontSize: 11, height: 1.7)),
+                            if (isPayment) ...[
+                              const SizedBox(height: 6),
+                              FilledButton.tonalIcon(
+                                onPressed: () => _openBilling(context),
+                                icon: const Icon(Icons.payments_outlined, size: 16),
+                                label: const Text('پرداخت صورتحساب', style: TextStyle(fontSize: 11.5)),
+                              ),
+                            ],
+                          ],
+                        ),
                         trailing: Text(n.timeAgo ?? (n.createdAt != null ? _time(n.createdAt!) : ''), style: TextStyle(fontSize: 9.5, color: scheme.onSurfaceVariant)),
                       );
                     },
@@ -61,6 +78,11 @@ class TabNotifications extends StatelessWidget {
         ),
       ],
     );
+  }
+
+  /// اعلان پرداخت (یادآوری پرداخت/در انتظار پرداخت) → تب صورتحساب داشبورد (ایندکس ۴)
+  void _openBilling(BuildContext context) {
+    DefaultTabController.of(context).animateTo(4);
   }
 
   String _time(String iso) {

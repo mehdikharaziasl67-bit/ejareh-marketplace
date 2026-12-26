@@ -2,6 +2,8 @@ import 'json_helpers.dart';
 
 class MonetizationSettings {
   final Map<String, int> fees; // کلید: اسلاگ دسته یا 'default'
+  final int shortStayListingFee; // تعرفه ثبت آگهی کوتاه‌مدت (سرور)
+  final int longTermListingFee; // تعرفه ثبت آگهی بلندمدت (سرور)
   final int ladderPrice;
   final int pellePrice;
   final int urgentPrice;
@@ -18,6 +20,8 @@ class MonetizationSettings {
 
   const MonetizationSettings({
     this.fees = const {},
+    this.shortStayListingFee = 90000,
+    this.longTermListingFee = 120000,
     this.ladderPrice = 50000,
     this.pellePrice = 40000,
     this.urgentPrice = 30000,
@@ -34,7 +38,11 @@ class MonetizationSettings {
   });
 
   int feeFor(String categorySlug) =>
-      fees[categorySlug] ?? fees['default'] ?? fees['listing_fee'] ?? 50000;
+      fees[categorySlug] ?? fees['default'] ?? fees['listing_fee'] ?? shortStayListingFee;
+
+  /// تعرفه ثبت آگهی بر اساس نوع مدت (کوتاه‌مدت/بلندمدت) — مطابق سرور
+  int feeForTier({required bool longTerm}) =>
+      longTerm ? longTermListingFee : shortStayListingFee;
 
   factory MonetizationSettings.fromJson(Map<String, dynamic> json) {
     final m = asMap(json['settings'] ?? json['monetization'] ?? json);
@@ -48,6 +56,8 @@ class MonetizationSettings {
     }
     return MonetizationSettings(
       fees: fees,
+      shortStayListingFee: asInt(m['shortStayListingFee'] ?? m['short_stay_listing_fee']) ?? 90000,
+      longTermListingFee: asInt(m['longTermListingFee'] ?? m['long_term_listing_fee']) ?? 120000,
       ladderPrice: asInt(m['ladderPrice'] ?? m['ladder'] ?? m['ladderFee']) ?? 50000,
       pellePrice: asInt(m['pellePrice'] ?? m['pelle'] ?? m['pelleFee']) ?? 40000,
       urgentPrice: asInt(m['urgentPrice'] ?? m['urgent'] ?? m['urgentFee']) ?? 30000,
@@ -79,9 +89,13 @@ class MonetizationSettings {
     String? cardNumber,
     String? cardOwner,
     Map<String, int>? fees,
+    int? shortStayListingFee,
+    int? longTermListingFee,
   }) {
     return MonetizationSettings(
       fees: fees ?? this.fees,
+      shortStayListingFee: shortStayListingFee ?? this.shortStayListingFee,
+      longTermListingFee: longTermListingFee ?? this.longTermListingFee,
       ladderPrice: ladderPrice ?? this.ladderPrice,
       pellePrice: pellePrice ?? this.pellePrice,
       urgentPrice: urgentPrice ?? this.urgentPrice,

@@ -72,10 +72,11 @@ class AuthGate extends StatefulWidget {
   State<AuthGate> createState() => _AuthGateState();
 }
 
-class _AuthGateState extends State<AuthGate> {
+class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     // bootstrap بعد از اولین فریم تا Providerها حاضر باشند
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -88,6 +89,23 @@ class _AuthGateState extends State<AuthGate> {
         }
       });
     });
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed || !mounted) return;
+    final auth = context.read<AuthProvider>();
+    if (!auth.isAuthenticated) return;
+    // بازگشت از درگاه پرداخت (مرورگر خارجی) یا از پس‌زمینه: به‌روزرسانی صورتحساب، اعلان‌ها و داشبورد
+    context.read<BillingProvider>().load();
+    context.read<NotificationsProvider>().load();
+    context.read<DashboardProvider>().load();
   }
 
   @override

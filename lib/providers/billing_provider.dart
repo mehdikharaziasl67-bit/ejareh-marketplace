@@ -16,6 +16,8 @@ class BillingProvider extends ChangeNotifier {
   String? monetizationPlan;
   int adCreditBalance = 0;
   int? listingFeePreview;
+  int? shortStayFee;
+  int? longTermFee;
   bool loading = false;
   String? error;
   String? highlightOrderId; // فاکتوری که باید در بالای لیست برجسته شود
@@ -60,7 +62,9 @@ class BillingProvider extends ChangeNotifier {
       }
       try {
         settings = await api.getMonetizationSettings();
-        listingFeePreview = settings!.feeFor('default');
+        shortStayFee = settings!.shortStayListingFee;
+        longTermFee = settings!.longTermListingFee;
+        listingFeePreview = settings!.feeForTier(longTerm: false);
       } catch (_) {/* تنظیمات ضروری نیست */}
     } on ApiException catch (e) {
       error = e.message;

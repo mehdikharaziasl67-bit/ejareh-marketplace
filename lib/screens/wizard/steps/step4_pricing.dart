@@ -46,7 +46,7 @@ class _Step4PricingState extends State<Step4Pricing> {
     final w = context.watch<WizardProvider>();
     final billing = context.watch<BillingProvider>();
     final isRealEstate = w.categorySlug == 'real-estate';
-    final fee = billing.listingFeePreview ?? 50000;
+    final fee = (w.isLongTerm ? billing.longTermFee : billing.shortStayFee) ?? billing.listingFeePreview ?? 90000;
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
@@ -130,7 +130,7 @@ class _Step4PricingState extends State<Step4Pricing> {
                 ],
               ),
               const SizedBox(height: 8),
-              _line('هزینه ثبت آگهی در دسته‌ی «${w.categoryInfo?.title ?? 'عمومی'}»', formatToman(fee)),
+              _line('هزینه ثبت آگهی (${w.isLongTerm ? 'بلندمدت' : 'کوتاه‌مدت'})', formatToman(fee)),
               _line('کمیسیون اجاره‌گیرنده از مالک', '۰٪'),
               const Divider(height: 14),
               _line('مبلغ قابل پرداخت پس از انتشار', formatToman(fee), bold: true),
