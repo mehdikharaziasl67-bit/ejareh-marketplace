@@ -408,12 +408,12 @@ export interface PaymentOrder {
   userBlacklistReason?: string;
   listingId?: string;
   listingTitle?: string;
-  orderType: 'listing_fee' | 'ladder' | 'pelle' | 'urgent' | 'renew' | 'package_pro' | 'package_agency' | 'rental_commission';
+  orderType: 'listing_fee' | 'ladder' | 'pelle' | 'urgent' | 'renew' | 'package_pro' | 'package_agency' | 'rental_commission' | 'wallet_topup';
   amount: number;
   discountAmount?: number;
   couponCode?: string;
   status: 'pending' | 'awaiting_review' | 'paid' | 'rejected' | 'waived';
-  paymentMethod: 'manual_card' | 'free_quota' | 'gateway_pending' | 'admin_waived';
+  paymentMethod: 'manual_card' | 'free_quota' | 'gateway_pending' | 'admin_waived' | 'wallet';
   trackingRef?: string;
   payerCardLast4?: string;
   payerName?: string;

@@ -44,6 +44,7 @@ export const users = pgTable(
     monetizationPlan: text('monetization_plan').notNull().default('free'), // 'free' | 'pro' | 'agency'
     planExpiresAt: timestamp('plan_expires_at'),
     adCreditBalance: integer('ad_credit_balance').notNull().default(0),
+    walletBalance: bigint('wallet_balance', { mode: 'number' }).notNull().default(0), // prepaid Toman balance for listing/renewal fees
     smsOptIn: boolean('sms_opt_in').notNull().default(true),
     createdAt: timestamp('created_at').defaultNow().notNull(),
     updatedAt: timestamp('updated_at').defaultNow().notNull(),

@@ -409,6 +409,7 @@ CREATE TABLE "users" (
 	"monetization_plan" text DEFAULT 'free' NOT NULL,
 	"plan_expires_at" timestamp,
 	"ad_credit_balance" integer DEFAULT 0 NOT NULL,
+	"wallet_balance" bigint DEFAULT 0 NOT NULL,
 	"sms_opt_in" boolean DEFAULT true NOT NULL,
 	"created_at" timestamp DEFAULT now() NOT NULL,
 	"updated_at" timestamp DEFAULT now() NOT NULL,

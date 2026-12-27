@@ -1119,6 +1119,143 @@ export async function markGatewayOrderFailed(orderId: number, reason: string) {
     .where(and(eq(paymentOrders.id, orderId), eq(paymentOrders.status, 'pending')));
 }
 
+/** Thrown when the wallet balance cannot cover an order payment. */
+export class WalletInsufficientBalanceError extends Error {
+  readonly requiredAmount: number;
+  readonly currentBalance: number;
+  constructor(requiredAmount: number, currentBalance: number) {
+    super('موجودی کیف پول برای پرداخت این سفارش کافی نیست.');
+    this.name = 'WalletInsufficientBalanceError';
+    this.requiredAmount = requiredAmount;
+    this.currentBalance = currentBalance;
+  }
+}
+
+/** Thrown when an order cannot be paid from the wallet (wrong status/type). */
+export class WalletOrderNotPayableError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'WalletOrderNotPayableError';
+  }
+}
+
+/**
+ * Creates a pending wallet top-up order. The wallet is credited only when
+ * the order settles (online gateway callback or admin card-transfer
+ * approval), via the 'wallet_topup' branch in applyPaidOrderEffectsTx.
+ */
+export async function createWalletTopupOrder(userId: number, amountToman: number) {
+  const [ownerRow] = await db
+    .select({ id: users.id, isBlacklisted: users.isBlacklisted })
+    .from(users)
+    .where(eq(users.id, userId))
+    .limit(1);
+  if (!ownerRow) throw new Error('USER_NOT_FOUND');
+  if (ownerRow.isBlacklisted) throw new Error('BLACKLISTED');
+
+  const amount = Math.trunc(amountToman);
+  const [order] = await db
+    .insert(paymentOrders)
+    .values({
+      orderCode: makeOrderCode(),
+      userId,
+      listingId: null,
+      orderType: 'wallet_topup',
+      amount,
+      discountAmount: 0,
+      status: 'pending',
+      paymentMethod: 'manual_card',
+    })
+    .returning();
+
+  await db.insert(notifications).values({
+    userId,
+    title: `سفارش شارژ کیف پول ${order?.orderCode} ثبت شد`,
+    description: `مبلغ ${amount.toLocaleString('fa-IR')} تومان. می‌توانید به‌صورت آنلاین یا کارت‌به‌کارت پرداخت کنید؛ پس از پرداخت، موجودی کیف پول شما شارژ می‌شود.`,
+    type: 'payment',
+  });
+  return order;
+}
+
+/**
+ * Pays an existing pending/rejected order from the user's prepaid wallet
+ * balance: atomically locks the user and order rows, debits the wallet,
+ * marks the order paid (method 'wallet') and applies the paid-order
+ * effects (publish listing, renew, promotion, ...) in one transaction.
+ * Returns null when the order does not exist or belongs to another user.
+ */
+export async function payOrderFromWallet(userId: number, orderId: number) {
+  const pendingSms: PendingSms[] = [];
+  const result = await db.transaction(async (tx) => {
+    const [order] = await tx
+      .select()
+      .from(paymentOrders)
+      .where(and(eq(paymentOrders.id, orderId), eq(paymentOrders.userId, userId)))
+      .for('update');
+    if (!order) return null;
+    if (order.orderType === 'wallet_topup') {
+      throw new WalletOrderNotPayableError('سفارش شارژ کیف پول را نمی‌توان از موجودی کیف پول پرداخت کرد.');
+    }
+    if (order.status !== 'pending' && order.status !== 'rejected') {
+      throw new WalletOrderNotPayableError('این سفارش در وضعیت قابل پرداخت نیست.');
+    }
+
+    const [userRow] = await tx
+      .select({ walletBalance: users.walletBalance })
+      .from(users)
+      .where(eq(users.id, userId))
+      .for('update');
+    const balance = Number(userRow?.walletBalance ?? 0);
+    const payable = Number(order.amount);
+    if (balance < payable) {
+      throw new WalletInsufficientBalanceError(payable, balance);
+    }
+
+    const now = new Date();
+    await tx
+      .update(users)
+      .set({
+        walletBalance: sql`${users.walletBalance} - ${payable}`,
+        updatedAt: now,
+      })
+      .where(eq(users.id, userId));
+
+    const [claimed] = await tx
+      .update(paymentOrders)
+      .set({
+        status: 'paid',
+        paymentMethod: 'wallet',
+        adminNote: 'پرداخت از موجودی کیف پول',
+        paidAt: now,
+      })
+      .where(
+        and(
+          eq(paymentOrders.id, orderId),
+          inArray(paymentOrders.status, ['pending', 'rejected'])
+        )
+      )
+      .returning();
+    if (!claimed) {
+      throw new WalletOrderNotPayableError('این سفارش قبلاً تسویه شده است.');
+    }
+
+    await applyPaidOrderEffectsTx(tx, claimed, pendingSms);
+    await tx.insert(notifications).values({
+      userId,
+      title: `پرداخت سفارش ${claimed.orderCode} از کیف پول انجام شد`,
+      description: `مبلغ ${payable.toLocaleString('fa-IR')} تومان از موجودی کیف پول شما کسر شد.`,
+      type: 'payment',
+    });
+    return { order: claimed, walletBalance: balance - payable };
+  });
+
+  // SMS is an external side effect: dispatch only after a successful commit.
+  for (const sms of pendingSms) {
+    void dispatchSmsNotification(sms);
+  }
+  return result;
+}
+
 export async function expireStaleListings(): Promise<number> {
   const now = new Date();
   const pendingSms: PendingSms[] = [];
@@ -1403,6 +1540,21 @@ async function applyPaidOrderEffectsTx(
         updatedAt: now,
       })
       .where(eq(users.id, order.userId));
+  } else if (order.orderType === 'wallet_topup') {
+    const [updatedUser] = await tx
+      .update(users)
+      .set({
+        walletBalance: sql`${users.walletBalance} + ${Number(order.amount)}`,
+        updatedAt: now,
+      })
+      .where(eq(users.id, order.userId))
+      .returning({ walletBalance: users.walletBalance });
+    await tx.insert(notifications).values({
+      userId: order.userId,
+      title: 'کیف پول شما شارژ شد',
+      description: `مبلغ ${Number(order.amount).toLocaleString('fa-IR')} تومان به موجودی کیف پول شما افزوده شد. موجودی فعلی: ${Number(updatedUser?.walletBalance ?? 0).toLocaleString('fa-IR')} تومان`,
+      type: 'payment',
+    });
   } else if (order.orderType === 'rental_commission' && order.rentalRequestId) {
     const [reqRow] = await tx
       .select()
@@ -1725,6 +1877,7 @@ export async function getUserOrdersAndListings(userId: number) {
   return {
     monetizationPlan: u?.monetizationPlan ?? 'free',
     adCreditBalance: u?.adCreditBalance ?? 0,
+    walletBalance: u?.walletBalance ?? 0,
     freeListingEligible: listingQuota.eligible,
     freeListingUntil: freeListingEndsAt ? freeListingEndsAt.toLocaleDateString('fa-IR') : null,
     freeListingRemaining: listingQuota.remaining,
@@ -1747,12 +1900,12 @@ export async function getUserOrdersAndListings(userId: number) {
       orderCode: o.orderCode,
       listingId: o.listingId ? String(o.listingId) : undefined,
       listingTitle: o.listingId ? listingMap.get(o.listingId) : undefined,
-      orderType: o.orderType as 'listing_fee' | 'ladder' | 'pelle' | 'urgent' | 'renew' | 'package_pro' | 'package_agency' | 'rental_commission',
+      orderType: o.orderType as 'listing_fee' | 'ladder' | 'pelle' | 'urgent' | 'renew' | 'package_pro' | 'package_agency' | 'rental_commission' | 'wallet_topup',
       amount: Number(o.amount),
       discountAmount: Number(o.discountAmount ?? 0),
       couponCode: o.couponCode ?? undefined,
       status: o.status as 'pending' | 'awaiting_review' | 'paid' | 'rejected' | 'waived',
-      paymentMethod: o.paymentMethod as 'manual_card' | 'free_quota' | 'gateway_pending' | 'admin_waived',
+      paymentMethod: o.paymentMethod as 'manual_card' | 'free_quota' | 'gateway_pending' | 'admin_waived' | 'wallet',
       trackingRef: o.trackingRef ?? undefined,
       payerCardLast4: o.payerCardLast4 ?? undefined,
       payerName: o.payerName ?? undefined,

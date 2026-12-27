@@ -188,6 +188,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const [kycSubmitting, setKycSubmitting] = useState(false);
   const [kycMessage, setKycMessage] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [ownerListingsMeta, setOwnerListingsMeta] = useState<UserBillingPayload['listingsMeta']>([]);
+  const [walletBalance, setWalletBalance] = useState(0);
   const [resubmitEditingId, setResubmitEditingId] = useState<string | null>(null);
   const [resubmitTitle, setResubmitTitle] = useState('');
   const [resubmitDesc, setResubmitDesc] = useState('');
@@ -200,11 +201,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const loadOwnerListingsMeta = useCallback(async () => {
     if (!authUser?.id) {
       setOwnerListingsMeta([]);
+      setWalletBalance(0);
       return;
     }
     try {
       const billing = await apiFetchMyBilling();
       setOwnerListingsMeta(Array.isArray(billing.listingsMeta) ? billing.listingsMeta : []);
+      setWalletBalance(Number(billing.walletBalance ?? 0));
     } catch {
       // Keep UI functional even if billing metadata cannot be loaded right now.
     }
@@ -415,16 +418,29 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
         </div>
 
-        {authUser?.isAdmin && onOpenAdmin && (
+        {authUser && (
           <div className="flex flex-wrap items-center gap-2.5">
             <button
               type="button"
-              onClick={onOpenAdmin}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#0F766E] text-[#0F766E] dark:border-[#2DD4BF] dark:text-[#2DD4BF] text-xs font-bold hover:bg-teal-50 dark:hover:bg-teal-950/40 cursor-pointer"
+              onClick={() => setTab('billing')}
+              title="مشاهده کیف پول و سوابق مالی"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#E2E8F0] dark:border-[#1E293B] bg-white dark:bg-[#111827] text-xs font-bold hover:border-[#14B8A6] cursor-pointer"
             >
-              <Wallet className="w-3.5 h-3.5" />
-              <span>پنل مدیر</span>
+              <Wallet className="w-3.5 h-3.5 text-[#0F766E] dark:text-[#2DD4BF]" />
+              <span>
+                کیف پول: <strong className="tabular-nums">{formatToman(walletBalance)}</strong>
+              </span>
             </button>
+            {authUser.isAdmin && onOpenAdmin && (
+              <button
+                type="button"
+                onClick={onOpenAdmin}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#0F766E] text-[#0F766E] dark:border-[#2DD4BF] dark:text-[#2DD4BF] text-xs font-bold hover:bg-teal-50 dark:hover:bg-teal-950/40 cursor-pointer"
+              >
+                <Wallet className="w-3.5 h-3.5" />
+                <span>پنل مدیر</span>
+              </button>
+            )}
           </div>
         )}
       </div>

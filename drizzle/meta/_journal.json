@@ -29,6 +29,13 @@
       "when": 1798356400000,
       "tag": "0003_steady_listing_edits",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798360100000,
+      "tag": "0004_wallet_balance",
+      "breakpoints": true
     }
   ]
 }

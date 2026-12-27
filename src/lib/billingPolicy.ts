@@ -180,6 +180,10 @@ export function computeRenewalExpiry(now: Date, validityDays: number): Date {
 /** Maximum number of owner content edits allowed per listing. */
 export const MAX_LISTING_OWNER_EDITS = 3;
 
+/** Wallet top-up bounds in Toman (per single top-up order). */
+export const WALLET_TOPUP_MIN = 10_000;
+export const WALLET_TOPUP_MAX = 100_000_000;
+
 /** Remaining owner edits for a listing that has used `usedEditCount` so far. */
 export function getRemainingListingEdits(usedEditCount: number): number {
   const used = Math.max(0, Math.floor(Number(usedEditCount) || 0));

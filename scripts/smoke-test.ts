@@ -16,7 +16,7 @@ dotenv.config();
 import crypto from 'crypto';
 import { and, eq, isNull } from 'drizzle-orm';
 import { db } from '../src/db/index.ts';
-import { listings, userSessions, users } from '../src/db/schema.ts';
+import { listings, paymentOrders, userSessions, users } from '../src/db/schema.ts';
 import { isMelipayamakConfigured } from '../src/lib/melipayamak.ts';
 
 const BASE = process.env.SMOKE_BASE_URL || 'http://127.0.0.1:3000';
@@ -263,6 +263,88 @@ async function main() {
       'ویرایش آگهی: متای کاربر پس از انتشار editsRemaining=0 را نشان می‌دهد',
       billingAfterEdits.status === 200 && metaAfterEdits?.editsRemaining === 0 && metaAfterEdits?.ownerEditCount === 3,
       `editsRemaining=${metaAfterEdits?.editsRemaining ?? '-'} ownerEditCount=${metaAfterEdits?.ownerEditCount ?? '-'}`
+    );
+
+    // ---------- 3.2) کیف پول: شارژ و پرداخت هزینه ثبت/تمدید از موجودی ----------
+    await db.update(users).set({ walletBalance: 1_000_000 }).where(eq(users.id, renter.userId));
+
+    const unauthTopup = await send('POST', '/api/me/wallet/topup', { amount: 250_000 });
+    check('کیف پول: شارژ بدون ورود → 401', unauthTopup.status === 401, `status=${unauthTopup.status}`);
+
+    const smallTopup = await send('POST', '/api/me/wallet/topup', { amount: 100 }, renter.cookie);
+    check('کیف پول: مبلغ شارژ کمتر از حداقل مجاز → 400', smallTopup.status === 400, `status=${smallTopup.status}`);
+
+    const topup = await send('POST', '/api/me/wallet/topup', { amount: 250_000 }, renter.cookie);
+    const topupOrderId = Number(topup.body?.order?.id);
+    check(
+      'کیف پول: ثبت سفارش شارژ کیف پول',
+      topup.status === 201 && topup.body?.order?.orderType === 'wallet_topup' && Number(topup.body?.order?.amount) === 250_000,
+      `status=${topup.status} type=${topup.body?.order?.orderType ?? '-'}`
+    );
+
+    const payTopupFromWallet = topupOrderId > 0
+      ? await send('POST', '/api/me/wallet/pay', { orderId: topupOrderId }, renter.cookie)
+      : null;
+    check(
+      'کیف پول: پرداخت سفارش شارژ از خود کیف پول ممنوع است (409)',
+      payTopupFromWallet?.status === 409,
+      `status=${payTopupFromWallet?.status ?? '-'}`
+    );
+
+    // فاکتور هزینه ثبت آگهی را مستقیم در دیتابیس می‌سازیم و از کیف پول تسویه می‌کنیم
+    await db.update(listings).set({ status: 'pending_payment' }).where(eq(listings.id, createdId));
+    const [feeOrder] = await db
+      .insert(paymentOrders)
+      .values({
+        orderCode: `SMOKE-FEE-${crypto.randomInt(100000, 999999)}`,
+        userId: renter.userId,
+        listingId: createdId,
+        orderType: 'listing_fee',
+        amount: 300_000,
+        status: 'pending',
+        paymentMethod: 'manual_card',
+      })
+      .returning();
+    const feePay = feeOrder ? await send('POST', '/api/me/wallet/pay', { orderId: feeOrder.id }, renter.cookie) : null;
+    check(
+      'کیف پول: پرداخت هزینه ثبت آگهی از موجودی کیف پول',
+      feePay?.status === 200 && feePay.body?.walletBalance === 700_000,
+      `status=${feePay?.status ?? '-'} balance=${feePay?.body?.walletBalance ?? '-'}`
+    );
+
+    const billingAfterFeePay = await get('/api/me/billing', renter.cookie);
+    const feeMeta = Array.isArray(billingAfterFeePay.body?.listingsMeta)
+      ? billingAfterFeePay.body.listingsMeta.find((l: any) => String(l.id) === String(createdId))
+      : null;
+    check(
+      'کیف پول: پس از پرداخت هزینه ثبت، آگهی از وضعیت انتظار پرداخت خارج می‌شود',
+      billingAfterFeePay.body?.walletBalance === 700_000 && feeMeta?.status !== 'pending_payment',
+      `walletBalance=${billingAfterFeePay.body?.walletBalance ?? '-'} listingStatus=${feeMeta?.status ?? '-'}`
+    );
+
+    // تمدید آگهی با موجودی ناکافی → 402؛ پس از تأمین موجودی → موفق
+    const [renewOrder] = await db
+      .insert(paymentOrders)
+      .values({
+        orderCode: `SMOKE-RENEW-${crypto.randomInt(100000, 999999)}`,
+        userId: renter.userId,
+        listingId: createdId,
+        orderType: 'renew',
+        amount: 200_000,
+        status: 'pending',
+        paymentMethod: 'manual_card',
+      })
+      .returning();
+    await db.update(users).set({ walletBalance: 100_000 }).where(eq(users.id, renter.userId));
+    const poorPay = renewOrder ? await send('POST', '/api/me/wallet/pay', { orderId: renewOrder.id }, renter.cookie) : null;
+    check('کیف پول: موجودی ناکافی برای پرداخت تمدید → 402', poorPay?.status === 402, `status=${poorPay?.status ?? '-'}`);
+
+    await db.update(users).set({ walletBalance: 700_000 }).where(eq(users.id, renter.userId));
+    const renewPay = renewOrder ? await send('POST', '/api/me/wallet/pay', { orderId: renewOrder.id }, renter.cookie) : null;
+    check(
+      'کیف پول: پرداخت تمدید آگهی از موجودی کیف پول',
+      renewPay?.status === 200 && renewPay.body?.walletBalance === 500_000,
+      `status=${renewPay?.status ?? '-'} balance=${renewPay?.body?.walletBalance ?? '-'}`
     );
 
     const del = await send('DELETE', `/api/listings/${createdId}`, {}, renter.cookie);

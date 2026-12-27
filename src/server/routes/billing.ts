@@ -6,16 +6,21 @@ import {
   validateAndComputeDiscount,
 } from '../../db/promoAndSmsRepo.ts';
 import {
+  WalletInsufficientBalanceError,
+  WalletOrderNotPayableError,
   attachGatewayAuthority,
   createPromotionOrPackageOrder,
+  createWalletTopupOrder,
   getMonetizationSettingsRow,
   getOrderByIdForUser,
   getOrderForGatewayCallback,
   getUserOrdersAndListings,
   markGatewayOrderFailed,
+  payOrderFromWallet,
   settleGatewayOrderAtomically,
   submitOrderTrackingRef,
 } from '../../db/trustAndRevenueRepo.ts';
+import { WALLET_TOPUP_MAX, WALLET_TOPUP_MIN } from '../../lib/billingPolicy.ts';
 import {
   getConfiguredGateways,
   initiateGatewayPayment,
@@ -45,6 +50,12 @@ export function registerBillingRoutes(app: Express): void {
     10 * 60_000,
     'تعداد درخواست اتصال به درگاه زیاد است؛ لطفاً کمی صبر کنید.'
   );
+  const walletLimiter = createDbRateLimiter(
+    'wallet-actions',
+    20,
+    10 * 60_000,
+    'تعداد درخواست‌های کیف پول در ۱۰ دقیقه بیش از حد مجاز است؛ لطفاً کمی صبر کنید.'
+  );
 
   // User Billing, Promotions (Ladder / Urgent / Renew) & Agency Packages (Gateway-Ready)
   app.get('/api/me/billing', requireAuth, async (req: AuthRequest, res) => {
@@ -54,6 +65,65 @@ export function registerBillingRoutes(app: Express): void {
       res.json(data);
     } catch (error) {
       res.status(500).json({ error: getSafeClientErrorMessage(error, 'خطا در دریافت سوابق مالی') });
+    }
+  });
+
+  // Prepaid wallet: top-up orders (settled via online gateway or approved
+  // card-to-card transfer) and paying existing invoices (listing fee,
+  // renewal, promotions) from the wallet balance.
+  app.post('/api/me/wallet/topup', walletLimiter, requireAuth, async (req: AuthRequest, res) => {
+    const schema = z.object({
+      amount: z.coerce.number().int().min(WALLET_TOPUP_MIN).max(WALLET_TOPUP_MAX),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        error: `مبلغ شارژ کیف پول نامعتبر است. حداقل ${WALLET_TOPUP_MIN.toLocaleString('fa-IR')} تومان و حداکثر ${WALLET_TOPUP_MAX.toLocaleString('fa-IR')} تومان می‌توانید شارژ کنید.`,
+      });
+      return;
+    }
+    try {
+      const user = await getOrCreateUser(req.user!.uid, req.user!.email ?? '', req.user!.name, req.user!.phone);
+      const order = await createWalletTopupOrder(user.id, parsed.data.amount);
+      res.status(201).json({ order });
+    } catch (error) {
+      if (error instanceof Error && error.message === 'BLACKLISTED') {
+        res.status(403).json({
+          error: 'حساب کاربری شما غیرفعال شده است و امکان شارژ کیف پول ندارید. برای پیگیری با مدیریت تماس بگیرید.',
+        });
+        return;
+      }
+      res.status(500).json({ error: getSafeClientErrorMessage(error, 'خطا در ثبت سفارش شارژ کیف پول') });
+    }
+  });
+
+  app.post('/api/me/wallet/pay', walletLimiter, requireAuth, async (req: AuthRequest, res) => {
+    const schema = z.object({ orderId: z.coerce.number().int().positive() });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'شناسه سفارش نامعتبر است.' });
+      return;
+    }
+    try {
+      const user = await getOrCreateUser(req.user!.uid, req.user!.email ?? '', req.user!.name, req.user!.phone);
+      const result = await payOrderFromWallet(user.id, parsed.data.orderId);
+      if (!result) {
+        res.status(404).json({ error: 'سفارش یافت نشد یا متعلق به شما نیست.' });
+        return;
+      }
+      res.json(result);
+    } catch (error) {
+      if (error instanceof WalletInsufficientBalanceError) {
+        res.status(402).json({
+          error: `موجودی کیف پول شما کافی نیست. مبلغ سفارش: ${error.requiredAmount.toLocaleString('fa-IR')} تومان، موجودی فعلی: ${error.currentBalance.toLocaleString('fa-IR')} تومان. ابتدا کیف پول را شارژ کنید.`,
+        });
+        return;
+      }
+      if (error instanceof WalletOrderNotPayableError) {
+        res.status(409).json({ error: error.message });
+        return;
+      }
+      res.status(500).json({ error: getSafeClientErrorMessage(error, 'خطا در پرداخت از کیف پول') });
     }
   });
 

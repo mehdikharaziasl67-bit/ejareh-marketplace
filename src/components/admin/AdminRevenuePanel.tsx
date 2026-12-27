@@ -27,6 +27,7 @@ const ORDER_TYPE_LABEL: Record<PaymentOrder['orderType'], string> = {
   package_pro: 'بسته حرفه‌ای',
   package_agency: 'بسته املاک',
   rental_commission: 'کارمزد اجاره',
+  wallet_topup: 'شارژ کیف پول',
 };
 
 const ORDER_STATUS_LABEL: Record<PaymentOrder['status'], string> = {

@@ -602,6 +602,7 @@ export async function apiCreateRenterReview(
 export interface UserBillingPayload {
   monetizationPlan: 'free' | 'pro' | 'agency';
   adCreditBalance: number;
+  walletBalance: number;
   freeListingEligible?: boolean;
   freeListingUntil?: string | null;
   freeListingRemaining?: number | null;
@@ -716,6 +717,28 @@ export async function apiSubmitOrderTracking(
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || 'ثبت مشخصات واریز ناموفق بود.');
+  return data;
+}
+
+export async function apiCreateWalletTopup(amount: number): Promise<{ order: PaymentOrder }> {
+  const res = await smartAuthFetch('/api/me/wallet/topup', {
+    method: 'POST',
+    body: JSON.stringify({ amount }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'ثبت سفارش شارژ کیف پول ناموفق بود.');
+  return data;
+}
+
+export async function apiPayOrderFromWallet(
+  orderId: string
+): Promise<{ order: PaymentOrder; walletBalance: number }> {
+  const res = await smartAuthFetch('/api/me/wallet/pay', {
+    method: 'POST',
+    body: JSON.stringify({ orderId: Number(orderId) }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'پرداخت از کیف پول ناموفق بود.');
   return data;
 }
 
