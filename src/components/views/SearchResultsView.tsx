@@ -721,7 +721,7 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
                   key={idx}
                   className="rounded-2xl border border-[#E2E8F0] dark:border-[#1E293B] bg-white dark:bg-[#111827] overflow-hidden animate-pulse"
                 >
-                  <div className="aspect-[4/3] bg-slate-200 dark:bg-slate-800" />
+                  <div className="aspect-[100/80] bg-slate-200 dark:bg-slate-800" />
                   <div className="p-4 space-y-3">
                     <div className="h-3 w-1/2 rounded bg-slate-200 dark:bg-slate-800" />
                     <div className="h-4 w-5/6 rounded bg-slate-200 dark:bg-slate-800" />

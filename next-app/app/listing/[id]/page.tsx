@@ -128,7 +128,7 @@ async function ListingDetailPageSsr({ params }: { params: Params }) {
               <img
                 src={images[0]}
                 alt={listing.title}
-                className="aspect-[16/10] w-full rounded-3xl border border-[var(--app-border)] object-cover"
+                className="aspect-[100/80] w-full rounded-3xl border border-[var(--app-border)] object-cover"
               />
               {images.length > 1 && (
                 <div className="mt-3 grid grid-cols-4 gap-3">
@@ -138,14 +138,14 @@ async function ListingDetailPageSsr({ params }: { params: Params }) {
                       src={src}
                       alt={`${listing.title} - تصویر ${i + 2}`}
                       loading="lazy"
-                      className="aspect-[16/10] w-full rounded-xl border border-[var(--app-border)] object-cover"
+                      className="aspect-[100/80] w-full rounded-xl border border-[var(--app-border)] object-cover"
                     />
                   ))}
                 </div>
               )}
             </>
           ) : (
-            <div className="flex aspect-[16/10] items-center justify-center rounded-3xl border border-[var(--app-border)] bg-[var(--app-surface)] text-sm text-slate-400">
+            <div className="flex aspect-[100/80] items-center justify-center rounded-3xl border border-[var(--app-border)] bg-[var(--app-surface)] text-sm text-slate-400">
               بدون تصویر
             </div>
           )}
