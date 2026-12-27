@@ -491,7 +491,7 @@ export const AdminListingsQueue: React.FC<AdminListingsQueueProps> = ({
                       </div>
                     )}
                     {/* Thumbnail */}
-                    <div className="w-full sm:w-24 h-28 sm:h-20 rounded-xl bg-slate-100 dark:bg-slate-800 overflow-hidden shrink-0 flex items-center justify-center">
+                    <div className="w-full sm:w-24 h-28 sm:h-auto sm:aspect-[100/80] rounded-xl bg-slate-100 dark:bg-slate-800 overflow-hidden shrink-0 flex items-center justify-center">
                       {thumb ? (
                         <img
                           src={thumb}
@@ -604,7 +604,7 @@ export const AdminListingsQueue: React.FC<AdminListingsQueueProps> = ({
                                 href={src}
                                 target="_blank"
                                 rel="noreferrer"
-                                className="w-24 h-20 rounded-lg overflow-hidden border border-slate-200 dark:border-slate-700 shrink-0 hover:ring-2 hover:ring-[#14B8A6]"
+                                className="w-24 aspect-[100/80] rounded-lg overflow-hidden border border-slate-200 dark:border-slate-700 shrink-0 hover:ring-2 hover:ring-[#14B8A6]"
                                 title="مشاهده تصویر در ابعاد کامل"
                               >
                                 <img src={src} alt={`${item.title} ${i + 1}`} className="w-full h-full object-cover" />

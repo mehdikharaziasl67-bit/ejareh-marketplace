@@ -29,7 +29,12 @@ import {
   parsePersianNumberInput,
   toPersianDigits,
 } from '../../utils/format';
-import { compressImageToDataUrl } from '../../utils/image';
+import {
+  compressImageToDataUrl,
+  LISTING_IMAGE_STANDARD,
+  readImageDimensions,
+  validateListingImageSize,
+} from '../../utils/image';
 import { resolveListingSpecProfile } from '../../utils/listingSpecTemplates';
 import { CategoryIcon } from '../ui/CategoryIcon';
 import { ListingMedia } from '../ui/ListingMedia';
@@ -193,18 +198,52 @@ export const ListingWizardView: React.FC<ListingWizardViewProps> = ({
   const processFiles = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
     setErrorMsg('');
+    const resetFileInput = () => {
+      if (fileInputRef.current) fileInputRef.current.value = '';
+    };
     const selected = Array.from(files).slice(0, Math.max(0, 6 - draft.images.length));
     if (selected.length === 0) {
       setErrorMsg('حداکثر ۶ تصویر برای هر آگهی قابل ثبت است.');
+      resetFileInput();
       return;
     }
+
+    // Standard-size gate: only 100×80-ratio images at >= the minimum
+    // resolution are accepted; everything else is reported and blocked.
+    const accepted: File[] = [];
+    const rejected: string[] = [];
+    for (const file of selected) {
+      if (!file.type.startsWith('image/')) {
+        rejected.push(`فایل «${file.name}» تصویر نیست و اضافه نشد.`);
+        continue;
+      }
+      try {
+        const { width, height } = await readImageDimensions(file);
+        const issue = validateListingImageSize(file.name, width, height);
+        if (issue) {
+          rejected.push(issue);
+        } else {
+          accepted.push(file);
+        }
+      } catch {
+        rejected.push(`خواندن ابعاد فایل «${file.name}» ناموفق بود و اضافه نشد.`);
+      }
+    }
+    if (rejected.length > 0) {
+      setErrorMsg(rejected.join('\n'));
+    }
+    if (accepted.length === 0) {
+      resetFileInput();
+      return;
+    }
+
     setUploadProgress(15);
     try {
       const encoded: string[] = [];
-      for (let i = 0; i < selected.length; i += 1) {
-        const dataUrl = await compressImageToDataUrl(selected[i], 960, 0.78);
+      for (let i = 0; i < accepted.length; i += 1) {
+        const dataUrl = await compressImageToDataUrl(accepted[i], 960, 0.78);
         encoded.push(dataUrl);
-        setUploadProgress(Math.round(((i + 1) / selected.length) * 95));
+        setUploadProgress(Math.round(((i + 1) / accepted.length) * 95));
       }
       updateDraft('images', [...draft.images, ...encoded]);
       setUploadProgress(100);
@@ -213,7 +252,7 @@ export const ListingWizardView: React.FC<ListingWizardViewProps> = ({
       setUploadProgress(null);
       setErrorMsg(err instanceof Error ? err.message : 'پردازش تصویر ناموفق بود.');
     } finally {
-      if (fileInputRef.current) fileInputRef.current.value = '';
+      resetFileInput();
     }
   };
 
@@ -427,7 +466,7 @@ export const ListingWizardView: React.FC<ListingWizardViewProps> = ({
       {/* Step Card */}
       <div className="rounded-2xl border border-[#E2E8F0] dark:border-[#1E293B] bg-white dark:bg-[#111827] p-5 sm:p-7 space-y-6">
         {errorMsg && (
-          <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 text-xs font-medium text-rose-700 dark:text-rose-300">
+          <div className="whitespace-pre-line p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 text-xs font-medium leading-relaxed text-rose-700 dark:text-rose-300">
             {errorMsg}
           </div>
         )}
@@ -739,6 +778,19 @@ export const ListingWizardView: React.FC<ListingWizardViewProps> = ({
                 <p className="text-xs text-slate-500 mt-1">
                   حداکثر ۶ تصویر (JPG، PNG یا WebP)؛ تصاویر به‌صورت خودکار بهینه‌سازی و ذخیره می‌شوند.
                 </p>
+                <div className="mx-auto mt-3 max-w-md rounded-xl border border-teal-100 bg-teal-50 px-3.5 py-2.5 dark:border-teal-900 dark:bg-teal-950/30">
+                  <p className="flex items-start gap-1.5 text-right text-[11px] leading-relaxed text-teal-800 dark:text-teal-200">
+                    <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                    <span>
+                      <b>ابعاد استاندارد تصویر آگهی:</b> نسبت {toPersianDigits(LISTING_IMAGE_STANDARD.ratioWidth)}×
+                      {toPersianDigits(LISTING_IMAGE_STANDARD.ratioHeight)} (۵ به ۴) با حداقل{' '}
+                      {toPersianDigits(LISTING_IMAGE_STANDARD.minWidth)}×
+                      {toPersianDigits(LISTING_IMAGE_STANDARD.minHeight)} پیکسل؛ ابعاد پیشنهادی ۱۲۵۰×۱۰۰۰ یا
+                      ۱۵۰۰×۱۲۰۰ پیکسل. تصاویر با نسبت یا اندازه غیراستاندارد پذیرفته نمی‌شوند و باید پیش از
+                      ثبت برش داده شوند.
+                    </span>
+                  </p>
+                </div>
               </div>
             </div>
 
