@@ -79,7 +79,7 @@ class _Step2DetailsState extends State<Step2Details> {
         ),
         const SizedBox(height: 12),
         DropdownButtonFormField<String>(
-          value: w.condition,
+          initialValue: w.condition,
           decoration: const InputDecoration(labelText: 'وضعیت کالا *'),
           items: kConditions.map((c) => DropdownMenuItem(value: c, child: Text(c, style: const TextStyle(fontSize: 13)))).toList(),
           onChanged: w.setCondition,

@@ -22,14 +22,14 @@ class Step6Rules extends StatelessWidget {
         const SizedBox(height: 14),
 
         DropdownButtonFormField<String>(
-          value: w.cancellationPolicy,
+          initialValue: w.cancellationPolicy,
           decoration: const InputDecoration(labelText: 'سیاست لغو رزرو *'),
           items: kCancellationPolicies.map((c) => DropdownMenuItem(value: c, child: Text(c, style: const TextStyle(fontSize: 12)))).toList(),
           onChanged: w.setCancellationPolicy,
         ),
         const SizedBox(height: 12),
         DropdownButtonFormField<String>(
-          value: w.guaranteeType,
+          initialValue: w.guaranteeType,
           decoration: const InputDecoration(labelText: 'نوع تضمین *'),
           items: kGuaranteeTypes.map((c) => DropdownMenuItem(value: c, child: Text(c, style: const TextStyle(fontSize: 12)))).toList(),
           onChanged: w.setGuaranteeType,

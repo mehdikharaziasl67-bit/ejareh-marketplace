@@ -176,7 +176,7 @@ class WizardProvider extends ChangeNotifier {
         return null;
       case 1:
         if (title.trim().length < 4) return 'عنوان آگهی را وارد کنید (حداقل ۴ حرف).';
-        if (description.trim().length < ۲۰) return 'توضیحات را کامل‌تر بنویسید (حداقل ۲۰ حرف).';
+        if (description.trim().length < 20) return 'توضیحات را کامل‌تر بنویسید (حداقل ۲۰ حرف).';
         if (condition == null) return 'وضعیت کالا را انتخاب کنید.';
         return null;
       case 2:

@@ -3,7 +3,6 @@ import 'package:flutter/foundation.dart';
 import '../api/api_client.dart';
 import '../api/api_exception.dart';
 import '../api/ejareh_api.dart';
-import '../core/app_config.dart';
 import '../core/demo_data.dart';
 import '../models/user.dart';
 
@@ -56,10 +55,10 @@ class AuthProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  void _handleUnauthorized() {
+  Future<void> _handleUnauthorized() async {
     _user = null;
     _status = AuthStatus.unauthenticated;
-    client.setToken(null);
+    await client.setToken(null);
     notifyListeners();
   }
 

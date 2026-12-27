@@ -106,7 +106,6 @@ class JalaliDate implements Comparable<JalaliDate> {
     final gy = _jdnToGregorian(jdn).year;
     int jy = gy - 621;
     final r = _calculate(jy);
-    bool isLeap = r.leap == 0;
     final jdn1f = _gregorianToJdn(gy, 3, r.march);
     int k = jdn - jdn1f;
     if (k >= 0) {

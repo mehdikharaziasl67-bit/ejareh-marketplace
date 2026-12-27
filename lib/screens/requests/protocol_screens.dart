@@ -265,7 +265,7 @@ class _ReturnScreenState extends _ProtocolBase<ReturnScreen> {
       extraFields: [
         const SizedBox(height: 8),
         DropdownButtonFormField<String>(
-          value: _condition,
+          initialValue: _condition,
           decoration: const InputDecoration(labelText: 'وضعیت کالا هنگام بازگشت'),
           items: const [
             DropdownMenuItem(value: 'سالم', child: Text('سالم')),

@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
@@ -97,7 +99,7 @@ class Step3Photos extends StatelessWidget {
                 children: [
                   ClipRRect(
                     borderRadius: BorderRadius.circular(12),
-                    child: FutureBuilder<List<int>>(
+                    child: FutureBuilder<Uint8List>(
                       future: photo.readAsBytes(),
                       builder: (context, snapshot) {
                         if (!snapshot.hasData) {

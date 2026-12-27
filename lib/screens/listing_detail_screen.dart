@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../core/categories.dart';
-import '../core/jalali.dart';
 import '../core/persian_format.dart';
 import '../models/chat.dart';
 import '../models/listing.dart';

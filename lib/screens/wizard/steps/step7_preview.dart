@@ -1,9 +1,8 @@
-import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import '../../../core/categories.dart';
 import '../../../core/persian_format.dart';
 import '../../../providers/wizard_provider.dart';
 import '../../../widgets/osm_map.dart';
@@ -162,7 +161,7 @@ class Step7Preview extends StatelessWidget {
                       separatorBuilder: (_, __) => const SizedBox(width: 8),
                       itemBuilder: (context, i) => ClipRRect(
                         borderRadius: BorderRadius.circular(10),
-                        child: FutureBuilder<List<int>>(
+                        child: FutureBuilder<Uint8List>(
                           future: w.photos[i].readAsBytes(),
                           builder: (context, snapshot) => snapshot.hasData
                               ? Image.memory(snapshot.data!, width: 110, height: 84, fit: BoxFit.cover)

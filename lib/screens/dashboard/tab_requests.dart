@@ -9,7 +9,6 @@ import '../../providers/dashboard_provider.dart';
 import '../../providers/billing_provider.dart';
 import '../../api/api_exception.dart';
 import '../../api/ejareh_api.dart';
-import '../../widgets/confirm_dialog.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/loading_skeleton.dart';
 import '../requests/protocol_screens.dart';
@@ -43,7 +42,6 @@ class _TabRequestsState extends State<TabRequests> with SingleTickerProviderStat
   @override
   Widget build(BuildContext context) {
     final dash = context.watch<DashboardProvider>();
-    final scheme = Theme.of(context).colorScheme;
 
     return Column(
       children: [

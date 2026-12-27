@@ -51,6 +51,7 @@ class _SearchScreenState extends State<SearchScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     final market = context.watch<MarketplaceProvider>();
     final favorites = context.watch<FavoritesProvider>();
     final results = market.filtered;
@@ -276,7 +277,6 @@ class _FilterSheetState extends State<_FilterSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
     final market = context.watch<MarketplaceProvider>();
     final cities = _province == null
         ? <String>[]
@@ -330,7 +330,7 @@ class _FilterSheetState extends State<_FilterSheet> {
               children: [
                 Expanded(
                   child: DropdownButtonFormField<String>(
-                    value: _province,
+                    initialValue: _province,
                     decoration: const InputDecoration(labelText: 'استان', isDense: true),
                     items: iranProvinces.map((p) => DropdownMenuItem(value: p.name, child: Text(p.name, style: const TextStyle(fontSize: 12)))).toList(),
                     onChanged: (v) => setState(() { _province = v; _city = null; }),
@@ -339,7 +339,8 @@ class _FilterSheetState extends State<_FilterSheet> {
                 const SizedBox(width: 10),
                 Expanded(
                   child: DropdownButtonFormField<String>(
-                    value: _city,
+                    key: ValueKey<String?>('filter-city-$_province'),
+                    initialValue: _city,
                     decoration: const InputDecoration(labelText: 'شهر', isDense: true),
                     items: cities.map((c) => DropdownMenuItem(value: c, child: Text(c, style: const TextStyle(fontSize: 12)))).toList(),
                     onChanged: _province == null ? null : (v) => setState(() => _city = v),

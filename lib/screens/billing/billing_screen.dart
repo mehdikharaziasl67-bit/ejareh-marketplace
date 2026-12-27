@@ -1,12 +1,9 @@
-import 'dart:typed_data';
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/categories.dart';
-import '../../core/jalali.dart';
 import '../../core/persian_format.dart';
 import '../../models/request.dart';
 import '../../providers/billing_provider.dart';
@@ -149,7 +146,7 @@ class _HighlightedInvoiceCard extends StatelessWidget {
             decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.22), borderRadius: BorderRadius.circular(12)),
             child: Row(
               children: [
-                const Expanded(
+                Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [

@@ -1,6 +1,5 @@
 import 'api_client.dart';
 import 'api_exception.dart';
-import '../core/app_config.dart';
 import '../core/demo_data.dart';
 import '../core/image_data_url.dart';
 import '../models/json_helpers.dart';

@@ -130,7 +130,7 @@ class _Step5LocationState extends State<Step5Location> {
           children: [
             Expanded(
               child: DropdownButtonFormField<String>(
-                value: w.province,
+                initialValue: w.province,
                 isExpanded: true,
                 decoration: const InputDecoration(labelText: 'استان *', isDense: true),
                 items: iranProvinces.map((p) => DropdownMenuItem(value: p.name, child: Text(p.name, style: const TextStyle(fontSize: 12)))).toList(),
@@ -140,7 +140,8 @@ class _Step5LocationState extends State<Step5Location> {
             const SizedBox(width: 10),
             Expanded(
               child: DropdownButtonFormField<String>(
-                value: w.city,
+                key: ValueKey<String?>('city-${w.province}'),
+                initialValue: w.city,
                 isExpanded: true,
                 decoration: const InputDecoration(labelText: 'شهر *', isDense: true),
                 items: cities.map((c) => DropdownMenuItem(value: c, child: Text(c, style: const TextStyle(fontSize: 12)))).toList(),

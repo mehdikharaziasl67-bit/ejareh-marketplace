@@ -168,7 +168,7 @@ bool isValidCardLast4(String raw) {
 bool isValidPayerName(String raw) {
   final s = raw.trim();
   if (s.length < 3) return false;
-  return RegExp(r"^[آ-یA-Za-z\s\u200c]+$").hasMatch(s);
+  return RegExp(r'^[آ-یA-Za-z\s\u200c]+$').hasMatch(s);
 }
 
 /// خلاصه مبلغ برای پیش‌نمایش (مثلاً «۱٬۲۵۰٬۰۰۰ تومان»)

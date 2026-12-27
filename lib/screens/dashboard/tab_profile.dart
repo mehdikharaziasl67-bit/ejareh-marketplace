@@ -118,7 +118,7 @@ class _TabProfileState extends State<TabProfile> {
         TextField(controller: _email, keyboardType: TextInputType.emailAddress, textDirection: TextDirection.ltr, decoration: const InputDecoration(labelText: 'ایمیل (اختیاری)', hintText: 'name@example.com')),
         const SizedBox(height: 10),
         DropdownButtonFormField<String>(
-          value: _city,
+          initialValue: _city,
           isExpanded: true,
           decoration: const InputDecoration(labelText: 'شهر محل سکونت'),
           items: iranProvinces.expand((p) => p.cities).map((c) => DropdownMenuItem(value: c, child: Text(c))).toList(),
@@ -126,7 +126,7 @@ class _TabProfileState extends State<TabProfile> {
         ),
         const SizedBox(height: 10),
         DropdownButtonFormField<String>(
-          value: _role,
+          initialValue: _role,
           isExpanded: true,
           decoration: const InputDecoration(labelText: 'نقش شما در اجاره'),
           items: const [
