@@ -1,5 +1,6 @@
+import { Camera, Video } from 'lucide-react';
 import type { getMarketplaceData } from '@shared/db/repository.ts';
-import { formatToman } from '@shared/utils/format.ts';
+import { formatToman, toPersianDigits } from '@shared/utils/format.ts';
 
 /** Listing shape returned by the shared marketplace repository. */
 export type MarketplaceListing = Awaited<ReturnType<typeof getMarketplaceData>>['listings'][number];
@@ -7,6 +8,8 @@ export type MarketplaceListing = Awaited<ReturnType<typeof getMarketplaceData>>[
 /** Server-rendered listing card (no client JS) used by public SSR pages. */
 export function ListingCard({ listing }: { listing: MarketplaceListing }) {
   const image = Array.isArray(listing.images) ? listing.images[0] : undefined;
+  const imageCount = Array.isArray(listing.images) ? listing.images.length : 0;
+  const hasVideo = (listing as { hasVideo?: boolean }).hasVideo === true;
   return (
     <a
       href={`/listing/${listing.id}`}
@@ -14,7 +17,7 @@ export function ListingCard({ listing }: { listing: MarketplaceListing }) {
     >
       <div
         style={{ aspectRatio: '100 / 80' }}
-        className="aspect-[100/80] w-full overflow-hidden bg-slate-100 dark:bg-slate-800"
+        className="relative aspect-[100/80] w-full overflow-hidden bg-slate-100 dark:bg-slate-800"
       >
         {image ? (
           <img
@@ -26,6 +29,23 @@ export function ListingCard({ listing }: { listing: MarketplaceListing }) {
         ) : (
           <div className="flex h-full items-center justify-center text-sm text-slate-400">
             بدون تصویر
+          </div>
+        )}
+        {(imageCount > 0 || hasVideo) && (
+          <div className="absolute bottom-3 left-3 inline-flex items-center gap-1.5 rounded-full bg-black/60 px-2 py-1 text-[11px] font-semibold tabular-nums text-white shadow-sm backdrop-blur-sm">
+            {imageCount > 0 && (
+              <span className="inline-flex items-center gap-1">
+                <Camera className="h-3.5 w-3.5" />
+                {toPersianDigits(imageCount)}
+              </span>
+            )}
+            {imageCount > 0 && hasVideo && <span aria-hidden="true" className="h-3 w-px bg-white/40" />}
+            {hasVideo && (
+              <span className="inline-flex items-center gap-1">
+                <Video className="h-3.5 w-3.5" />
+                ویدیو
+              </span>
+            )}
           </div>
         )}
       </div>

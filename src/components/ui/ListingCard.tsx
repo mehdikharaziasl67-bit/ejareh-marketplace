@@ -1,5 +1,5 @@
 import React from 'react';
-import { Heart, MapPin, ShieldCheck, Star, Camera } from 'lucide-react';
+import { Heart, MapPin, ShieldCheck, Star, Camera, Video } from 'lucide-react';
 import type { DesignConcept, Listing, OwnerProfile } from '../../types/marketplace';
 import {
   formatToman,
@@ -47,6 +47,27 @@ export const ListingCard: React.FC<ListingCardProps> = ({
     : isClassic
     ? 'bg-white border-[#E5E7EB] text-[#111827] hover:border-[#CBD5E1]'
     : 'bg-white dark:bg-[#111827] border-[#E2E8F0] dark:border-[#1E293B] text-[#111827] dark:text-[#F8FAFC] hover:border-[#94A3B8] dark:hover:border-teal-500/50';
+
+  const imageCount = listing.images?.length || listing.photoCount || 0;
+  const mediaCountBadge = (imageCount > 0 || listing.hasVideo) && (
+    <div className="absolute bottom-3 left-3 inline-flex items-center gap-1.5 rounded-full bg-black/60 px-2 py-1 text-[11px] font-semibold tabular-nums text-white shadow-sm backdrop-blur-sm">
+      {imageCount > 0 && (
+        <span className="inline-flex items-center gap-1">
+          <Camera className="h-3.5 w-3.5" />
+          {toPersianDigits(imageCount)}
+        </span>
+      )}
+      {imageCount > 0 && listing.hasVideo && (
+        <span aria-hidden="true" className="h-3 w-px bg-white/40" />
+      )}
+      {listing.hasVideo && (
+        <span className="inline-flex items-center gap-1">
+          <Video className="h-3.5 w-3.5" />
+          ویدیو
+        </span>
+      )}
+    </div>
+  );
 
   const mutedText = isForcedDark ? 'text-slate-400' : 'text-[#64748B] dark:text-slate-400';
   const priceText = isForcedDark ? 'text-[#2DD4BF]' : 'text-[#0F766E] dark:text-[#2DD4BF]';
@@ -175,6 +196,7 @@ export const ListingCard: React.FC<ListingCardProps> = ({
               )}
             </div>
           )}
+          {mediaCountBadge}
         </div>
 
         <div className="flex-1 p-5 flex flex-col justify-between gap-4">
@@ -275,6 +297,7 @@ export const ListingCard: React.FC<ListingCardProps> = ({
             )}
           </div>
         )}
+        {mediaCountBadge}
       </div>
 
       <div className="flex-1 flex flex-col p-4">
