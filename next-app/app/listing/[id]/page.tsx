@@ -233,8 +233,8 @@ async function ListingDetailPageSsr({ params }: { params: Params }) {
       {similarListings.length > 0 && (
         <section className="mt-12">
           <h2 className="text-base font-extrabold">آگهی‌های مشابه</h2>
-          <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-            {similarListings.slice(0, 4).map((item) => (
+          <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+            {similarListings.slice(0, 5).map((item) => (
               <ListingCard key={item.id} listing={item} />
             ))}
           </div>

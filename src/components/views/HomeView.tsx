@@ -518,8 +518,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
           </div>
         </div>
 
-        {/* Desktop & Tablet Grid */}
-        <div className="hidden sm:grid sm:grid-cols-2 lg:grid-cols-3 gap-6">
+        {/* Desktop & Tablet Grid — 5 compact cards per row on wide screens */}
+        <div className="hidden sm:grid sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
           {displayListings.map((item) => (
             <ListingCard
               key={item.id}
@@ -529,6 +529,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
               onToggleFavorite={onToggleFavorite}
               onSelect={onSelectListing}
               concept={concept}
+              compact
             />
           ))}
         </div>

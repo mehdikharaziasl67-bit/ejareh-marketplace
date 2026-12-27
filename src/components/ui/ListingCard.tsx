@@ -17,6 +17,10 @@ interface ListingCardProps {
   onSelect: (id: string) => void;
   layout?: 'grid' | 'list' | 'mobile-horizontal';
   concept?: DesignConcept;
+  /** Compact density for dense grids (5 cards per row): same proportions
+   *  and information, tighter padding/typography so text stays readable
+   *  at ~230px card width. Only affects the grid layout. */
+  compact?: boolean;
 }
 
 export const ListingCard: React.FC<ListingCardProps> = ({
@@ -27,6 +31,7 @@ export const ListingCard: React.FC<ListingCardProps> = ({
   onSelect,
   layout = 'grid',
   concept = 'hybrid',
+  compact = false,
 }) => {
   const handleFavoriteClick = (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -50,7 +55,11 @@ export const ListingCard: React.FC<ListingCardProps> = ({
 
   const imageCount = listing.images?.length || listing.photoCount || 0;
   const mediaCountBadge = (imageCount > 0 || listing.hasVideo) && (
-    <div className="absolute bottom-3 left-3 inline-flex items-center gap-1.5 rounded-full bg-black/60 px-2 py-1 text-[11px] font-semibold tabular-nums text-white shadow-sm backdrop-blur-sm">
+    <div
+      className={`absolute inline-flex items-center gap-1.5 rounded-full bg-black/60 font-semibold tabular-nums text-white shadow-sm backdrop-blur-sm ${
+        compact ? 'bottom-2 left-2 px-1.5 py-0.5 text-[10px]' : 'bottom-3 left-3 px-2 py-1 text-[11px]'
+      }`}
+    >
       {imageCount > 0 && (
         <span className="inline-flex items-center gap-1">
           <Camera className="h-3.5 w-3.5" />
@@ -279,19 +288,31 @@ export const ListingCard: React.FC<ListingCardProps> = ({
           type="button"
           onClick={handleFavoriteClick}
           aria-label={isFavorite ? 'حذف از نشان‌شده‌ها' : 'افزودن به نشان‌شده‌ها'}
-          className="absolute top-3 left-3 w-9 h-9 rounded-full bg-white/90 text-slate-700 flex items-center justify-center shadow-sm hover:scale-105 transition-transform cursor-pointer"
+          className={`absolute rounded-full bg-white/90 text-slate-700 flex items-center justify-center shadow-sm hover:scale-105 transition-transform cursor-pointer ${
+            compact ? 'top-2 left-2 w-8 h-8' : 'top-3 left-3 w-9 h-9'
+          }`}
         >
-          <Heart className={`w-4 h-4 ${isFavorite ? 'fill-rose-500 text-rose-500' : ''}`} />
+          <Heart
+            className={`${compact ? 'w-3.5 h-3.5' : 'w-4 h-4'} ${isFavorite ? 'fill-rose-500 text-rose-500' : ''}`}
+          />
         </button>
         {(listing.isPelle || listing.isUrgent) && (
-          <div className="absolute top-3 right-3 flex items-center gap-1.5">
+          <div className={`absolute ${compact ? 'top-2 right-2' : 'top-3 right-3'} flex items-center gap-1.5`}>
             {listing.isPelle && (
-              <span className="px-2 py-0.5 rounded-md bg-amber-500 text-white text-[11px] font-bold">
+              <span
+                className={`py-0.5 rounded-md bg-amber-500 text-white font-bold ${
+                  compact ? 'px-1.5 text-[10px]' : 'px-2 text-[11px]'
+                }`}
+              >
                 پله
               </span>
             )}
             {listing.isUrgent && (
-              <span className="px-2 py-0.5 rounded-md bg-rose-600 text-white text-[11px] font-bold">
+              <span
+                className={`py-0.5 rounded-md bg-rose-600 text-white font-bold ${
+                  compact ? 'px-1.5 text-[10px]' : 'px-2 text-[11px]'
+                }`}
+              >
                 فوری
               </span>
             )}
@@ -300,9 +321,11 @@ export const ListingCard: React.FC<ListingCardProps> = ({
         {mediaCountBadge}
       </div>
 
-      <div className="flex-1 flex flex-col p-4">
+      <div className={`flex-1 flex flex-col ${compact ? 'p-3' : 'p-4'}`}>
         {/* Quiet unboxed metadata line */}
-        <div className={`flex items-center justify-between gap-2 text-xs ${mutedText}`}>
+        <div
+          className={`flex items-center justify-between gap-2 ${compact ? 'text-[11px]' : 'text-xs'} ${mutedText}`}
+        >
           <span className="inline-flex items-center gap-1 truncate">
             <MapPin className="w-3.5 h-3.5 shrink-0" />
             <span className="truncate">
@@ -315,11 +338,17 @@ export const ListingCard: React.FC<ListingCardProps> = ({
           </span>
         </div>
 
-        <h3 className="mt-2 text-[15px] font-bold leading-snug line-clamp-2 min-h-[2.6rem] group-hover:text-[#0F766E] dark:group-hover:text-[#2DD4BF] transition-colors">
+        <h3
+          className={`font-bold leading-snug line-clamp-2 group-hover:text-[#0F766E] dark:group-hover:text-[#2DD4BF] transition-colors ${
+            compact ? 'mt-1.5 text-sm min-h-[2.25rem]' : 'mt-2 text-[15px] min-h-[2.6rem]'
+          }`}
+        >
           {listing.title}
         </h3>
 
-        <div className={`mt-2 flex items-center gap-2 text-xs ${mutedText}`}>
+        <div
+          className={`flex items-center gap-2 ${compact ? 'mt-1.5 text-[11px]' : 'mt-2 text-xs'} ${mutedText}`}
+        >
           {owner?.verified ? (
             <span className="inline-flex items-center gap-1 text-[#0F766E] dark:text-[#2DD4BF] font-medium">
               <ShieldCheck className="w-3.5 h-3.5" />
@@ -333,10 +362,14 @@ export const ListingCard: React.FC<ListingCardProps> = ({
         </div>
 
         {/* Baseline-aligned pricing footer */}
-        <div className={`mt-auto pt-3.5 border-t ${dividerClass} space-y-1.5`}>
+        <div
+          className={`mt-auto border-t ${dividerClass} ${compact ? 'pt-2.5 space-y-1' : 'pt-3.5 space-y-1.5'}`}
+        >
           <div className="flex items-baseline justify-between gap-2">
-            <span className={`text-xs ${mutedText}`}>{displayPriceLabel}</span>
-            <span className={`text-[15px] font-extrabold tabular-nums ${priceText}`}>
+            <span className={`${compact ? 'text-[11px]' : 'text-xs'} ${mutedText}`}>{displayPriceLabel}</span>
+            <span
+              className={`${compact ? 'text-sm' : 'text-[15px]'} font-extrabold tabular-nums ${priceText}`}
+            >
               {formatToman(displayPriceValue)}
             </span>
           </div>

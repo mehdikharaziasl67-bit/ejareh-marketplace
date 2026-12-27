@@ -1119,8 +1119,8 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
       {!compactMobile && similarListings.length > 0 && (
         <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-14 space-y-5">
           <h2 className="text-xl font-extrabold">کالاهای مشابه</h2>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-            {similarListings.slice(0, 3).map((item) => (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
+            {similarListings.slice(0, 5).map((item) => (
               <ListingCard
                 key={item.id}
                 listing={item}
@@ -1129,6 +1129,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
                 onToggleFavorite={onToggleFavorite}
                 onSelect={onSelectListing}
                 concept={concept}
+                compact
               />
             ))}
           </div>

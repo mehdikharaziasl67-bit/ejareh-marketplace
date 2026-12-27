@@ -32,32 +32,32 @@ export function ListingCard({ listing }: { listing: MarketplaceListing }) {
           </div>
         )}
         {(imageCount > 0 || hasVideo) && (
-          <div className="absolute bottom-3 left-3 inline-flex items-center gap-1.5 rounded-full bg-black/60 px-2 py-1 text-[11px] font-semibold tabular-nums text-white shadow-sm backdrop-blur-sm">
+          <div className="absolute bottom-2 left-2 inline-flex items-center gap-1.5 rounded-full bg-black/60 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-white shadow-sm backdrop-blur-sm">
             {imageCount > 0 && (
               <span className="inline-flex items-center gap-1">
-                <Camera className="h-3.5 w-3.5" />
+                <Camera className="h-3 w-3" />
                 {toPersianDigits(imageCount)}
               </span>
             )}
             {imageCount > 0 && hasVideo && <span aria-hidden="true" className="h-3 w-px bg-white/40" />}
             {hasVideo && (
               <span className="inline-flex items-center gap-1">
-                <Video className="h-3.5 w-3.5" />
+                <Video className="h-3 w-3" />
                 ویدیو
               </span>
             )}
           </div>
         )}
       </div>
-      <div className="space-y-1.5 p-4">
-        <h3 className="line-clamp-1 text-sm font-bold text-[var(--app-text)]">{listing.title}</h3>
-        <p className="text-xs text-[var(--app-text-secondary)]">
+      <div className="space-y-1 p-3">
+        <h3 className="line-clamp-1 text-[13px] font-bold leading-snug text-[var(--app-text)]">{listing.title}</h3>
+        <p className="truncate text-[11px] text-[var(--app-text-secondary)]">
           {listing.city}
           {listing.neighborhood ? ` • ${listing.neighborhood}` : ''}
         </p>
-        <p className="pt-1 text-sm font-extrabold text-teal-700 dark:text-teal-300">
+        <p className="pt-0.5 text-[13px] font-extrabold text-teal-700 dark:text-teal-300">
           {formatToman(listing.priceDaily)}{' '}
-          <span className="text-[11px] font-medium text-[var(--app-text-secondary)]">تومان / روز</span>
+          <span className="text-[10px] font-medium text-[var(--app-text-secondary)]">تومان / روز</span>
         </p>
       </div>
     </a>
