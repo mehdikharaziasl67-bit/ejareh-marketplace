@@ -151,7 +151,7 @@ export const ConceptComparisonView: React.FC<ConceptComparisonViewProps> = ({
 
                 {/* Mini Product Card */}
                 <div className={`rounded-lg border overflow-hidden ${innerCardBg}`}>
-                  <div className="aspect-[16/10] w-full">
+                  <div className="aspect-[100/80] w-full">
                     <ListingMedia
                       src={sampleListing.images[0]}
                       alt={sampleListing.title}

@@ -88,12 +88,12 @@ export const ListingCard: React.FC<ListingCardProps> = ({
         </div>
 
         {/* Media side (left in RTL, matching Divar & user screenshot familiarity) */}
-        <div className="relative w-28 sm:w-32 shrink-0 rounded-xl overflow-hidden">
+        <div className="relative w-28 sm:w-32 shrink-0 self-center aspect-[100/80] rounded-xl overflow-hidden">
           <ListingMedia
             src={listing.images[0]}
             alt={listing.title}
             artType={listing.artType}
-            className="w-full h-full min-h-[112px]"
+            className="w-full h-full"
           />
           <button
             type="button"
@@ -139,7 +139,7 @@ export const ListingCard: React.FC<ListingCardProps> = ({
         onClick={() => onSelect(listing.id)}
         className={`group flex flex-col sm:flex-row items-stretch rounded-2xl border overflow-hidden transition-all duration-200 hover:-translate-y-0.5 cursor-pointer ${cardSurface}`}
       >
-        <div className="relative sm:w-64 md:w-72 shrink-0 aspect-[4/3] sm:aspect-auto">
+        <div className="relative sm:w-64 md:w-72 shrink-0 aspect-[100/80] overflow-hidden">
           <ListingMedia
             src={listing.images[0]}
             alt={listing.title}
@@ -236,7 +236,7 @@ export const ListingCard: React.FC<ListingCardProps> = ({
       onClick={() => onSelect(listing.id)}
       className={`group flex flex-col h-full rounded-2xl border overflow-hidden transition-all duration-200 hover:-translate-y-0.5 cursor-pointer ${cardSurface}`}
     >
-      <div className="relative aspect-[4/3] w-full shrink-0">
+      <div className="relative aspect-[100/80] w-full shrink-0 overflow-hidden">
         <ListingMedia
           src={listing.images[0]}
           alt={listing.title}

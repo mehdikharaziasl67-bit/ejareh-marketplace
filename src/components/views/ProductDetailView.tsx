@@ -405,7 +405,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
         <div className={`${compactMobile ? '' : 'lg:col-span-7 xl:col-span-8'} space-y-8`}>
           {/* Gallery */}
           <div className="space-y-3">
-            <div className="relative aspect-[16/10] w-full rounded-2xl overflow-hidden border border-[#E2E8F0] dark:border-[#1E293B] group">
+            <div className="relative aspect-[100/80] w-full rounded-2xl overflow-hidden border border-[#E2E8F0] dark:border-[#1E293B] group">
               <ListingMedia
                 src={gallery[activeImageIdx]}
                 alt={listing.title}
@@ -455,7 +455,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
                     key={i}
                     type="button"
                     onClick={() => setActiveImageIdx(i)}
-                    className={`w-20 aspect-[4/3] rounded-xl overflow-hidden border-2 shrink-0 cursor-pointer ${
+                    className={`w-20 aspect-[100/80] rounded-xl overflow-hidden border-2 shrink-0 cursor-pointer ${
                       activeImageIdx === i ? 'border-[#14B8A6]' : 'border-transparent opacity-70'
                     }`}
                   >

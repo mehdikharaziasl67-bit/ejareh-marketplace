@@ -764,7 +764,7 @@ export const ListingWizardView: React.FC<ListingWizardViewProps> = ({
                     key={url + idx}
                     className="rounded-xl border border-[#E2E8F0] dark:border-[#1E293B] overflow-hidden bg-slate-50 dark:bg-slate-900"
                   >
-                    <div className="aspect-[4/3] relative">
+                    <div className="aspect-[100/80] relative">
                       <img src={url} alt="" className="w-full h-full object-cover" />
                       {idx === 0 && (
                         <span className="absolute top-2 right-2 px-2 py-0.5 rounded-md bg-black/70 text-white text-[10px] font-semibold">
@@ -1320,7 +1320,7 @@ export const ListingWizardView: React.FC<ListingWizardViewProps> = ({
         {step === 6 && (
           <div className="space-y-5">
             <div className="rounded-2xl border border-[#E2E8F0] dark:border-[#1E293B] overflow-hidden">
-              <div className="aspect-[16/9] max-h-72 w-full">
+              <div className="aspect-[100/80] max-h-72 w-full">
                 <ListingMedia
                   src={draft.images[0]}
                   alt={draft.title || 'پیش‌نمایش آگهی'}
