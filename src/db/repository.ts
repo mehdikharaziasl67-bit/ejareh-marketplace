@@ -30,6 +30,7 @@ import {
   getRemainingListingFreeCount,
 } from '../lib/billingPolicy.ts';
 import { getMonetizationSettingsRow, isIdentityBlacklisted, makeOrderCode } from './trustAndRevenueRepo.ts';
+import { getBlacklistRejectionMessage } from '../lib/session.ts';
 
 export class RentalCommissionRequiredError extends Error {
   readonly orderId: string;
@@ -191,6 +192,207 @@ export async function updateUserProfile(
     return updated;
   } catch (error) {
     handleDbError('updateUserProfile', error);
+  }
+}
+
+/** Display name every read path (conversations, orders, owners) shows after deletion. */
+export const DELETED_USER_NAME = 'کاربر حذف‌شده';
+export const ACCOUNT_DELETED_BLACKLIST_REASON = 'حذف حساب توسط کاربر';
+
+/**
+ * Rental-request statuses that block account deletion (the app stores these
+ * Persian labels in rental_requests.status): pending owner approval,
+ * approved, and currently rented out.
+ */
+export const ACTIVE_RENTAL_REQUEST_STATUSES = [
+  'در انتظار تایید',
+  'تایید شده',
+  'در حال اجاره',
+] as const;
+
+/** Listing statuses taken offline when the owner deletes their account. */
+const LISTING_STATUSES_TO_PAUSE_ON_DELETE = ['active', 'pending_payment', 'pending_review'] as const;
+
+export type AccountDeletionBlocker = 'ACTIVE_RENTAL_REQUEST' | 'UNPAID_ORDER';
+
+/** Pure blocker precedence: an active rental is reported before unpaid orders. */
+export function getAccountDeletionBlocker(input: {
+  hasActiveRentalRequest: boolean;
+  hasUnpaidOrder: boolean;
+}): AccountDeletionBlocker | null {
+  if (input.hasActiveRentalRequest) return 'ACTIVE_RENTAL_REQUEST';
+  if (input.hasUnpaidOrder) return 'UNPAID_ORDER';
+  return null;
+}
+
+/**
+ * Anonymization patch applied to the users row on self-deletion.
+ *
+ * - phone becomes the unique placeholder `deleted-<id>`, freeing the real
+ *   number (unique index users_phone_idx) for re-registration.
+ * - OTP accounts derive uid from the phone (`phone:<number>`), so the uid
+ *   is replaced too — otherwise getOrCreateUser would resurrect the deleted
+ *   row on the next OTP login instead of registering a fresh account.
+ *   Firebase uids are kept as-is (stable external identity).
+ * - email column is NOT NULL, so it is set to '' — the same "no email"
+ *   value OTP accounts already use — rather than NULL.
+ */
+export function buildDeletedUserAnonymization(
+  user: { id: number; uid: string },
+  now = new Date(),
+): Partial<typeof users.$inferInsert> {
+  return {
+    uid: user.uid.startsWith('phone:') ? `deleted-${user.id}` : user.uid,
+    phone: `deleted-${user.id}`,
+    fullName: DELETED_USER_NAME,
+    avatarInitials: makeInitials(DELETED_USER_NAME),
+    email: '',
+    nationalCode: null,
+    bankCardLast4: null,
+    kycStatus: 'unverified',
+    verified: false,
+    verificationNote: null,
+    isBlacklisted: true,
+    blacklistReason: ACCOUNT_DELETED_BLACKLIST_REASON,
+    deletedAt: now,
+    updatedAt: now,
+  };
+}
+
+export type DeleteMyAccountResult =
+  | { ok: true }
+  | {
+      ok: false;
+      code: 'NOT_FOUND' | 'ALREADY_INACTIVE' | 'ACTIVE_RENTAL_REQUEST' | 'UNPAID_ORDER';
+      status: number;
+      message: string;
+    };
+
+/**
+ * Self-service account deletion (soft delete), shared by both route stacks.
+ *
+ * The user row and financial history (payment_orders) are kept; standing is
+ * closed via is_blacklisted + deleted_at, PII (phone, name, KYC, email) is
+ * anonymized, every session is revoked, favorites/notifications and pending
+ * OTP codes are removed, public listings are paused, and the payer snapshot
+ * on retained orders is anonymized. Conversations/reviews stay and read the
+ * anonymized users row, so counterparts see «کاربر حذف‌شده» automatically.
+ *
+ * Blocked (409, no writes) while the user is party to an active rental
+ * request or has an unpaid order (status pending/rejected with amount > 0 —
+ * the same definition the unpaid-payment reminder sweep uses).
+ */
+export async function deleteMyAccountRecord(userId: number): Promise<DeleteMyAccountResult> {
+  try {
+    const now = new Date();
+    return await db.transaction(async (tx) => {
+      const [user] = await tx.select().from(users).where(eq(users.id, userId)).limit(1);
+      if (!user) {
+        return {
+          ok: false,
+          code: 'NOT_FOUND',
+          status: 404,
+          message: 'حساب کاربری یافت نشد.',
+        } as const;
+      }
+
+      const inactiveMessage = getBlacklistRejectionMessage(user);
+      if (user.deletedAt || inactiveMessage) {
+        return {
+          ok: false,
+          code: 'ALREADY_INACTIVE',
+          status: 403,
+          message:
+            inactiveMessage ??
+            'حساب کاربری شما غیرفعال شده است. برای بررسی و فعال‌سازی مجدد با مدیریت/پشتیبانی تماس بگیرید.',
+        } as const;
+      }
+
+      const [activeRental] = await tx
+        .select({ id: rentalRequests.id })
+        .from(rentalRequests)
+        .where(
+          and(
+            or(eq(rentalRequests.renterId, userId), eq(rentalRequests.ownerId, userId)),
+            inArray(rentalRequests.status, [...ACTIVE_RENTAL_REQUEST_STATUSES]),
+          ),
+        )
+        .limit(1);
+      const [unpaidOrder] = await tx
+        .select({ id: paymentOrders.id })
+        .from(paymentOrders)
+        .where(
+          and(
+            eq(paymentOrders.userId, userId),
+            inArray(paymentOrders.status, ['pending', 'rejected']),
+            gt(paymentOrders.amount, 0),
+          ),
+        )
+        .limit(1);
+
+      const blocker = getAccountDeletionBlocker({
+        hasActiveRentalRequest: Boolean(activeRental),
+        hasUnpaidOrder: Boolean(unpaidOrder),
+      });
+      if (blocker === 'ACTIVE_RENTAL_REQUEST') {
+        return {
+          ok: false,
+          code: blocker,
+          status: 409,
+          message:
+            'ابتدا درخواست‌های فعال خود را تعیین تکلیف کنید؛ تا زمانی که درخواست اجاره فعال دارید امکان حذف حساب وجود ندارد.',
+        } as const;
+      }
+      if (blocker === 'UNPAID_ORDER') {
+        return {
+          ok: false,
+          code: blocker,
+          status: 409,
+          message:
+            'سفارش پرداخت‌نشده دارید؛ ابتدا آن را پرداخت کنید یا از پشتیبانی تعیین تکلیف آن را بخواهید.',
+        } as const;
+      }
+
+      const anonymization = buildDeletedUserAnonymization(user, now);
+
+      // Financial rows stay, but their payer snapshot is anonymized.
+      await tx
+        .update(paymentOrders)
+        .set({ payerName: DELETED_USER_NAME, payerCardLast4: null })
+        .where(eq(paymentOrders.userId, userId));
+
+      await tx.delete(favorites).where(eq(favorites.userId, userId));
+      await tx.delete(notifications).where(eq(notifications.userId, userId));
+
+      // Pending OTP codes are keyed by the real phone being freed.
+      if (user.phone) {
+        await tx
+          .delete(otpCodes)
+          .where(and(eq(otpCodes.phone, user.phone), eq(otpCodes.consumed, false)));
+      }
+
+      // Kill every session (web cookie + mobile bearer) immediately.
+      await tx
+        .update(userSessions)
+        .set({ revokedAt: now })
+        .where(and(eq(userSessions.userId, userId), isNull(userSessions.revokedAt)));
+
+      // Take listings off the public market without deleting them.
+      await tx
+        .update(listings)
+        .set({ status: 'paused', updatedAt: now })
+        .where(
+          and(
+            eq(listings.ownerId, userId),
+            inArray(listings.status, [...LISTING_STATUSES_TO_PAUSE_ON_DELETE]),
+          ),
+        );
+
+      await tx.update(users).set(anonymization).where(eq(users.id, userId));
+      return { ok: true } as const;
+    });
+  } catch (error) {
+    handleDbError('deleteMyAccountRecord', error);
   }
 }
 

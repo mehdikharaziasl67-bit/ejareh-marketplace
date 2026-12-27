@@ -71,6 +71,7 @@ npm run db:seed:prod    # داده تمیز پروداکشن
 | `kyc_status` | text | NOT NULL، پیش‌فرض `unverified` — `unverified` \| `pending` \| `verified` \| `rejected` |
 | `is_blacklisted` | boolean | NOT NULL، پیش‌فرض `false` |
 | `blacklist_reason` | text | nullable |
+| `deleted_at` | timestamp | nullable — زمان حذف نرم حساب توسط خود کاربر (`DELETE /api/me`) |
 | `renter_rating` | real | NOT NULL، پیش‌فرض `5` |
 | `renter_review_count` | integer | NOT NULL، پیش‌فرض `0` |
 | `is_admin` | boolean | NOT NULL، پیش‌فرض `false` — دسترسی پنل مدیریت |

@@ -8,6 +8,13 @@
       "when": 1798348677658,
       "tag": "0000_familiar_siren",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1798349090714,
+      "tag": "0001_noisy_agent_zero",
+      "breakpoints": true
     }
   ]
 }

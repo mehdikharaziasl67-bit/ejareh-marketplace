@@ -1,17 +1,20 @@
 import { z } from 'zod';
 import {
+  deleteMyAccountRecord,
   getFavoriteListingIds,
   getOrCreateUser,
+  getUserByUid,
   getUserConversations,
   getUserRequestsAndNotifications,
   updateUserProfile,
 } from '@shared/db/repository.ts';
 import { isUserAdmin } from '@shared/lib/admin.ts';
 import { getSafeClientErrorMessage } from '@shared/lib/httpErrors.ts';
-import { requireAuth } from '../../../lib/auth';
+import { applyClearSessionCookie, requireAuth } from '../../../lib/auth';
 import { jsonError, parseJsonBody } from '../../../lib/http';
+import { checkDbRateLimit } from '../../../lib/rate-limit';
 
-// Port of GET/PATCH /api/me (src/server/routes/auth.ts).
+// Port of GET/PATCH/DELETE /api/me (src/server/routes/auth.ts).
 export const dynamic = 'force-dynamic';
 
 export async function GET(req: Request) {
@@ -102,6 +105,44 @@ export async function PATCH(req: Request) {
     return jsonError(
       500,
       getSafeClientErrorMessage(error, 'خطا در بروزرسانی پروفایل')
+    );
+  }
+}
+
+/**
+ * DELETE /api/me — soft-delete own account (shared logic in repository.ts).
+ * Sessions are revoked inside the transaction; also clear the caller's
+ * cookie here so web clients drop it immediately.
+ */
+export async function DELETE(req: Request) {
+  const limited = await checkDbRateLimit(
+    req,
+    'account-delete',
+    5,
+    15 * 60_000,
+    'تعداد تلاش برای حذف حساب زیاد است؛ لطفاً کمی صبر کنید.'
+  );
+  if (limited) return limited;
+
+  const auth = await requireAuth(req);
+  if ('response' in auth) return auth.response;
+
+  try {
+    const user = await getUserByUid(auth.user.uid);
+    if (!user) {
+      return jsonError(404, 'حساب کاربری یافت نشد.');
+    }
+    const result = await deleteMyAccountRecord(user.id);
+    if (!result.ok) {
+      return jsonError(result.status, result.message);
+    }
+    return applyClearSessionCookie(
+      Response.json({ ok: true, message: 'حساب شما با موفقیت حذف شد.' })
+    );
+  } catch (error) {
+    return jsonError(
+      500,
+      getSafeClientErrorMessage(error, 'خطا در حذف حساب کاربری')
     );
   }
 }

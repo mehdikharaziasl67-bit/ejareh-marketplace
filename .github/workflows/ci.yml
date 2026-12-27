@@ -143,6 +143,11 @@ jobs:
       - name: Seed test database
         run: npm run db:seed
 
+      - name: Run DB integration tests (incl. account deletion)
+        env:
+          EJAREH_RUN_DB_TESTS: '1'
+        run: npm test
+
       - name: Build Next.js app
         run: npm --prefix next-app run build
 
@@ -218,6 +223,11 @@ jobs:
 
       - name: Seed test database
         run: npm run db:seed
+
+      - name: Run DB integration tests (incl. account deletion)
+        env:
+          EJAREH_RUN_DB_TESTS: '1'
+        run: npm test
 
       - name: Start server
         run: |
