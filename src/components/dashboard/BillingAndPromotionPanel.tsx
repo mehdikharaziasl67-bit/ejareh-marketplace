@@ -412,12 +412,18 @@ export const BillingAndPromotionPanel: React.FC<BillingAndPromotionPanelProps> =
       setWalletAmountInput('');
       await loadBilling();
       const order = res.order as unknown as PaymentOrder;
-      // Focus the new top-up invoice so the user picks the payment method
-      // (online gateway or card-to-card) from the invoice actions, exactly
-      // like every other invoice in this panel.
+      // Online-first: when a gateway is active, send the user straight to
+      // it. handlePayOnline automatically falls back to the card-to-card
+      // receipt form (banner + expanded form) if the gateway cannot be
+      // reached. With no active gateway, focus the invoice so the user
+      // pays card-to-card (the receipt form is auto-shown in that case).
       setActiveFocusCode(order.orderCode);
       setExpandedCardOrders((prev) => ({ ...prev, [String(order.id)]: true }));
-      onShowToast('سفارش شارژ کیف پول صادر شد. روش پرداخت (آنلاین یا کارت‌به‌کارت) را از بخش فاکتورها انتخاب کنید.');
+      if (activeOnlineGateway) {
+        await handlePayOnline(order);
+        return;
+      }
+      onShowToast('سفارش شارژ کیف پول صادر شد. درگاه آنلاین فعال نیست؛ لطفاً با کارت‌به‌کارت واریز کرده و رسید را ثبت کنید.');
       ordersSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'شارژ کیف پول ناموفق بود.');
@@ -934,8 +940,8 @@ export const BillingAndPromotionPanel: React.FC<BillingAndPromotionPanelProps> =
           <CreditCard className="w-4 h-4 shrink-0" />
           <span>
             {activeOnlineGateway
-              ? `روش‌های پرداخت فعال (به انتخاب شما): پرداخت از کیف پول، پرداخت آنلاین از طریق درگاه ${activeOnlineGateway === 'zarinpal' ? 'زرین‌پال' : 'زیبال'} یا پرداخت کارت‌به‌کارت با تأیید مدیر`
-              : 'روش‌های پرداخت فعلی: پرداخت از کیف پول یا کارت‌به‌کارت با تطبیق بانکی مدیر'}
+              ? `پرداخت آنلاین از طریق درگاه ${activeOnlineGateway === 'zarinpal' ? 'زرین‌پال' : 'زیبال'} به‌صورت خودکار انجام می‌شود؛ در صورت بروز مشکل در درگاه، پرداخت کارت‌به‌کارت با تأیید مدیر در دسترس است. هزینه‌ها را همچنین می‌توانید از موجودی کیف پول بپردازید.`
+              : 'درگاه آنلاین در حال حاضر فعال نیست؛ پرداخت‌ها از موجودی کیف پول یا به‌صورت کارت‌به‌کارت با تطبیق بانکی مدیر انجام می‌شود.'}
           </span>
         </div>
         {billing && (
