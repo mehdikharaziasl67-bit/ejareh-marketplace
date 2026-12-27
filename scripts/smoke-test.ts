@@ -352,9 +352,12 @@ async function main() {
     const cardTopupOrderId = Number(cardTopup.body?.order?.id);
     const trackingSubmit = cardTopupOrderId > 0
       ? await send('POST', `/api/orders/${cardTopupOrderId}/tracking`, {
-          trackingRef: `SMK${crypto.randomInt(100000000, 999999999)}`,
+          trackingRef: '6037998172645301',
           payerCardLast4: '6037',
           payerName: 'نگار اجاره‌گیرنده',
+          // Minimal 1x1 PNG receipt (the API requires a receipt image data URL)
+          receiptImageUrl:
+            'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII=',
         }, renter.cookie)
       : null;
     check(
