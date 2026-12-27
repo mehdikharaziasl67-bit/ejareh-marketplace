@@ -1,3 +1,4 @@
+import 'chat.dart';
 import 'json_helpers.dart';
 
 class Listing {
@@ -46,6 +47,13 @@ class Listing {
   final bool isLongTerm;
   final DateTime? createdAt;
   final List<String> unavailableDates; // روزهای رزروشده، فرمت ISO
+  final List<int> unavailableDayOffsets; // unavailableDays سرور: آفست روز نسبت به امروز (۰..۲۷)
+  final String? artType;
+  final String? paymentStatus;
+  final DateTime? expiresAt;
+  final String? rejectionReason;
+  final int ladderCount;
+  final List<ListingReview> reviews;
 
   const Listing({
     required this.id,

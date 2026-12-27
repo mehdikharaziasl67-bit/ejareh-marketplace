@@ -38,6 +38,7 @@ class MarketplaceFilters {
   int? maxPrice;
   bool verifiedOnly = false;
   bool instantOnly = false; // «ارسال فوری / تحویل فوری»
+  String? availableDate; // تاریخ شروع مدنظر (ISO میلادی) — فیلتر availableDate سرور
   MarketplaceSort sort = MarketplaceSort.promoted;
 
   bool get hasActiveFilters =>
@@ -47,7 +48,8 @@ class MarketplaceFilters {
       minPrice != null ||
       maxPrice != null ||
       verifiedOnly ||
-      instantOnly;
+      instantOnly ||
+      availableDate != null;
 
   MarketplaceFilters copy() {
     final f = MarketplaceFilters();
@@ -61,6 +63,7 @@ class MarketplaceFilters {
       ..maxPrice = maxPrice
       ..verifiedOnly = verifiedOnly
       ..instantOnly = instantOnly
+      ..availableDate = availableDate
       ..sort = sort;
     return f;
   }
@@ -140,11 +143,12 @@ class MarketplaceProvider extends ChangeNotifier {
         verifiedOnly: filters.verifiedOnly,
         rentalUnit: _serverRentalUnit,
         sort: _serverSort,
+        availableDate: filters.availableDate,
         page: 1,
         limit: 100,
       );
       serverCategories = data.categories;
-      _all = data.listings.where((l) => l.status == 'active').toList();
+      _all = data.listings.where((l) => l.status == 'active' && !_isExpired(l)).toList();
       _lastLoaded = DateTime.now();
     } on ApiException catch (e) {
       _error = e.message;
@@ -185,6 +189,10 @@ class MarketplaceProvider extends ChangeNotifier {
     }
   }
 
+  /// آگهی منقضی (expiresAt گذشته) — هم‌رفتار سرور: در فید عمومی پنهان می‌شود
+  bool _isExpired(Listing l) =>
+      l.expiresAt != null && !l.expiresAt!.isAfter(DateTime.now());
+
   /// قیمت موثر برای واحد انتخاب‌شده (اگر قیمت آن واحد نبود از تبدیل تقریبی استفاده می‌کند؛ -1 یعنی نامشخص)
   int effectivePrice(Listing l) {
     switch (filters.unit) {
@@ -210,7 +218,7 @@ class MarketplaceProvider extends ChangeNotifier {
   }
 
   List<Listing> get filtered {
-    var out = _all.where((l) => l.status == 'active').toList();
+    var out = _all.where((l) => l.status == 'active' && !_isExpired(l)).toList();
     final q = filters.query.trim();
     if (q.isNotEmpty) {
       out = out.where((l) =>
@@ -241,6 +249,22 @@ class MarketplaceProvider extends ChangeNotifier {
     }
     if (filters.verifiedOnly) {
       out = out.where((l) => l.ownerVerified).toList();
+    }
+    if (filters.availableDate != null) {
+      final iso = filters.availableDate!;
+      final target = DateTime.tryParse(iso);
+      int? dayIndex;
+      if (target != null) {
+        final now = DateTime.now();
+        final todayUtc = DateTime.utc(now.year, now.month, now.day);
+        final targetUtc = DateTime.utc(target.year, target.month, target.day);
+        dayIndex = targetUtc.difference(todayUtc).inDays;
+      }
+      out = out.where((l) {
+        if (l.unavailableDates.contains(iso)) return false;
+        if (dayIndex != null && dayIndex >= 0 && dayIndex <= 27 && l.unavailableDayOffsets.contains(dayIndex)) return false;
+        return true;
+      }).toList();
     }
     if (filters.instantOnly) {
       out = out.where((l) => l.deliveryAvailable).toList();
@@ -304,6 +328,7 @@ class MarketplaceProvider extends ChangeNotifier {
   void setPriceRange(int? min, int? max) { filters.minPrice = min; filters.maxPrice = max; notifyListeners(); _scheduleServerReload(); }
   void setVerifiedOnly(bool v) { filters.verifiedOnly = v; notifyListeners(); _scheduleServerReload(); }
   void setInstantOnly(bool v) { filters.instantOnly = v; notifyListeners(); }
+  void setAvailableDate(String? iso) { filters.availableDate = iso; notifyListeners(); _scheduleServerReload(); }
   void setSort(MarketplaceSort s) { filters.sort = s; notifyListeners(); _scheduleServerReload(); }
   void clearFilters() {
     final unit = filters.unit;
@@ -317,6 +342,7 @@ class MarketplaceProvider extends ChangeNotifier {
       ..maxPrice = null
       ..verifiedOnly = false
       ..instantOnly = false
+      ..availableDate = null
       ..sort = MarketplaceSort.promoted;
     notifyListeners();
     _scheduleServerReload();

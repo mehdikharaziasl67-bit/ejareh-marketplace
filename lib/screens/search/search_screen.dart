@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/categories.dart';
+import '../../core/jalali.dart';
 import '../../core/iran_locations.dart';
 import '../../core/persian_format.dart';
 import '../../providers/favorites_provider.dart';
@@ -118,6 +119,11 @@ class _SearchScreenState extends State<SearchScreen> {
                     _ActiveChip(label: 'فقط مالکان احرازشده', onClose: () => market.setVerifiedOnly(false)),
                   if (market.filters.instantOnly)
                     _ActiveChip(label: 'تحویل/ارسال فوری', onClose: () => market.setInstantOnly(false)),
+                  if (market.filters.availableDate != null)
+                    _ActiveChip(
+                      label: 'تاریخ شروع: ${_availableDateLabel(market.filters.availableDate!)}',
+                      onClose: () => market.setAvailableDate(null),
+                    ),
                 ],
               ),
             ),
@@ -219,6 +225,7 @@ class _FilterSheetState extends State<_FilterSheet> {
   late RentalUnit _unit;
   late bool _verifiedOnly;
   late bool _instantOnly;
+  String? _availableDate;
   String? _province;
   String? _city;
   final _minController = TextEditingController();
@@ -231,6 +238,7 @@ class _FilterSheetState extends State<_FilterSheet> {
     _unit = filters.unit;
     _verifiedOnly = filters.verifiedOnly;
     _instantOnly = filters.instantOnly;
+    _availableDate = filters.availableDate;
     _province = filters.province;
     _city = filters.city;
     _minController.text = filters.minPrice != null ? toPersianDigits(filters.minPrice.toString()) : '';
@@ -242,6 +250,28 @@ class _FilterSheetState extends State<_FilterSheet> {
     _minController.dispose();
     _maxController.dispose();
     super.dispose();
+  }
+
+  Future<void> _pickAvailableDate() async {
+    final now = DateTime.now();
+    final today = DateTime.utc(now.year, now.month, now.day);
+    final last = today.add(const Duration(days: 30));
+    var initial = today;
+    final stored = _availableDate != null ? DateTime.tryParse(_availableDate!) : null;
+    if (stored != null) {
+      final s = DateTime.utc(stored.year, stored.month, stored.day);
+      if (!s.isBefore(today) && !s.isAfter(last)) initial = s;
+    }
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: initial,
+      firstDate: today,
+      lastDate: last,
+      helpText: 'تاریخ شروع مدنظر',
+    );
+    if (picked == null || !mounted) return;
+    setState(() => _availableDate =
+        '${picked.year.toString().padLeft(4, '0')}-${picked.month.toString().padLeft(2, '0')}-${picked.day.toString().padLeft(2, '0')}');
   }
 
   @override
@@ -328,6 +358,19 @@ class _FilterSheetState extends State<_FilterSheet> {
               ],
             ),
             const SizedBox(height: 14),
+            // تاریخ شروع مدنظر (فیلتر availableDate سرور: آگهی‌های آزاد در این تاریخ)
+            const _Label('تاریخ شروع مدنظر'),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.calendar_today_outlined),
+              title: Text(_availableDate == null ? 'انتخاب تاریخ شمسی' : _availableDateLabel(_availableDate!)),
+              subtitle: _availableDate == null ? null : const Text('آگهی‌های آزاد در این تاریخ نمایش داده می‌شوند.', style: TextStyle(fontSize: 10.5)),
+              trailing: _availableDate == null
+                  ? const Icon(Icons.chevron_left)
+                  : IconButton(icon: const Icon(Icons.close), onPressed: () => setState(() => _availableDate = null)),
+              onTap: _pickAvailableDate,
+            ),
+            const SizedBox(height: 14),
             // گزینه‌های تکمیلی
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
@@ -349,6 +392,7 @@ class _FilterSheetState extends State<_FilterSheet> {
                 market.setPriceRange(parsePersianNumber(_minController.text), parsePersianNumber(_maxController.text));
                 market.setVerifiedOnly(_verifiedOnly);
                 market.setInstantOnly(_instantOnly);
+                market.setAvailableDate(_availableDate);
                 Navigator.pop(context);
               },
               child: const Text('اعمال فیلترها'),
@@ -358,6 +402,13 @@ class _FilterSheetState extends State<_FilterSheet> {
       ),
     );
   }
+}
+
+/// برچسب جلالی تاریخ ISO میلادی (برای نمایش فیلتر تاریخ)
+String _availableDateLabel(String iso) {
+  final dt = DateTime.tryParse(iso);
+  if (dt == null) return iso;
+  return JalaliDate.toPersianDigits(JalaliDate.fromGregorian(dt).toMediumString());
 }
 
 class _Label extends StatelessWidget {
