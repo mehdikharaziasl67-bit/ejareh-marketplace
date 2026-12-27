@@ -273,6 +273,7 @@ class _TabProfileState extends State<TabProfile> {
   }
 
   Future<void> _deleteAccount(BuildContext context) async {
+    final auth = context.read<AuthProvider>();
     final ok = await showConfirmDialog(
       context,
       title: 'حذف حساب کاربری',
@@ -285,7 +286,6 @@ class _TabProfileState extends State<TabProfile> {
       _saving = true;
       _message = null;
     });
-    final auth = context.read<AuthProvider>();
     try {
       await auth.deleteAccount();
     } catch (e) {
