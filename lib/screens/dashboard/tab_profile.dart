@@ -285,8 +285,9 @@ class _TabProfileState extends State<TabProfile> {
       _saving = true;
       _message = null;
     });
+    final auth = context.read<AuthProvider>();
     try {
-      await context.read<AuthProvider>().deleteAccount();
+      await auth.deleteAccount();
     } catch (e) {
       if (mounted) setState(() => _message = _msg(e));
     } finally {

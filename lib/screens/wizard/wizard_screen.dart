@@ -160,7 +160,8 @@ class _WizardScreenState extends State<WizardScreen> {
       canPop: false,
       onPopInvokedWithResult: (didPop, result) async {
         if (didPop) return;
-        if (await _confirmExit() && mounted) Navigator.of(context).pop(false);
+        final navigator = Navigator.of(context);
+        if (await _confirmExit() && mounted) navigator.pop(false);
       },
       child: Scaffold(
         appBar: AppBar(

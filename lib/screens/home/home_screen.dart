@@ -100,7 +100,7 @@ class _HomeScreenState extends State<HomeScreen> {
         child: RefreshIndicator(
           onRefresh: () async {
             await market.load(refresh: true);
-            await context.read<NotificationsProvider>().load();
+            await notifications.load();
           },
           child: CustomScrollView(
             slivers: [

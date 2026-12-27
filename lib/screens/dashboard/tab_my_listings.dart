@@ -106,6 +106,7 @@ class TabMyListings extends StatelessWidget {
     final dash = context.read<DashboardProvider>();
     final api = dash.api;
     final billing = context.read<BillingProvider>();
+    final auth = context.read<AuthProvider>();
     final scaffoldMessenger = ScaffoldMessenger.of(context);
 
     switch (action) {
@@ -122,7 +123,7 @@ class TabMyListings extends StatelessWidget {
       case 'resubmit':
         try {
           await api.updateListing(listing.id, {'status': 'pending_review'});
-          await dash.load(myUserId: context.read<AuthProvider>().user?.id);
+          await dash.load(myUserId: auth.user?.id);
           scaffoldMessenger.showSnackBar(const SnackBar(content: Text('آگهی برای بررسی مجدد ارسال شد.')));
         } catch (e) {
           scaffoldMessenger.showSnackBar(SnackBar(content: Text(_msg(e))));

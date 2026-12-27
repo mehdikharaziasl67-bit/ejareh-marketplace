@@ -108,17 +108,19 @@ abstract class _ProtocolBase<T extends StatefulWidget> extends State<T> {
           const SizedBox(height: 18),
           FilledButton(
             onPressed: busy ? null : () async {
+              final messenger = ScaffoldMessenger.of(context);
+              final navigator = Navigator.of(context);
               setState(() => busy = true);
               try {
                 await submitPhotos();
                 if (mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('ثبت شد و برای طرف مقابل هم اطلاع‌رسانی می‌شود.')));
-                  Navigator.of(context).pop();
+                  messenger.showSnackBar(const SnackBar(content: Text('ثبت شد و برای طرف مقابل هم اطلاع‌رسانی می‌شود.')));
+                  navigator.pop();
                 }
               } catch (e) {
                 if (mounted) {
                   setState(() => busy = false);
-                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(_msg(e))));
+                  messenger.showSnackBar(SnackBar(content: Text(_msg(e))));
                 }
               }
             },
@@ -237,7 +239,7 @@ class _ReturnScreenState extends _ProtocolBase<ReturnScreen> {
     // وضعیت انتخاب‌شده در یادداشت ثبت می‌شود تا در پرونده‌ی قرارداد بماند.
     final noteParts = [
       if (notesController.text.trim().isNotEmpty) notesController.text.trim(),
-      'وضعیت کالا هنگام بازگشت: ${_condition}',
+      'وضعیت کالا هنگام بازگشت: $_condition',
     ];
     await api.submitReturn(
       request.id,

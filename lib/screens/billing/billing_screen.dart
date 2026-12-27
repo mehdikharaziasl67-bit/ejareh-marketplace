@@ -84,12 +84,13 @@ class _BillingScreenState extends State<BillingScreen> {
   }
 
   void _openCardToCard(BuildContext context, Order order) {
+    final billing = context.read<BillingProvider>();
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
       builder: (_) => _CardToCardSheet(order: order),
-    ).then((_) => context.read<BillingProvider>().load());
+    ).then((_) => billing.load());
   }
 }
 

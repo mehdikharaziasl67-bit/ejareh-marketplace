@@ -94,9 +94,10 @@ class _ListingDetailScreenState extends State<ListingDetailScreen> {
       ),
     );
     if (confirmed != true) return;
+    if (!mounted) return;
+    final api = context.read<EjarehApi>();
     setState(() => _requesting = true);
     try {
-      final api = context.read<EjarehApi>();
       // قرارداد سرور: لیبل جلالی کامل + تعداد روز؛ قیمت نهایی را سرور حساب می‌کند
       await api.createRequest(
         listingId: listing.id,
@@ -192,6 +193,7 @@ class _ListingDetailScreenState extends State<ListingDetailScreen> {
       ),
     );
     if (saved == true && controller.text.trim().isNotEmpty) {
+      if (!mounted) return;
       try {
         await context.read<EjarehApi>().createReview(listing.id, rating, controller.text.trim());
         if (mounted) {
