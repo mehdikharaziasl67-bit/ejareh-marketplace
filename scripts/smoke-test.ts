@@ -347,6 +347,40 @@ async function main() {
       `status=${renewPay?.status ?? '-'} balance=${renewPay?.body?.walletBalance ?? '-'}`
     );
 
+    // شارژ کارت‌به‌کارت: ثبت فیش توسط کاربر و تأیید مدیر → موجودی کیف پول شارژ می‌شود
+    const cardTopup = await send('POST', '/api/me/wallet/topup', { amount: 400_000 }, renter.cookie);
+    const cardTopupOrderId = Number(cardTopup.body?.order?.id);
+    const trackingSubmit = cardTopupOrderId > 0
+      ? await send('POST', `/api/orders/${cardTopupOrderId}/tracking`, {
+          trackingRef: `SMK${crypto.randomInt(100000000, 999999999)}`,
+          payerCardLast4: '6037',
+          payerName: 'نگار اجاره‌گیرنده',
+        }, renter.cookie)
+      : null;
+    check(
+      'کیف پول: ثبت رسید کارت‌به‌کارت سفارش شارژ (در انتظار بررسی مدیر)',
+      trackingSubmit?.status === 200 && trackingSubmit.body?.order?.status === 'awaiting_review',
+      `status=${trackingSubmit?.status ?? '-'} orderStatus=${trackingSubmit?.body?.order?.status ?? '-'}`
+    );
+
+    const walletAdmin = await createSession('seed:owner-admin');
+    const adminApprove = walletAdmin && cardTopupOrderId > 0
+      ? await send('POST', `/api/admin/orders/${cardTopupOrderId}/review`, { action: 'approve' }, walletAdmin.cookie)
+      : null;
+    check(
+      'کیف پول: تأیید مدیر برای سفارش شارژ کارت‌به‌کارت',
+      adminApprove?.status === 200 && adminApprove.body?.order?.status === 'paid',
+      `status=${adminApprove?.status ?? '-'} orderStatus=${adminApprove?.body?.order?.status ?? '-'}`
+    );
+    if (walletAdmin) await revokeSession(walletAdmin.cookie);
+
+    const billingAfterApproval = await get('/api/me/billing', renter.cookie);
+    check(
+      'کیف پول: پس از تأیید مدیر، موجودی کیف پول شارژ شد',
+      billingAfterApproval.body?.walletBalance === 900_000,
+      `walletBalance=${billingAfterApproval.body?.walletBalance ?? '-'}`
+    );
+
     const del = await send('DELETE', `/api/listings/${createdId}`, {}, renter.cookie);
     check('DELETE /api/listings/:id (حذف)', del.status === 200 && del.body?.deleted === true);
   }

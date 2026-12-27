@@ -412,14 +412,13 @@ export const BillingAndPromotionPanel: React.FC<BillingAndPromotionPanelProps> =
       setWalletAmountInput('');
       await loadBilling();
       const order = res.order as unknown as PaymentOrder;
-      if (activeOnlineGateway) {
-        await handlePayOnline(order);
-      } else {
-        setActiveFocusCode(order.orderCode);
-        setExpandedCardOrders((prev) => ({ ...prev, [String(order.id)]: true }));
-        onShowToast('سفارش شارژ کیف پول صادر شد. از بخش فاکتورها پرداخت کنید تا موجودی کیف پول شما شارژ شود.');
-        ordersSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      }
+      // Focus the new top-up invoice so the user picks the payment method
+      // (online gateway or card-to-card) from the invoice actions, exactly
+      // like every other invoice in this panel.
+      setActiveFocusCode(order.orderCode);
+      setExpandedCardOrders((prev) => ({ ...prev, [String(order.id)]: true }));
+      onShowToast('سفارش شارژ کیف پول صادر شد. روش پرداخت (آنلاین یا کارت‌به‌کارت) را از بخش فاکتورها انتخاب کنید.');
+      ordersSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'شارژ کیف پول ناموفق بود.');
     } finally {
