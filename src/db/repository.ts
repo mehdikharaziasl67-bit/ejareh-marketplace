@@ -2049,7 +2049,9 @@ export async function getUserNotifications(userId: number) {
       .select()
       .from(notifications)
       .where(eq(notifications.userId, userId))
-      .orderBy(desc(notifications.createdAt));
+      // Unread first (newest on top), read notifications below them
+      // (also newest first) — mirrors sortNotificationsForDisplay on the client.
+      .orderBy(asc(notifications.read), desc(notifications.createdAt), desc(notifications.id));
 
     const items = rows.map((n) => ({
       id: String(n.id),

@@ -45,6 +45,7 @@ import {
   fetchMarketplace,
   type OtpVerifyResponse,
 } from '@shared/lib/api.ts';
+import { sortNotificationsForDisplay } from '@shared/lib/notificationsSort.ts';
 import { AuthModal } from '@shared/components/auth/AuthModal';
 import type {
   AppView,
@@ -1436,6 +1437,12 @@ function useAppShellState() {
   }, [listings, selectedListing]);
 
   const unreadNotifications = notifications.filter((n) => !n.read).length;
+  // Unread (newest first) on top; read notifications below them. Re-derived
+  // on every state change so a just-read item drops down immediately.
+  const sortedNotifications = useMemo(
+    () => sortNotificationsForDisplay(notifications),
+    [notifications],
+  );
   const unreadMessages = threads.reduce((acc, t) => acc + t.unreadCount, 0);
 
 
@@ -1467,6 +1474,7 @@ function useAppShellState() {
     activeThreadId,
     setActiveThreadId,
     notifications,
+    sortedNotifications,
     notifOpen,
     setNotifOpen,
     selectedNotification,
@@ -1572,6 +1580,7 @@ export function AppFrame({ children }: { children: ReactNode }) {
     activeThreadId,
     setActiveThreadId,
     notifications,
+    sortedNotifications,
     notifOpen,
     setNotifOpen,
     selectedNotification,
@@ -1864,7 +1873,7 @@ export function AppFrame({ children }: { children: ReactNode }) {
                     اعلانی برای نمایش وجود ندارد.
                   </div>
                 ) : (
-                  notifications.map((nt) => (
+                  sortedNotifications.map((nt) => (
                     <button
                       key={nt.id}
                       type="button"

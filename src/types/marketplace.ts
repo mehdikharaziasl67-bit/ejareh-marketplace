@@ -316,6 +316,7 @@ export interface NotificationItem {
   title: string;
   description: string;
   timeAgo: string;
+  createdAt?: string;
   read: boolean;
   type: 'request' | 'message' | 'system' | 'safety' | 'payment';
 }

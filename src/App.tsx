@@ -32,6 +32,7 @@ import {
   fetchMarketplace,
   type OtpVerifyResponse,
 } from './lib/api.ts';
+import { sortNotificationsForDisplay } from './lib/notificationsSort.ts';
 import { AuthModal } from './components/auth/AuthModal';
 import type {
   AppView,
@@ -1426,6 +1427,12 @@ export default function App() {
   }, [listings, selectedListing]);
 
   const unreadNotifications = notifications.filter((n) => !n.read).length;
+  // Unread (newest first) on top; read notifications below them. Re-derived
+  // on every state change so a just-read item drops down immediately.
+  const sortedNotifications = useMemo(
+    () => sortNotificationsForDisplay(notifications),
+    [notifications],
+  );
   const unreadMessages = threads.reduce((acc, t) => acc + t.unreadCount, 0);
 
   const renderActiveView = (compactMobile: boolean) => {
@@ -1915,7 +1922,7 @@ export default function App() {
                     اعلانی برای نمایش وجود ندارد.
                   </div>
                 ) : (
-                  notifications.map((nt) => (
+                  sortedNotifications.map((nt) => (
                     <button
                       key={nt.id}
                       type="button"
