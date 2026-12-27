@@ -186,6 +186,37 @@ export function getRemainingListingEdits(usedEditCount: number): number {
   return Math.max(0, MAX_LISTING_OWNER_EDITS - used);
 }
 
+/**
+ * Listing statuses during the initial registration stages, before the
+ * listing is published. Owner edits are unlimited (and not counted toward
+ * the edit cap) while a listing is in one of these statuses; the
+ * MAX_LISTING_OWNER_EDITS cap applies only after publication
+ * (active / paused / expired).
+ */
+export const PRE_PUBLISH_LISTING_STATUSES: readonly string[] = [
+  'draft',
+  'pending_payment',
+  'pending_review',
+  'rejected',
+];
+
+/** True while a listing is still in its initial registration stages (not yet published). */
+export function isPrePublishListingStatus(status: string | null | undefined): boolean {
+  return status != null && PRE_PUBLISH_LISTING_STATUSES.includes(status);
+}
+
+/**
+ * Remaining owner content edits for a listing: `null` while it is still in
+ * its registration stages (unlimited), otherwise the capped remainder.
+ */
+export function getListingEditsRemaining(
+  status: string | null | undefined,
+  usedEditCount: number,
+): number | null {
+  if (isPrePublishListingStatus(status)) return null;
+  return getRemainingListingEdits(usedEditCount);
+}
+
 export function getRemainingPromotionFreeCount(input: {
   userCreatedAt: Date | string | null | undefined;
   days: number;

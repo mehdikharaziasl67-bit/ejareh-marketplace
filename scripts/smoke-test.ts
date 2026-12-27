@@ -16,7 +16,7 @@ dotenv.config();
 import crypto from 'crypto';
 import { and, eq, isNull } from 'drizzle-orm';
 import { db } from '../src/db/index.ts';
-import { userSessions, users } from '../src/db/schema.ts';
+import { listings, userSessions, users } from '../src/db/schema.ts';
 import { isMelipayamakConfigured } from '../src/lib/melipayamak.ts';
 
 const BASE = process.env.SMOKE_BASE_URL || 'http://127.0.0.1:3000';
@@ -215,17 +215,39 @@ async function main() {
   check('آگهی ساخته‌شده در دیتابیس ماندگار شد', billing.status === 200 && persisted, `billing listings=${billing.body?.listingsMeta?.length ?? 0}`);
 
   if (createdId > 0) {
-    // ---------- 3.1) سقف ویرایش آگهی: حداکثر ۳ بار ----------
+    // ---------- 3.1) سقف ویرایش آگهی: پیش از انتشار نامحدود، پس از انتشار حداکثر ۳ بار ----------
+    await db.update(listings).set({ status: 'pending_review', ownerEditCount: 0 }).where(eq(listings.id, createdId));
+
+    let prePublishOk = true;
+    for (let i = 1; i <= 4; i++) {
+      const edit = await send('PATCH', `/api/listings/${createdId}`, { title: `کانن EF 50mm f/1.8 ویرایش پیش از انتشار ${i}` }, renter.cookie);
+      if (edit.status !== 200) prePublishOk = false;
+    }
+    check('ویرایش آگهی: پیش از انتشار (در انتظار تأیید) ویرایش نامحدود است', prePublishOk);
+
+    const billingPrePublish = await get('/api/me/billing', renter.cookie);
+    const metaPrePublish = Array.isArray(billingPrePublish.body?.listingsMeta)
+      ? billingPrePublish.body.listingsMeta.find((l: any) => String(l.id) === String(createdId))
+      : null;
+    check(
+      'ویرایش آگهی: متا پیش از انتشار editsRemaining=null (نامحدود) است',
+      billingPrePublish.status === 200 && metaPrePublish?.editsRemaining === null,
+      `editsRemaining=${String(metaPrePublish?.editsRemaining)}`
+    );
+
+    // شبیه‌سازی انتشار آگهی؛ از اینجا سقف ۳ ویرایش اعمال می‌شود
+    await db.update(listings).set({ status: 'active' }).where(eq(listings.id, createdId));
+
     let firstThreeOk = true;
     for (let i = 1; i <= 3; i++) {
-      const edit = await send('PATCH', `/api/listings/${createdId}`, { title: `کانن EF 50mm f/1.8 ویرایش ${i}` }, renter.cookie);
+      const edit = await send('PATCH', `/api/listings/${createdId}`, { title: `کانن EF 50mm f/1.8 ویرایش پس از انتشار ${i}` }, renter.cookie);
       if (edit.status !== 200) firstThreeOk = false;
     }
-    check('ویرایش آگهی: سه ویرایش اول مجاز است', firstThreeOk);
+    check('ویرایش آگهی: سه ویرایش اول پس از انتشار مجاز است', firstThreeOk);
 
     const fourthEdit = await send('PATCH', `/api/listings/${createdId}`, { title: 'ویرایش چهارم ممنوع' }, renter.cookie);
     check(
-      'ویرایش آگهی: ویرایش چهارم با 403 مسدود می‌شود',
+      'ویرایش آگهی: ویرایش چهارم پس از انتشار با 403 مسدود می‌شود',
       fourthEdit.status === 403 && /ویرایش/.test(fourthEdit.body?.error ?? ''),
       `status=${fourthEdit.status} error=${fourthEdit.body?.error ?? '-'}`
     );
@@ -238,7 +260,7 @@ async function main() {
       ? billingAfterEdits.body.listingsMeta.find((l: any) => String(l.id) === String(createdId))
       : null;
     check(
-      'ویرایش آگهی: متای کاربر editsRemaining=0 را نشان می‌دهد',
+      'ویرایش آگهی: متای کاربر پس از انتشار editsRemaining=0 را نشان می‌دهد',
       billingAfterEdits.status === 200 && metaAfterEdits?.editsRemaining === 0 && metaAfterEdits?.ownerEditCount === 3,
       `editsRemaining=${metaAfterEdits?.editsRemaining ?? '-'} ownerEditCount=${metaAfterEdits?.ownerEditCount ?? '-'}`
     );

@@ -27,6 +27,7 @@ import {
   DEFAULT_RENTAL_COMMISSION_PERCENT,
   MAX_LISTING_OWNER_EDITS,
   evaluateRentalApprovalCommission,
+  isPrePublishListingStatus,
   getJalaliYearMonthKey,
   getRemainingListingFreeCount,
 } from '../lib/billingPolicy.ts';
@@ -1287,15 +1288,19 @@ export async function updateListingForOwner(
 
     const updated = await db.transaction(async (tx) => {
       // Lock the row so concurrent edits cannot slip past the per-listing
-      // edit cap (max MAX_LISTING_OWNER_EDITS content edits per listing).
-      // Status-only toggles (pause/resume) do not consume an edit.
+      // edit cap. The cap (max MAX_LISTING_OWNER_EDITS content edits per
+      // listing) applies only after publication: while the listing is still
+      // in its registration stages (draft / pending_payment / pending_review
+      // / rejected) edits are unlimited and not counted. Status-only toggles
+      // (pause/resume) never consume an edit.
       const [current] = await tx
         .select()
         .from(listings)
         .where(and(eq(listings.id, listingId), eq(listings.ownerId, ownerId)))
         .for('update');
       if (!current) return null;
-      if (hasContentEdit && current.ownerEditCount >= MAX_LISTING_OWNER_EDITS) {
+      const countsTowardCap = hasContentEdit && !isPrePublishListingStatus(current.status);
+      if (countsTowardCap && current.ownerEditCount >= MAX_LISTING_OWNER_EDITS) {
         throw new ListingEditLimitError(listingId, current.ownerEditCount);
       }
 
@@ -1308,7 +1313,7 @@ export async function updateListingForOwner(
           ...(patch.deposit !== undefined ? { deposit: patch.deposit } : {}),
           ...(patch.city !== undefined ? { city: patch.city } : {}),
           ...(patch.neighborhood !== undefined ? { neighborhood: patch.neighborhood } : {}),
-          ...(hasContentEdit ? { ownerEditCount: current.ownerEditCount + 1 } : {}),
+          ...(countsTowardCap ? { ownerEditCount: current.ownerEditCount + 1 } : {}),
           status: nextStatus,
           ...(shouldClearRejection ? { rejectionReason: null, reviewedAt: null } : {}),
           updatedAt: new Date(),

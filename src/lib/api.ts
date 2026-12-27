@@ -636,7 +636,7 @@ export interface UserBillingPayload {
     freeUrgentRemaining?: number;
     freeRenewRemaining?: number;
     ownerEditCount?: number;
-    editsRemaining?: number;
+    editsRemaining?: number | null; // null = unlimited while listing is pre-publish
     ladderCount?: number;
     ladderedAt?: string;
     expiresAt?: string;

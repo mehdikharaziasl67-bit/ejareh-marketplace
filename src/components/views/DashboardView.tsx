@@ -26,7 +26,7 @@ import {
 } from 'lucide-react';
 import { CITIES } from '../../constants/marketplace';
 import { apiCreateOrder, apiFetchMyBilling, apiSubmitKyc, type UserBillingPayload } from '../../lib/api';
-import { MAX_LISTING_OWNER_EDITS, getRemainingListingEdits } from '../../lib/billingPolicy';
+import { MAX_LISTING_OWNER_EDITS, getListingEditsRemaining } from '../../lib/billingPolicy';
 import {
   extractOrderCodeFromNotification,
   isPaymentActionNotification,
@@ -1079,14 +1079,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                             {item.status === 'rejected' && (
                               <button
                                 type="button"
-                                disabled={
-                                  (item.editsRemaining ?? getRemainingListingEdits(item.ownerEditCount ?? 0)) <= 0
-                                }
-                                title={
-                                  (item.editsRemaining ?? getRemainingListingEdits(item.ownerEditCount ?? 0)) <= 0
-                                    ? 'سقف ویرایش این آگهی تکمیل شده است (حداکثر ۳ بار)'
-                                    : undefined
-                                }
                                 onClick={() => {
                                   setResubmitEditingId(item.id);
                                   setResubmitTitle(item.title);
@@ -1095,15 +1087,27 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                                   setResubmitDeposit(item.deposit !== undefined ? String(item.deposit) : '0');
                                   setConfirmDeleteId(null);
                                 }}
-                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0F766E] hover:bg-[#0D625B] text-white font-bold cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0F766E] hover:bg-[#0D625B] text-white font-bold cursor-pointer"
                               >
                                 <Pencil className="w-3.5 h-3.5" />
-                                <span>
-                                  ویرایش و ارسال مجدد برای تأیید
-                                  {(item.editsRemaining ?? getRemainingListingEdits(item.ownerEditCount ?? 0)) <= 0
-                                    ? ' (سقف ویرایش تکمیل است)'
-                                    : ''}
-                                </span>
+                                <span>ویرایش و ارسال مجدد برای تأیید</span>
+                              </button>
+                            )}
+                            {(item.status === 'pending_payment' || item.status === 'pending_review') && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setResubmitEditingId(item.id);
+                                  setResubmitTitle(item.title);
+                                  setResubmitDesc(item.description || '');
+                                  setResubmitPrice(item.priceDaily !== undefined ? String(item.priceDaily) : '');
+                                  setResubmitDeposit(item.deposit !== undefined ? String(item.deposit) : '0');
+                                  setConfirmDeleteId(null);
+                                }}
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#E2E8F0] dark:border-[#1E293B] bg-white dark:bg-[#111827] hover:border-[#14B8A6] text-xs font-semibold cursor-pointer"
+                              >
+                                <Pencil className="w-3.5 h-3.5 text-[#0F766E] dark:text-[#2DD4BF]" />
+                                <span>ویرایش آگهی</span>
                               </button>
                             )}
                             {(item.status === 'pending_payment' || item.status === 'expired') && (
@@ -1170,9 +1174,19 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                               });
                               setResubmitEditingId(null);
                               await loadOwnerListingsMeta();
-                              notify('آگهی اصلاح شد و مجدداً در صف بررسی مدیر قرار گرفت.');
+                              notify(
+                                item.status === 'rejected'
+                                  ? 'آگهی اصلاح شد و مجدداً در صف بررسی مدیر قرار گرفت.'
+                                  : 'تغییرات آگهی ذخیره شد.',
+                              );
                             } catch (err) {
-                              notify(err instanceof Error ? err.message : 'ارسال مجدد آگهی ناموفق بود.');
+                              notify(
+                                err instanceof Error
+                                  ? err.message
+                                  : item.status === 'rejected'
+                                    ? 'ارسال مجدد آگهی ناموفق بود.'
+                                    : 'ذخیره تغییرات ناموفق بود.',
+                              );
                             } finally {
                               setResubmitting(false);
                             }
@@ -1233,7 +1247,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                               disabled={resubmitting}
                               className="px-3.5 py-1.5 rounded-lg bg-[#0F766E] hover:bg-[#0D625B] text-white font-bold cursor-pointer disabled:opacity-60"
                             >
-                              {resubmitting ? 'در حال ارسال...' : 'ذخیره و ارسال مجدد'}
+                              {resubmitting
+                                ? 'در حال ارسال...'
+                                : item.status === 'rejected'
+                                  ? 'ذخیره و ارسال مجدد'
+                                  : 'ذخیره تغییرات'}
                             </button>
                           </div>
                         </form>
@@ -1267,6 +1285,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 const isEditing = editingListingId === item.id;
                 const isConfirmingDelete = confirmDeleteId === item.id;
                 const canManage = Boolean(authUser?.id && item.ownerId === authUser.id);
+                const editsRemaining = getListingEditsRemaining(item.status, item.ownerEditCount ?? 0);
                 return (
                   <div key={item.id} className="space-y-2">
                     <ListingCard
@@ -1333,11 +1352,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         <div className="flex items-center justify-between gap-2">
                           <button
                             type="button"
-                            disabled={
-                              (item.editsRemaining ?? getRemainingListingEdits(item.ownerEditCount ?? 0)) <= 0
-                            }
+                            disabled={editsRemaining === 0}
                             title={
-                              (item.editsRemaining ?? getRemainingListingEdits(item.ownerEditCount ?? 0)) <= 0
+                              editsRemaining === 0
                                 ? 'سقف ویرایش این آگهی تکمیل شده است (حداکثر ۳ بار)'
                                 : undefined
                             }
@@ -1352,12 +1369,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                           >
                             <Pencil className="w-3.5 h-3.5 text-[#0F766E] dark:text-[#2DD4BF]" />
                             <span>ویرایش سریع</span>
-                            {(item.editsRemaining ?? getRemainingListingEdits(item.ownerEditCount ?? 0)) > 0 ? (
+                            {editsRemaining === null ? (
                               <span className="rounded-full bg-teal-50 dark:bg-teal-950/40 px-1.5 py-0.5 text-[10px] font-bold text-[#0F766E] dark:text-[#2DD4BF]">
-                                {toPersianDigits(
-                                  item.editsRemaining ?? getRemainingListingEdits(item.ownerEditCount ?? 0),
-                                )}{' '}
-                                باقی‌مانده
+                                ویرایش نامحدود
+                              </span>
+                            ) : editsRemaining > 0 ? (
+                              <span className="rounded-full bg-teal-50 dark:bg-teal-950/40 px-1.5 py-0.5 text-[10px] font-bold text-[#0F766E] dark:text-[#2DD4BF]">
+                                {toPersianDigits(editsRemaining)} باقی‌مانده
                               </span>
                             ) : (
                               <span>تکمیل شده</span>
@@ -1421,11 +1439,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         className="rounded-xl border border-[#14B8A6]/50 bg-white dark:bg-[#111827] p-3 space-y-2.5 text-xs"
                       >
                         <p className="text-[11px] text-slate-500">
-                          ویرایش‌های باقی‌مانده این آگهی:{' '}
-                          {toPersianDigits(
-                            item.editsRemaining ?? getRemainingListingEdits(item.ownerEditCount ?? 0),
-                          )}{' '}
-                          از {toPersianDigits(MAX_LISTING_OWNER_EDITS)} بار
+                          {editsRemaining === null
+                            ? 'این آگهی هنوز منتشر نشده است؛ ویرایش آن نامحدود است.'
+                            : `ویرایش‌های باقی‌مانده این آگهی: ${toPersianDigits(editsRemaining)} از ${toPersianDigits(MAX_LISTING_OWNER_EDITS)} بار`}
                         </p>
                         <input
                           type="text"

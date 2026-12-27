@@ -16,7 +16,9 @@ import {
   getJalaliYearMonthKey,
   getCappedRenewalDays,
   MAX_LISTING_OWNER_EDITS,
+  getListingEditsRemaining,
   getRemainingListingEdits,
+  isPrePublishListingStatus,
   getRemainingListingFreeCount,
   getRemainingPromotionFreeCount,
   getRemainingUserFreeRenewCount,
@@ -45,6 +47,35 @@ describe('billingPolicy - per-listing owner edit cap', () => {
       assert.equal(getRemainingListingEdits(used), remaining);
     });
   }
+});
+
+describe('billingPolicy - pre-publish listings have unlimited edits', () => {
+  const prePublishStatuses = ['draft', 'pending_payment', 'pending_review', 'rejected'];
+  for (const status of prePublishStatuses) {
+    test(`${status}: unlimited (null) regardless of used count`, () => {
+      assert.equal(isPrePublishListingStatus(status), true);
+      assert.equal(getListingEditsRemaining(status, 0), null);
+      assert.equal(getListingEditsRemaining(status, 3), null);
+      assert.equal(getListingEditsRemaining(status, 99), null);
+    });
+  }
+
+  const publishedStatuses = ['active', 'paused', 'expired'];
+  for (const status of publishedStatuses) {
+    test(`${status}: capped at ${MAX_LISTING_OWNER_EDITS} edits`, () => {
+      assert.equal(isPrePublishListingStatus(status), false);
+      assert.equal(getListingEditsRemaining(status, 0), MAX_LISTING_OWNER_EDITS);
+      assert.equal(getListingEditsRemaining(status, 1), MAX_LISTING_OWNER_EDITS - 1);
+      assert.equal(getListingEditsRemaining(status, 3), 0);
+    });
+  }
+
+  test('unknown or missing status is treated as published', () => {
+    assert.equal(isPrePublishListingStatus(undefined), false);
+    assert.equal(isPrePublishListingStatus(null), false);
+    assert.equal(isPrePublishListingStatus('something-else'), false);
+    assert.equal(getListingEditsRemaining(undefined, 1), 2);
+  });
 });
 
 describe('billingPolicy', () => {
