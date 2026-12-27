@@ -4,6 +4,7 @@ import { db } from '../../db/index.ts';
 import {
   getListingDetailData,
   getMarketplaceData,
+  getSitemapRefs,
 } from '../../db/repository.ts';
 import { getPublicCmsPayload } from '../../db/cmsRepo.ts';
 import { getPublicPromoCodes } from '../../db/promoAndSmsRepo.ts';
@@ -95,17 +96,18 @@ export function registerPublicRoutes(app: Express): void {
       }
 
       try {
-        const market = await getMarketplaceData();
-        for (const cat of market.categories) {
+        // ID-only refs: sitemap generation must not load full listing rows.
+        const refs = await getSitemapRefs();
+        for (const categoryId of refs.categoryIds) {
           urls.push({
-            loc: `${baseUrl}/category/${encodeURIComponent(cat.id)}`,
+            loc: `${baseUrl}/category/${encodeURIComponent(categoryId)}`,
             priority: '0.8',
             changefreq: 'daily',
           });
         }
-        for (const listing of market.listings) {
+        for (const listingId of refs.listingIds) {
           urls.push({
-            loc: `${baseUrl}/listing/${encodeURIComponent(listing.id)}`,
+            loc: `${baseUrl}/listing/${encodeURIComponent(listingId)}`,
             priority: '0.9',
             changefreq: 'weekly',
           });
@@ -124,6 +126,7 @@ export function registerPublicRoutes(app: Express): void {
         '</urlset>',
       ].join('\n');
 
+      res.setHeader('Cache-Control', 'public, max-age=3600');
       res.type('application/xml; charset=utf-8').send(xml);
     } catch (error) {
       console.error('Sitemap generation failed:', error);

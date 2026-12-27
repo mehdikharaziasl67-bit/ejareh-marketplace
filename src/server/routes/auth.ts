@@ -64,8 +64,22 @@ export function registerAuthRoutes(app: Express): void {
     15 * 60_000,
     'تعداد تلاش برای بررسی کد تأیید زیاد است؛ لطفاً کمی صبر کنید.'
   );
+  // Per-phone hourly cap on code requests: the per-IP limiter alone can be
+  // bypassed with distributed IPs to SMS-bomb a victim number (and run up
+  // provider cost). The normalized target phone is the bucket key.
+  const otpRequestPhoneLimiter = createDbRateLimiter(
+    'otp-request-phone',
+    5,
+    60 * 60_000,
+    'تعداد درخواست کد تأیید برای این شماره بیش از حد مجاز است؛ لطفاً یک ساعت دیگر تلاش کنید.',
+    (req) => {
+      const rawPhone = (req.body as { phone?: unknown } | undefined)?.phone;
+      const phone = typeof rawPhone === 'string' ? normalizeIranPhone(rawPhone) : null;
+      return phone ? `phone:${phone}` : null;
+    }
+  );
 
-  app.post('/api/auth/otp/request', otpRequestLimiter, async (req, res) => {
+  app.post('/api/auth/otp/request', otpRequestLimiter, otpRequestPhoneLimiter, async (req, res) => {
     const parsed = otpRequestSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: 'شماره موبایل واردشده نامعتبر است.' });

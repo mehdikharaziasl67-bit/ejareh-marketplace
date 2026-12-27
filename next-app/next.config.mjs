@@ -13,13 +13,21 @@ const nextConfig = {
   // Parity with app.disable('x-powered-by') and security headers in server.ts.
   poweredByHeader: false,
   async headers() {
+    const headers = [
+      { key: 'X-Content-Type-Options', value: 'nosniff' },
+      { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
+    ];
+    // Production-only browser hardening (see server.ts for rationale).
+    if (process.env.NODE_ENV === 'production') {
+      headers.push(
+        { key: 'Strict-Transport-Security', value: 'max-age=63072000; includeSubDomains' },
+        { key: 'X-Frame-Options', value: 'SAMEORIGIN' },
+      );
+    }
     return [
       {
         source: '/:path*',
-        headers: [
-          { key: 'X-Content-Type-Options', value: 'nosniff' },
-          { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
-        ],
+        headers,
       },
     ];
   },

@@ -8,6 +8,43 @@ export const SESSION_TTL_MS = SESSION_TTL_SECONDS * 1000;
 export const CSRF_HEADER_NAME = 'x-requested-with';
 export const CSRF_HEADER_VALUE = 'Ejareh-Web';
 
+/**
+ * Blacklist gate shared by every auth path (session cookie, opaque mobile
+ * Bearer token and Firebase Bearer token) in both the Express and Next
+ * stacks. Returns the Persian 403 message for a blacklisted user, or null
+ * when the user may proceed.
+ */
+export interface BlacklistableUser {
+  isBlacklisted?: boolean | null;
+  blacklistReason?: string | null;
+}
+
+export function getBlacklistRejectionMessage(
+  user: BlacklistableUser | null | undefined,
+): string | null {
+  if (!user?.isBlacklisted) return null;
+  const reason = user.blacklistReason?.trim();
+  return reason
+    ? `حساب کاربری شما غیرفعال شده است (${reason}). برای بررسی و فعال‌سازی مجدد با مدیریت/پشتیبانی تماس بگیرید.`
+    : 'حساب کاربری شما غیرفعال شده است. برای بررسی و فعال‌سازی مجدد با مدیریت/پشتیبانی تماس بگیرید.';
+}
+
+/** Thrown by Bearer resolution when the resolved account is blacklisted. */
+export class BlacklistedUserError extends Error {
+  readonly rejectionMessage: string;
+
+  constructor(message: string) {
+    super(message);
+    this.name = 'BlacklistedUserError';
+    this.rejectionMessage = message;
+  }
+}
+
+export function assertNotBlacklisted(user: BlacklistableUser | null | undefined): void {
+  const message = getBlacklistRejectionMessage(user);
+  if (message) throw new BlacklistedUserError(message);
+}
+
 export function generateSessionToken(): string {
   return crypto.randomBytes(32).toString('base64url');
 }

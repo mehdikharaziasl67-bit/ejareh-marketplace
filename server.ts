@@ -17,6 +17,7 @@ import {
   expireStaleListings,
   sendUnpaidPaymentReminders,
 } from './src/db/trustAndRevenueRepo.ts';
+import { purgeExpiredOtpCodes } from './src/db/repository.ts';
 import { startRateLimitCleanup } from './src/server/rateLimit.ts';
 import { registerAuthRoutes } from './src/server/routes/auth.ts';
 import { registerPublicRoutes } from './src/server/routes/public.ts';
@@ -45,6 +46,12 @@ async function startServer() {
   app.use((req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    // Production-only browser hardening. HSTS is ignored over plain HTTP
+    // and framing protection must not apply to local/preview dev hosts.
+    if (process.env.NODE_ENV === 'production') {
+      res.setHeader('Strict-Transport-Security', 'max-age=63072000; includeSubDomains');
+      res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+    }
     // CORS for the web app and native/hybrid mobile apps sharing this backend.
     // Credentialed cross-origin browser requests are allowed only from
     // allowlisted origins (CORS_ALLOWED_ORIGINS / APP_URL / same-origin).
@@ -119,6 +126,11 @@ async function startServer() {
         if (res.reminded > 0) console.log(`Sent ${res.reminded} unpaid-payment reminder(s).`);
       })
       .catch((err) => console.error('Unpaid payment reminder sweep error:', err));
+    purgeExpiredOtpCodes()
+      .then((count) => {
+        if (count > 0) console.log(`Purged ${count} expired OTP code(s).`);
+      })
+      .catch((err) => console.error('OTP purge sweep error:', err));
   };
   const initialExpiryTimer = setTimeout(runExpirySweep, 10_000);
   initialExpiryTimer.unref?.();

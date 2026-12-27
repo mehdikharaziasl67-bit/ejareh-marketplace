@@ -675,6 +675,35 @@ export async function getMarketplaceData(params: MarketplaceQueryParams = {}) {
   }
 }
 
+/**
+ * Lightweight ID-only refs for sitemap generation. Deliberately avoids
+ * loading full listing rows (including base64 images) the way the bare
+ * getMarketplaceData() call used to: sitemap.xml only needs URLs.
+ */
+export async function getSitemapRefs(): Promise<{ categoryIds: string[]; listingIds: string[] }> {
+  try {
+    const [catRows, listingRows] = await Promise.all([
+      db.select({ id: categories.id }).from(categories).orderBy(asc(categories.sortOrder)),
+      db
+        .select({ id: listings.id })
+        .from(listings)
+        .where(
+          and(
+            eq(listings.status, 'active'),
+            sql`(${listings.expiresAt} IS NULL OR ${listings.expiresAt} > NOW())`,
+          ),
+        )
+        .orderBy(asc(listings.id)),
+    ]);
+    return {
+      categoryIds: catRows.map((c) => c.id),
+      listingIds: listingRows.map((l) => String(l.id)),
+    };
+  } catch (error) {
+    handleDbError('getSitemapRefs', error);
+  }
+}
+
 /** Single active listing with its owner and similar listings (detail view / deep links). */
 export async function getListingDetailData(listingId: number) {
   try {
@@ -2279,23 +2308,61 @@ export async function consumeValidOtpChallenge(
     if (latest.attempts >= 5) return 'MAX_ATTEMPTS';
 
     if (!verifyFn(latest.codeHash)) {
-      const nextAttempts = latest.attempts + 1;
-      await db
+      // Atomic increment guarded by the attempt cap: concurrent wrong-code
+      // guesses each advance the counter exactly once, instead of all
+      // writing back the same stale `attempts + 1` (lost update), which
+      // previously allowed far more than 5 guesses per code.
+      const [bumped] = await db
         .update(otpCodes)
-        .set({ attempts: nextAttempts })
-        .where(eq(otpCodes.id, latest.id));
-      return nextAttempts >= 5 ? 'MAX_ATTEMPTS' : 'INVALID';
+        .set({ attempts: sql`${otpCodes.attempts} + 1` })
+        .where(
+          and(
+            eq(otpCodes.id, latest.id),
+            eq(otpCodes.consumed, false),
+            lt(otpCodes.attempts, 5),
+          ),
+        )
+        .returning({ attempts: otpCodes.attempts });
+      if (!bumped) return 'MAX_ATTEMPTS';
+      return bumped.attempts >= 5 ? 'MAX_ATTEMPTS' : 'INVALID';
     }
 
     const updated = await db
       .update(otpCodes)
       .set({ consumed: true })
-      .where(and(eq(otpCodes.id, latest.id), eq(otpCodes.consumed, false)))
+      .where(
+        and(
+          eq(otpCodes.id, latest.id),
+          eq(otpCodes.consumed, false),
+          lt(otpCodes.attempts, 5),
+        ),
+      )
       .returning();
 
-    return updated.length > 0 ? 'OK' : 'INVALID';
+    if (updated.length > 0) return 'OK';
+    // Lost a race with concurrent attempts: report the accurate state.
+    const [current] = await db
+      .select({ attempts: otpCodes.attempts })
+      .from(otpCodes)
+      .where(eq(otpCodes.id, latest.id))
+      .limit(1);
+    return current && current.attempts >= 5 ? 'MAX_ATTEMPTS' : 'INVALID';
   } catch (error) {
     handleDbError('consumeValidOtpChallenge', error);
+  }
+}
+
+/** Deletes OTP challenges that expired more than 7 days ago (retention). */
+export async function purgeExpiredOtpCodes(): Promise<number> {
+  try {
+    const cutoff = new Date(Date.now() - 7 * 24 * 60 * 60_000);
+    const deleted = await db
+      .delete(otpCodes)
+      .where(lt(otpCodes.expiresAt, cutoff))
+      .returning({ id: otpCodes.id });
+    return deleted.length;
+  } catch (error) {
+    handleDbError('purgeExpiredOtpCodes', error);
   }
 }
 

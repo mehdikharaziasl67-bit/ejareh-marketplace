@@ -30,7 +30,7 @@
 ```bash
 npm install
 cp .env.example .env   # مقادیر SQL_* (یا DATABASE_URL) را پر کنید
-npm run db:push        # ساخت/به‌روزرسانی جدول‌ها
+npm run db:migrate     # ساخت جدول‌ها از مهاجرت‌های drizzle/ (دیتابیس تازه)
 npm run db:seed        # داده نمونه (اختیاری، ایدمپوتنت)
 npm run dev            # http://localhost:3000
 ```
@@ -45,7 +45,9 @@ npm run dev            # http://localhost:3000
 | `npm run lint` | تایپ‌چک کامل (`tsc --noEmit`) |
 | `npm test` | تست‌های واحد (Node test runner، پوشه `tests/`) — بدون نیاز به دیتابیس |
 | `npm run test:smoke` | تست دودی سرتاسری — نیازمند سرور در حال اجرا و دیتابیس seed‌شده |
-| `npm run db:push` | همگام‌سازی اسکیما با دیتابیس (Drizzle) |
+| `npm run db:migrate` | اعمال مهاجرت‌های ثبت‌شده روی دیتابیس تازه/خالی |
+| `npm run db:generate` | ساخت مهاجرت جدید از روی تغییرات `src/db/schema.ts` |
+| `npm run db:push` | همگام‌سازی مستقیم اسکیما (فقط دیتابیس‌های قدیمی موجود) |
 | `npm run db:seed` | داده نمونه توسعه |
 | `npm run db:seed:prod` | حداقل داده پروداکشن (دسته‌بندی‌ها و تنظیمات) |
 
@@ -68,13 +70,13 @@ npm run dev            # http://localhost:3000
 ## تست‌ها
 
 ```bash
-npm test          # ۶۴ تست واحد روی منطق خالص: تقویم جلالی، کد ملی،
+npm test          # ۱۰۸ تست واحد روی منطق خالص: تقویم جلالی، کد ملی،
                   # فرمت/محاسبه قیمت، اعتبارسنجی فیش کارت‌به‌کارت،
-                  # موتور ضدتخلف آگهی و هش OTP
+                  # موتور ضدتخلف آگهی، هش OTP، درگاه‌های پرداخت و لیست سیاه
 npm run test:smoke # تست دودی با سرور واقعی (نیازمند DB)
 ```
 
-CI گیت‌هاب (`.github/workflows/ci.yml`) روی هر push/pull request، لینت + تست واحد + بیلد را اجرا می‌کند.
+CI گیت‌هاب (`.github/workflows/ci.yml`) روی هر push/pull request، تایپ‌چک هر دو اپ، تست واحد، بیلد هر دو نسخه، تست دودی روی PostgreSQL واقعی (Express و Next) و بررسی مهاجرت روی دیتابیس تازه را اجرا می‌کند.
 
 ## معماری کد
 
@@ -98,8 +100,10 @@ scripts/                   # seed و تست دودی
 
 ## استقرار
 
-راهنمای کامل (Docker، متغیرها و چک‌لیست امنیتی قبل از دیپلوی) در [`DEPLOYMENT.md`](DEPLOYMENT.md) قرار دارد. خلاصه: قبل از هر دیپلوی پروداکشن `JWT_SECRET`، `ADMIN_EMAILS` و `APP_URL` را ست کنید، `npm run db:push` اجرا کنید و `npm run lint && npm test && npm run build` سبز باشند.
+راهنمای کامل (Docker، متغیرها و چک‌لیست امنیتی قبل از دیپلوی) در [`DEPLOYMENT.md`](DEPLOYMENT.md) قرار دارد. خلاصه: قبل از هر دیپلوی پروداکشن `JWT_SECRET`، `ADMIN_EMAILS` و `APP_URL` را ست کنید، روی دیتابیس تازه `npm run db:migrate` (روی دیتابیس قدیمی موجود `npm run db:push`) اجرا کنید و `npm run lint && npm test && npm run build` سبز باشند.
 
 ## بدهی فنی شناخته‌شده (نقشه راه)
 
-- در حال حاضر مورد بازی وجود ندارد؛ همه موارد نقشه راه قبلی (تراکنش‌ها، اسپلیت سرور و فرانت/code-splitting، تجمیع SQL ادمین، تست یکپارچگی CI و pagination) انجام شده‌اند.
+- فاز ۵ مهاجرت به Next.js (`docs/NEXTJS-MIGRATION.md`): پس از اطمینان از برابری کامل، نسخه لگاسی Vite+Express حذف می‌شود؛ تا آن زمان هر دو نسخه فعال‌اند و اصلاحات امنیتی باید در هر دو اعمال شوند.
+- تصاویر آگهی و فیش‌ها هنوز به صورت Base64 در PostgreSQL ذخیره می‌شوند؛ مهاجرت به فضای ذخیره‌سازی فایل (Object Storage) در نقشه راه است.
+- ESLint هنوز به پروژه اضافه نشده چون `typescript-eslint` فعلی با TypeScript ۷ سازگار نیست (محدودیت `peer dependency`)؛ تا انتشار نسخه سازگار، تایپ‌چک سخت‌گیرانه (`strict`) و Prettier جای آن را گرفته‌اند.

@@ -68,6 +68,9 @@ export async function sendMelipayamakPattern(
   try {
     const response = await fetch('https://rest.payamak-panel.com/api/SendSMS/BaseServiceNumber', {
       method: 'POST',
+      // Bound provider latency (mirrors paymentGateways): a hung SMS
+      // provider must not stall OTP requests or the retry queue forever.
+      signal: AbortSignal.timeout(15_000),
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         username,
