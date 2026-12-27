@@ -635,6 +635,8 @@ export interface UserBillingPayload {
     freeLadderRemaining?: number;
     freeUrgentRemaining?: number;
     freeRenewRemaining?: number;
+    ownerEditCount?: number;
+    editsRemaining?: number;
     ladderCount?: number;
     ladderedAt?: string;
     expiresAt?: string;

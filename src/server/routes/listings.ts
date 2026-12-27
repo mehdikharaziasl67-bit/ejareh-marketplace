@@ -7,6 +7,7 @@ import {
   deleteListingForOwner,
   getOrCreateUser,
   getUserSafetyReports,
+  ListingEditLimitError,
   toggleFavoriteRecord,
   updateListingForOwner,
 } from '../../db/repository.ts';
@@ -168,6 +169,10 @@ export function registerListingsRoutes(app: Express): void {
       }
       res.json({ listing: updated });
     } catch (error) {
+      if (error instanceof ListingEditLimitError) {
+        res.status(403).json({ error: error.message });
+        return;
+      }
       res.status(500).json({ error: getSafeClientErrorMessage(error, 'خطا در ویرایش آگهی') });
     }
   });

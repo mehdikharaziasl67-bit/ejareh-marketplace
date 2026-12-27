@@ -177,6 +177,15 @@ export function computeRenewalExpiry(now: Date, validityDays: number): Date {
   return new Date(now.getTime() + getCappedRenewalDays(validityDays) * MS_PER_DAY);
 }
 
+/** Maximum number of owner content edits allowed per listing. */
+export const MAX_LISTING_OWNER_EDITS = 3;
+
+/** Remaining owner edits for a listing that has used `usedEditCount` so far. */
+export function getRemainingListingEdits(usedEditCount: number): number {
+  const used = Math.max(0, Math.floor(Number(usedEditCount) || 0));
+  return Math.max(0, MAX_LISTING_OWNER_EDITS - used);
+}
+
 export function getRemainingPromotionFreeCount(input: {
   userCreatedAt: Date | string | null | undefined;
   days: number;
