@@ -196,7 +196,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       final rail = _railCategories(market)[i];
                       final cat = rail.cat;
                       return InkWell(
-                        onTap: () => _openSearch(categorySlug: cat.slug),
+                        onTap: () => _openSearch(categorySlug: kCategories[cat]!.slug),
                         borderRadius: BorderRadius.circular(14),
                         child: SizedBox(
                           width: 74,
@@ -209,7 +209,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                   color: scheme.surfaceContainerHighest,
                                   borderRadius: BorderRadius.circular(16),
                                 ),
-                                child: Icon(cat.icon, color: scheme.primary, size: 26),
+                                child: Icon(kCategories[cat]!.icon, color: scheme.primary, size: 26),
                               ),
                               const SizedBox(height: 5),
                               Text(rail.title,

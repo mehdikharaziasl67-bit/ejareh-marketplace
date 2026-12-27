@@ -165,7 +165,7 @@ class MonetizationSettings {
       pellePrice: pellePrice ?? this.pellePrice,
       urgentPrice: urgentPrice ?? this.urgentPrice,
       renewPrice: renewPrice ?? this.renewPrice,
-      packageProPrice: packageProProPrice ?? this.packageProPrice,
+      packageProPrice: packageProPrice ?? this.packageProPrice,
       packageAgencyPrice: packageAgencyPrice ?? this.packageAgencyPrice,
       validityDays: validityDays ?? this.validityDays,
       autoApproveVerified: autoApproveVerified ?? this.autoApproveVerified,

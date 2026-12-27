@@ -96,7 +96,7 @@ class AppUser {
       isBlacklisted: isBlacklisted,
       rating: rating,
       ratingCount: ratingCount,
-      adCredits: adCredits,
+      adCredits: adCredits ?? this.adCredits,
       monetizationPlan: monetizationPlan ?? this.monetizationPlan,
       avatarUrl: avatarUrl,
       completedRentals: completedRentals,

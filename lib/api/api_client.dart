@@ -167,20 +167,4 @@ class ApiClient {
     }
   }
 
-  /// حذف کلیدهای با مقدار null از بدنه: اعتبارسنجی سرور (Zod) با `null` برای
-  /// فیلدهای optional سازگار نیست؛ فیلد خالی باید اصلاً ارسال نشود.
-  static dynamic _sanitizeBody(dynamic value) {
-    if (value is Map) {
-      final out = <String, dynamic>{};
-      value.forEach((key, v) {
-        if (v == null) return;
-        out[key.toString()] = _sanitizeBody(v);
-      });
-      return out;
-    }
-    if (value is List) {
-      return value.map(_sanitizeBody).toList();
-    }
-    return value;
-  }
 }

@@ -73,7 +73,7 @@ class EjarehApi {
       if (verifiedOnly) 'verifiedOnly': '1',
       if (condition != null && condition != 'all') 'condition': condition,
       if (rentalUnit != null) 'rentalUnit': rentalUnit,
-      if (availableDate != null && availableDate!.isNotEmpty) 'availableDate': availableDate,
+      if (availableDate != null && availableDate.isNotEmpty) 'availableDate': availableDate,
       if (sort != null) 'sort': sort,
       if (page != null) 'page': '$page',
       if (limit != null) 'limit': '$limit',

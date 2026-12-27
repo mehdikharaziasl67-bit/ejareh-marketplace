@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 
 import '../api/api_exception.dart';
 import '../api/ejareh_api.dart';
+import '../core/app_config.dart';
 import '../core/categories.dart';
 import '../models/listing.dart';
 
@@ -290,6 +293,26 @@ class MarketplaceProvider extends ChangeNotifier {
         break;
       case MarketplaceSort.topRated:
         out.sort((a, b) => b.ownerRating.compareTo(a.ownerRating));
+        break;
+      case MarketplaceSort.urgent:
+        out = out.where((l) => l.isUrgent).toList();
+        out.sort((a, b) => (b.createdAt ?? DateTime(2000)).compareTo(a.createdAt ?? DateTime(2000)));
+        break;
+      case MarketplaceSort.pelle:
+        out = out.where((l) => l.isPelle).toList();
+        out.sort((a, b) => (b.createdAt ?? DateTime(2000)).compareTo(a.createdAt ?? DateTime(2000)));
+        break;
+      case MarketplaceSort.ladder:
+        out = out.where((l) => l.isLadder).toList();
+        out.sort((a, b) => (b.createdAt ?? DateTime(2000)).compareTo(a.createdAt ?? DateTime(2000)));
+        break;
+      case MarketplaceSort.popular:
+        out.sort((a, b) {
+          final pa = a.views + a.favoritesCount;
+          final pb = b.views + b.favoritesCount;
+          if (pa != pb) return pb.compareTo(pa);
+          return (b.createdAt ?? DateTime(2000)).compareTo(a.createdAt ?? DateTime(2000));
+        });
         break;
     }
     return out;
