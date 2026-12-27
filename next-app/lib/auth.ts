@@ -1,10 +1,13 @@
-import { findValidUserSession } from '@shared/db/repository.ts';
+import { findValidUserSession, getUserByUid } from '@shared/db/repository.ts';
 import { adminAuth } from '@shared/lib/firebase-admin.ts';
 import {
+  BlacklistedUserError,
   CSRF_HEADER_NAME,
   CSRF_HEADER_VALUE,
   SESSION_COOKIE_NAME,
   SESSION_TTL_SECONDS,
+  assertNotBlacklisted,
+  getBlacklistRejectionMessage,
   hashSessionToken,
   sessionCookieAttributes,
 } from '@shared/lib/session.ts';
@@ -117,6 +120,9 @@ async function resolveBearerUser(bearerToken: string): Promise<AuthenticatedUser
   if (!bearerToken.includes('.') && bearerToken.length >= 32) {
     const sessionRecord = await findValidUserSession(hashSessionToken(bearerToken));
     if (sessionRecord) {
+      // A blacklisted account must not keep access via its mobile token:
+      // the cookie path already rejects it with 403, so Bearer must too.
+      assertNotBlacklisted(sessionRecord.user);
       return {
         uid: sessionRecord.user.uid,
         userId: sessionRecord.user.id,
@@ -130,19 +136,24 @@ async function resolveBearerUser(bearerToken: string): Promise<AuthenticatedUser
   }
 
   // 2) Firebase ID token (Google Sign-In on web or mobile)
+  let decoded: Awaited<ReturnType<typeof adminAuth.verifyIdToken>>;
   try {
-    const decoded = await adminAuth.verifyIdToken(bearerToken);
-    return {
-      uid: decoded.uid,
-      email: decoded.email,
-      name: decoded.name,
-      phone: decoded.phone_number,
-      provider: 'firebase',
-    };
+    decoded = await adminAuth.verifyIdToken(bearerToken);
   } catch (error) {
     console.error('Error verifying Firebase token:', error);
     return null;
   }
+  // Firebase identity alone says nothing about the local account state:
+  // enforce the blacklist against the DB row (when one exists) here too.
+  const dbUser = await getUserByUid(decoded.uid);
+  assertNotBlacklisted(dbUser);
+  return {
+    uid: decoded.uid,
+    email: decoded.email,
+    name: decoded.name,
+    phone: decoded.phone_number,
+    provider: 'firebase',
+  };
 }
 
 export async function requireAuth(req: Request): Promise<RequireAuthResult> {
@@ -156,6 +167,9 @@ export async function requireAuth(req: Request): Promise<RequireAuthResult> {
       }
       return { response: jsonError(401, 'نشست کاربری معتبر نیست یا منقضی شده است.') };
     } catch (error) {
+      if (error instanceof BlacklistedUserError) {
+        return { response: jsonError(403, error.rejectionMessage) };
+      }
       console.error('Error verifying Bearer token:', error);
       return { response: jsonError(500, 'خطا در بررسی نشست کاربری.') };
     }
@@ -179,15 +193,9 @@ export async function requireAuth(req: Request): Promise<RequireAuthResult> {
     if (!sessionRecord) {
       return { response: jsonError(401, 'نشست کاربری معتبر نیست یا منقضی شده است.') };
     }
-    if (sessionRecord.user.isBlacklisted) {
-      return {
-        response: jsonError(
-          403,
-          sessionRecord.user.blacklistReason?.trim()
-            ? `حساب کاربری شما غیرفعال شده است (${sessionRecord.user.blacklistReason.trim()}). برای بررسی و فعال‌سازی مجدد با مدیریت/پشتیبانی تماس بگیرید.`
-            : 'حساب کاربری شما غیرفعال شده است. برای بررسی و فعال‌سازی مجدد با مدیریت/پشتیبانی تماس بگیرید.'
-        ),
-      };
+    const blacklistMessage = getBlacklistRejectionMessage(sessionRecord.user);
+    if (blacklistMessage) {
+      return { response: jsonError(403, blacklistMessage) };
     }
 
     return {
@@ -222,6 +230,8 @@ export async function getOptionalUser(req: Request): Promise<AuthenticatedUser |
     try {
       const sessionRecord = await findValidUserSession(hashSessionToken(sessionToken));
       if (sessionRecord) {
+        // Blacklisted accounts are treated as guests on optional-auth routes.
+        assertNotBlacklisted(sessionRecord.user);
         return {
           uid: sessionRecord.user.uid,
           userId: sessionRecord.user.id,

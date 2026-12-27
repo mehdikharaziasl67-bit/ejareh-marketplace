@@ -171,7 +171,11 @@ export async function verifyGatewayPayment(input: {
     refNumber?: number | string;
   } | null;
   const code = Number(payload?.result ?? 0);
-  const amountOk = payload?.amount === undefined || Number(payload.amount) === amountRials;
+  // The paid amount must come back from the gateway and match the order
+  // exactly. A missing amount field must never pass verification: the
+  // trackId alone only proves *some* payment happened, not that this
+  // order was paid in full (cross-order replay risk).
+  const amountOk = payload?.amount !== undefined && Number(payload.amount) === amountRials;
   const verified = response.ok && (code === 100 || code === 201) && amountOk;
   return {
     verified,

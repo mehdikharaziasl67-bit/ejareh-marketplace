@@ -88,7 +88,12 @@ export async function POST(req: Request) {
       mobile: user.phone,
     });
 
-    await attachGatewayAuthority(order.id, initResult.trackingId);
+    const attached = await attachGatewayAuthority(order.id, initResult.trackingId);
+    if (!attached) {
+      // The order was settled (or otherwise left the payable states)
+      // while the gateway initiation was in flight.
+      return jsonError(400, 'این سفارش قبلاً تسویه شده است.');
+    }
     return Response.json({
       provider: chosenProvider,
       trackingId: initResult.trackingId,

@@ -35,7 +35,7 @@
       "node"
     ],
     "allowJs": true,
-    "strict": false,
+    "strict": true,
     "incremental": true,
     "esModuleInterop": true,
     "resolveJsonModule": true,

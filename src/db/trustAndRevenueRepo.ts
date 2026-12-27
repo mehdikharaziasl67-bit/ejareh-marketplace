@@ -988,7 +988,25 @@ export async function getOrderForGatewayCallback(orderCode?: string, trackingId?
       .from(paymentOrders)
       .where(eq(paymentOrders.orderCode, orderCode.trim()))
       .limit(1);
-    if (byCode) return byCode;
+    if (byCode) {
+      // Bind the callback to the gateway attempt initiated for this order:
+      // the authority/trackId returned by the gateway must be the one that
+      // attachGatewayAuthority stored at initiation time. Without this, a
+      // paid authority from a cheap order could be replayed against an
+      // expensive orderCode. Already-settled orders keep the idempotent
+      // success path (their trackingRef has been overwritten with the
+      // gateway reference id by settlement).
+      const track = trackingId?.trim();
+      if (
+        track &&
+        byCode.status !== 'paid' &&
+        byCode.status !== 'waived' &&
+        byCode.trackingRef !== track
+      ) {
+        return null;
+      }
+      return byCode;
+    }
   }
   if (trackingId && trackingId.trim()) {
     const [byTrack] = await db
@@ -1008,7 +1026,14 @@ export async function attachGatewayAuthority(orderId: number, authorityOrTrackId
       paymentMethod: 'gateway_pending',
       trackingRef: authorityOrTrackId.slice(0, 80),
     })
-    .where(eq(paymentOrders.id, orderId))
+    // Guarded by status so a initiation racing a settlement cannot move a
+    // paid/waived order back to gateway_pending or overwrite its reference.
+    .where(
+      and(
+        eq(paymentOrders.id, orderId),
+        inArray(paymentOrders.status, ['pending', 'awaiting_review', 'rejected']),
+      ),
+    )
     .returning();
   return updated ?? null;
 }

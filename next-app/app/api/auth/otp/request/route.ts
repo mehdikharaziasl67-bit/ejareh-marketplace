@@ -32,6 +32,33 @@ export async function POST(req: Request) {
   );
   if (limited) return limited;
 
+  // Per-phone hourly cap on code requests (mirrors the Express limiter):
+  // peek at a clone of the body for the normalized target phone so the
+  // shared rate_limit_hits bucket is keyed by phone, not only by IP.
+  let phoneKey: string | undefined;
+  try {
+    const peeked = (await req
+      .clone()
+      .json()
+      .catch(() => null)) as { phone?: unknown } | null;
+    const normalized =
+      typeof peeked?.phone === 'string' ? normalizeIranPhone(peeked.phone) : null;
+    if (normalized) phoneKey = `phone:${normalized}`;
+  } catch {
+    phoneKey = undefined;
+  }
+  if (phoneKey) {
+    const phoneLimited = await checkDbRateLimit(
+      req,
+      'otp-request-phone',
+      5,
+      60 * 60_000,
+      'تعداد درخواست کد تأیید برای این شماره بیش از حد مجاز است؛ لطفاً یک ساعت دیگر تلاش کنید.',
+      phoneKey
+    );
+    if (phoneLimited) return phoneLimited;
+  }
+
   const parsed = otpRequestSchema.safeParse(await parseJsonBody(req));
   if (!parsed.success) {
     return jsonError(400, 'شماره موبایل واردشده نامعتبر است.');

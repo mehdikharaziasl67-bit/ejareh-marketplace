@@ -278,7 +278,13 @@ export function registerBillingRoutes(app: Express): void {
         mobile: user.phone,
       });
 
-      await attachGatewayAuthority(order.id, initResult.trackingId);
+      const attached = await attachGatewayAuthority(order.id, initResult.trackingId);
+      if (!attached) {
+        // The order was settled (or otherwise left the payable states)
+        // while the gateway initiation was in flight.
+        res.status(400).json({ error: 'این سفارش قبلاً تسویه شده است.' });
+        return;
+      }
       res.json({
         provider: chosenProvider,
         trackingId: initResult.trackingId,

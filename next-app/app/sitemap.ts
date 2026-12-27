@@ -1,5 +1,5 @@
 import type { MetadataRoute } from 'next';
-import { getMarketplaceData } from '@shared/db/repository.ts';
+import { getSitemapRefs } from '@shared/db/repository.ts';
 import { CITIES } from '@shared/constants/marketplace.ts';
 import { getSiteBaseUrl } from '../lib/site';
 import { loadPublishedGuides } from '../lib/guides';
@@ -42,18 +42,19 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   }
 
   try {
-    const market = await getMarketplaceData();
-    for (const cat of market.categories) {
+    // ID-only refs: sitemap generation must not load full listing rows.
+    const refs = await getSitemapRefs();
+    for (const categoryId of refs.categoryIds) {
       entries.push({
-        url: `${baseUrl}/category/${encodeURIComponent(cat.id)}`,
+        url: `${baseUrl}/category/${encodeURIComponent(categoryId)}`,
         lastModified: now,
         changeFrequency: 'daily',
         priority: 0.8,
       });
     }
-    for (const listing of market.listings) {
+    for (const listingId of refs.listingIds) {
       entries.push({
-        url: `${baseUrl}/listing/${encodeURIComponent(listing.id)}`,
+        url: `${baseUrl}/listing/${encodeURIComponent(listingId)}`,
         lastModified: now,
         changeFrequency: 'weekly',
         priority: 0.9,

@@ -20,19 +20,27 @@ export function getClientIp(req: Request): string {
   );
 }
 
+/** Builds the shared counter key for a limiter bucket. */
+export function buildRateLimitKey(name: string, primaryKey: string): string {
+  return `${name}:${primaryKey}`;
+}
+
 /**
  * Returns a 429 Response when the limit is exceeded, otherwise null
  * (request may proceed). Fail-open on database errors, mirroring Express.
+ * `keySuffix` overrides the IP bucket (e.g. a normalized phone number for
+ * OTP requests) so limits also hold per target account.
  */
 export async function checkDbRateLimit(
   req: Request,
   name: string,
   maxRequests: number,
   windowMs: number,
-  message: string
+  message: string,
+  keySuffix?: string
 ): Promise<Response | null> {
   const ip = getClientIp(req);
-  const key = `${name}:${ip}`;
+  const key = buildRateLimitKey(name, keySuffix || ip);
   try {
     const resetAt = new Date(Date.now() + windowMs);
     const [row] = await db

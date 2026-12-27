@@ -34,6 +34,7 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
 
 # Runtime env (see .env.example / DEPLOYMENT.md): DATABASE_URL, JWT_SECRET,
 # APP_URL, ADMIN_EMAILS or ADMIN_PHONES, Melipayamak and gateway keys.
-# Run `npm run db:push` against the production database before first boot;
-# the image does not run migrations.
+# Run `npm run db:migrate` against a fresh production database before first
+# boot (existing pre-migration databases: `npm run db:push`); the image
+# does not run migrations itself.
 CMD ["node", "next-app/server.js"]
