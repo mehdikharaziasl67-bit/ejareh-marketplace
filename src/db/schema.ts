@@ -36,6 +36,7 @@ export const users = pgTable(
     kycStatus: text('kyc_status').notNull().default('unverified'), // 'unverified' | 'pending' | 'verified' | 'rejected'
     isBlacklisted: boolean('is_blacklisted').notNull().default(false),
     blacklistReason: text('blacklist_reason'),
+    deletedAt: timestamp('deleted_at'), // set when the account owner deletes their account (soft delete)
     renterRating: real('renter_rating').notNull().default(5),
     renterReviewCount: integer('renter_review_count').notNull().default(0),
     // Site-owner admin & monetization package fields

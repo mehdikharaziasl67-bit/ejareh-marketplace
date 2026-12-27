@@ -5,10 +5,12 @@ import {
   consumeValidOtpChallenge,
   createOtpChallenge,
   createUserSession,
+  deleteMyAccountRecord,
   deleteOtpChallenge,
   getFavoriteListingIds,
   getLatestOtpForPhone,
   getOrCreateUser,
+  getUserByUid,
   getUserConversations,
   getUserRequestsAndNotifications,
   revokeAllUserSessionsForUser,
@@ -77,6 +79,15 @@ export function registerAuthRoutes(app: Express): void {
       const phone = typeof rawPhone === 'string' ? normalizeIranPhone(rawPhone) : null;
       return phone ? `phone:${phone}` : null;
     }
+  );
+
+  // Self-service account deletion is destructive: throttle attempts like
+  // the other sensitive endpoints (per-IP, DB-backed).
+  const accountDeleteLimiter = createDbRateLimiter(
+    'account-delete',
+    5,
+    15 * 60_000,
+    'تعداد تلاش برای حذف حساب زیاد است؛ لطفاً کمی صبر کنید.'
   );
 
   app.post('/api/auth/otp/request', otpRequestLimiter, otpRequestPhoneLimiter, async (req, res) => {
@@ -363,6 +374,30 @@ export function registerAuthRoutes(app: Express): void {
       });
     } catch (error) {
       res.status(500).json({ error: getSafeClientErrorMessage(error, 'خطا در بروزرسانی پروفایل') });
+    }
+  });
+
+  // DELETE /api/me — soft-delete own account (shared logic in repository.ts).
+  // Sessions are revoked inside the transaction; also clear the caller's
+  // cookie here so web clients drop it immediately.
+  app.delete('/api/me', accountDeleteLimiter, requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const user = await getUserByUid(req.user!.uid);
+      if (!user) {
+        res.status(404).json({ error: 'حساب کاربری یافت نشد.' });
+        return;
+      }
+      const result = await deleteMyAccountRecord(user.id);
+      if (!result.ok) {
+        res.status(result.status).json({ error: result.message });
+        return;
+      }
+      clearSessionCookie(res);
+      res.json({ ok: true, message: 'حساب شما با موفقیت حذف شد.' });
+    } catch (error) {
+      res.status(500).json({
+        error: getSafeClientErrorMessage(error, 'خطا در حذف حساب کاربری'),
+      });
     }
   });
 }

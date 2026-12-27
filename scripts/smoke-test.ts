@@ -340,6 +340,49 @@ async function main() {
     }
   }
 
+  // ---------- 5.7) حذف حساب کاربری (DELETE /api/me) ----------
+  const unauthDelete = await send('DELETE', '/api/me', {});
+  check('حذف حساب: بدون ورود → 401', unauthDelete.status === 401, `status=${unauthDelete.status}`);
+
+  const throwPhone = `0912${String(crypto.randomInt(1000000, 9999999))}`;
+  const [throwaway] = await db
+    .insert(users)
+    .values({
+      uid: `phone:${throwPhone}`,
+      email: '',
+      fullName: 'کاربر حذف اسموک',
+      phone: throwPhone,
+    })
+    .returning();
+  const throwSession = throwaway ? await createSession(throwaway.uid) : null;
+  if (throwaway && throwSession) {
+    const deleted = await send('DELETE', '/api/me', {}, throwSession.cookie);
+    check(
+      'حذف حساب: کاربر لاگین‌شده با موفقیت حذف نرم می‌شود',
+      deleted.status === 200 && deleted.body?.ok === true,
+      `status=${deleted.status}`
+    );
+    const reuse = await get('/api/me', throwSession.cookie);
+    check(
+      'حذف حساب: نشست باطل‌شده دیگر معتبر نیست (401)',
+      reuse.status === 401,
+      `status=${reuse.status}`
+    );
+    const [deletedRow] = await db.select().from(users).where(eq(users.id, throwaway.id)).limit(1);
+    check(
+      'حذف حساب: اطلاعات شخصی ناشناس و حساب غیرفعال شده است',
+      deletedRow?.phone === `deleted-${throwaway.id}` &&
+        deletedRow?.fullName === 'کاربر حذف‌شده' &&
+        deletedRow?.isBlacklisted === true &&
+        deletedRow?.deletedAt != null,
+      `phone=${deletedRow?.phone}`
+    );
+    await db.delete(userSessions).where(eq(userSessions.userId, throwaway.id));
+    await db.delete(users).where(eq(users.id, throwaway.id));
+  } else {
+    check('حذف حساب: ساخت کاربر آزمایشی', false, 'insert/session failed');
+  }
+
   // ---------- 6) پاک‌سازی ----------
   await revokeSession(renter.cookie);
   const healthAfter = await get('/api/health?strict=1');
