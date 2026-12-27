@@ -109,6 +109,7 @@ export const listings = pgTable('listings', {
   urgentUntil: timestamp('urgent_until'),
   ladderedAt: timestamp('laddered_at'),
   ladderCount: integer('ladder_count').notNull().default(0),
+  ownerEditCount: integer('owner_edit_count').notNull().default(0), // owner content edits used (max 3, see updateListingForOwner)
   pelleUntil: timestamp('pelle_until'),
   expiryReminderSentAt: timestamp('expiry_reminder_sent_at'),
   expiresAt: timestamp('expires_at'),

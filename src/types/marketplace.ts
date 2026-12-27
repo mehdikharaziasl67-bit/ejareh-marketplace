@@ -228,6 +228,8 @@ export interface Listing {
   isPelle?: boolean;
   pelleUntil?: string;
   ladderCount?: number;
+  ownerEditCount?: number;
+  editsRemaining?: number;
   ladderedAt?: string;
   expiresAt?: string;
   listingFeeAmount?: number;

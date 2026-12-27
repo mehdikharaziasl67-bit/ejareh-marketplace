@@ -129,6 +129,7 @@ CREATE TABLE "listings" (
 	"urgent_until" timestamp,
 	"laddered_at" timestamp,
 	"ladder_count" integer DEFAULT 0 NOT NULL,
+	"owner_edit_count" integer DEFAULT 0 NOT NULL,
 	"pelle_until" timestamp,
 	"expiry_reminder_sent_at" timestamp,
 	"expires_at" timestamp,

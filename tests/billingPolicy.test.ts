@@ -15,6 +15,8 @@ import {
   getFreePelleEndsAt,
   getJalaliYearMonthKey,
   getCappedRenewalDays,
+  MAX_LISTING_OWNER_EDITS,
+  getRemainingListingEdits,
   getRemainingListingFreeCount,
   getRemainingPromotionFreeCount,
   getRemainingUserFreeRenewCount,
@@ -25,6 +27,25 @@ import {
 } from '../src/lib/billingPolicy.ts';
 
 const DAY_MS = 86_400_000;
+
+describe('billingPolicy - per-listing owner edit cap', () => {
+  const cases: Array<[number, number]> = [
+    [0, 3],
+    [1, 2],
+    [2, 1],
+    [3, 0],
+    [4, 0],
+    [25, 0],
+    [-1, 3],
+    [1.9, 2],
+  ];
+  for (const [used, remaining] of cases) {
+    test(`used=${used} -> remaining=${remaining}`, () => {
+      assert.equal(MAX_LISTING_OWNER_EDITS, 3);
+      assert.equal(getRemainingListingEdits(used), remaining);
+    });
+  }
+});
 
 describe('billingPolicy', () => {
   const signup = new Date('2026-01-01T00:00:00Z');

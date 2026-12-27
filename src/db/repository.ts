@@ -25,12 +25,27 @@ import { evaluateListingModeration } from '../lib/autoModeration.ts';
 import {
   DEFAULT_FREE_APPROVED_RENTALS_PER_MONTH,
   DEFAULT_RENTAL_COMMISSION_PERCENT,
+  MAX_LISTING_OWNER_EDITS,
   evaluateRentalApprovalCommission,
   getJalaliYearMonthKey,
   getRemainingListingFreeCount,
 } from '../lib/billingPolicy.ts';
 import { getMonetizationSettingsRow, isIdentityBlacklisted, makeOrderCode } from './trustAndRevenueRepo.ts';
 import { getBlacklistRejectionMessage } from '../lib/session.ts';
+
+/** Thrown when an owner tries to edit a listing beyond the per-listing edit cap. */
+export class ListingEditLimitError extends Error {
+  readonly listingId: number;
+  readonly usedEdits: number;
+  readonly maxEdits: number;
+  constructor(listingId: number, usedEdits: number) {
+    super('ویرایش این آگهی به پایان رسیده است؛ حداکثر ۳ بار امکان ویرایش وجود دارد.');
+    this.name = 'ListingEditLimitError';
+    this.listingId = listingId;
+    this.usedEdits = usedEdits;
+    this.maxEdits = MAX_LISTING_OWNER_EDITS;
+  }
+}
 
 export class RentalCommissionRequiredError extends Error {
   readonly orderId: string;
@@ -1271,6 +1286,19 @@ export async function updateListingForOwner(
     }
 
     const updated = await db.transaction(async (tx) => {
+      // Lock the row so concurrent edits cannot slip past the per-listing
+      // edit cap (max MAX_LISTING_OWNER_EDITS content edits per listing).
+      // Status-only toggles (pause/resume) do not consume an edit.
+      const [current] = await tx
+        .select()
+        .from(listings)
+        .where(and(eq(listings.id, listingId), eq(listings.ownerId, ownerId)))
+        .for('update');
+      if (!current) return null;
+      if (hasContentEdit && current.ownerEditCount >= MAX_LISTING_OWNER_EDITS) {
+        throw new ListingEditLimitError(listingId, current.ownerEditCount);
+      }
+
       const [row] = await tx
         .update(listings)
         .set({
@@ -1280,6 +1308,7 @@ export async function updateListingForOwner(
           ...(patch.deposit !== undefined ? { deposit: patch.deposit } : {}),
           ...(patch.city !== undefined ? { city: patch.city } : {}),
           ...(patch.neighborhood !== undefined ? { neighborhood: patch.neighborhood } : {}),
+          ...(hasContentEdit ? { ownerEditCount: current.ownerEditCount + 1 } : {}),
           status: nextStatus,
           ...(shouldClearRejection ? { rejectionReason: null, reviewedAt: null } : {}),
           updatedAt: new Date(),
@@ -1314,6 +1343,7 @@ export async function updateListingForOwner(
 
     return updated ?? null;
   } catch (error) {
+    if (error instanceof ListingEditLimitError) throw error;
     handleDbError('updateListingForOwner', error);
   }
 }
