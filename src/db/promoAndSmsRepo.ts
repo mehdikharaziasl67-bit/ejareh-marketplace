@@ -606,6 +606,34 @@ export async function recordDiscountRedemptionWith(
     discountAmount: number;
   }
 ) {
+  // Lock the code row, then re-check BOTH the global and the per-user
+  // limits inside the transaction. The per-user check in
+  // validateAndComputeDiscount alone was racy: parallel order creations
+  // by the same user could each pass it and record a redemption beyond
+  // perUserLimit. Serializing on the code row makes the recount exact.
+  const [promo] = await executor
+    .select()
+    .from(discountCodes)
+    .where(eq(discountCodes.id, input.discountCodeId))
+    .for('update');
+  if (!promo) {
+    return false;
+  }
+  if (promo.usageLimit !== null && promo.usedCount >= promo.usageLimit) {
+    return false;
+  }
+  if (promo.perUserLimit > 0) {
+    const [userUseRow] = await executor
+      .select({ count: sql<number>`count(*)::int` })
+      .from(discountRedemptions)
+      .where(
+        and(eq(discountRedemptions.discountCodeId, input.discountCodeId), eq(discountRedemptions.userId, input.userId))
+      );
+    if ((userUseRow?.count ?? 0) >= promo.perUserLimit) {
+      return false;
+    }
+  }
+
   const [updated] = await executor
     .update(discountCodes)
     .set({ usedCount: sql`${discountCodes.usedCount} + 1` })

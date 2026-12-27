@@ -227,9 +227,12 @@ CREATE TABLE "payment_orders" (
 	"status" text DEFAULT 'pending' NOT NULL,
 	"payment_method" text DEFAULT 'manual_card' NOT NULL,
 	"tracking_ref" text,
+	"gateway_authority" text,
+	"gateway_ref_id" text,
 	"payer_card_last4" text,
 	"payer_name" text,
 	"receipt_image_url" text,
+	"receipt_image_hash" text,
 	"tracking_attempts" integer DEFAULT 0 NOT NULL,
 	"admin_note" text,
 	"paid_at" timestamp,
@@ -471,6 +474,8 @@ CREATE INDEX "payment_orders_user_created_idx" ON "payment_orders" USING btree (
 CREATE INDEX "payment_orders_status_created_idx" ON "payment_orders" USING btree ("status","created_at");--> statement-breakpoint
 CREATE INDEX "payment_orders_listing_idx" ON "payment_orders" USING btree ("listing_id");--> statement-breakpoint
 CREATE INDEX "payment_orders_rental_request_idx" ON "payment_orders" USING btree ("rental_request_id");--> statement-breakpoint
+CREATE INDEX "payment_orders_gateway_authority_idx" ON "payment_orders" USING btree ("gateway_authority");--> statement-breakpoint
+CREATE INDEX "payment_orders_receipt_hash_idx" ON "payment_orders" USING btree ("receipt_image_hash");--> statement-breakpoint
 CREATE INDEX "rate_limit_hits_reset_at_idx" ON "rate_limit_hits" USING btree ("reset_at");--> statement-breakpoint
 CREATE INDEX "rental_requests_listing_idx" ON "rental_requests" USING btree ("listing_id");--> statement-breakpoint
 CREATE INDEX "rental_requests_renter_idx" ON "rental_requests" USING btree ("renter_id");--> statement-breakpoint

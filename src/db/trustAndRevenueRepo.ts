@@ -1,4 +1,4 @@
-import { randomBytes } from 'crypto';
+import { createHash, randomBytes } from 'crypto';
 import { and, asc, count, desc, eq, inArray, isNull, like, lt, max, ne, or, sql } from 'drizzle-orm';
 import { db } from './index.ts';
 import {
@@ -24,6 +24,8 @@ import {
   getRemainingUserFreeRenewCount,
   isListingEligibleForActivePromotion,
   isWithinQuotaDays,
+  WALLET_TOPUP_MAX,
+  WALLET_TOPUP_MIN,
 } from '../lib/billingPolicy.ts';
 import {
   PAYMENT_NOTIFICATION_TYPE,
@@ -72,6 +74,61 @@ function isSafeImageUrl(raw: string): boolean {
   } catch {
     return false;
   }
+}
+
+/** SHA-256 of a receipt image data URL (server-side only; node:crypto). */
+function receiptImageSha256(raw?: string | null): string | null {
+  const value = typeof raw === 'string' ? raw.trim() : '';
+  if (!value) return null;
+  return createHash('sha256').update(value).digest('hex');
+}
+
+// An order that reached one of these states has "consumed" its card
+// evidence: the same tracking code / receipt image must never be accepted
+// for another order again (by any user), because a single bank transfer
+// can only pay for one order.
+const CARD_EVIDENCE_BLOCKING_STATUSES = ['paid', 'waived', 'awaiting_review', 'rejected'] as const;
+
+/**
+ * Scans other orders for card evidence (normalized tracking code or receipt
+ * image hash) already consumed in a blocking state. Returns 'tracking',
+ * 'receipt', or null. MUST be called inside a transaction after taking
+ * pg_advisory_xact_lock on the evidence keys, otherwise two concurrent
+ * submissions could both pass the scan.
+ */
+async function findConflictingCardEvidenceTx(
+  tx: DbTransaction,
+  excludeOrderId: number,
+  trackingRef: string,
+  receiptHash: string | null
+): Promise<'tracking' | 'receipt' | null> {
+  const others = await tx
+    .select({
+      status: paymentOrders.status,
+      trackingRef: paymentOrders.trackingRef,
+      receiptImageUrl: paymentOrders.receiptImageUrl,
+      receiptImageHash: paymentOrders.receiptImageHash,
+    })
+    .from(paymentOrders)
+    .where(
+      and(
+        ne(paymentOrders.id, excludeOrderId),
+        or(sql`${paymentOrders.trackingRef} IS NOT NULL`, sql`${paymentOrders.receiptImageUrl} IS NOT NULL`)
+      )
+    );
+  for (const other of others) {
+    if (!(CARD_EVIDENCE_BLOCKING_STATUSES as readonly string[]).includes(other.status)) continue;
+    // Gateway authorities/ref-ids live in their own columns now, so any
+    // trackingRef found here is card-to-card evidence.
+    if (other.trackingRef && normalizeTrackingCode(other.trackingRef) === trackingRef) {
+      return 'tracking';
+    }
+    if (receiptHash) {
+      const otherHash = other.receiptImageHash ?? receiptImageSha256(other.receiptImageUrl);
+      if (otherHash && otherHash === receiptHash) return 'receipt';
+    }
+  }
+  return null;
 }
 
 export function makeOrderCode(): string {
@@ -623,8 +680,27 @@ export async function createPromotionOrPackageOrder(
       throw new Error('PROMOTION_REQUIRES_ACTIVE_LISTING');
     }
 
-    // Avoid creating duplicate unpaid listing_fee invoices for the same listing when no coupon is applied
-    if (input.orderType === 'listing_fee' && !(input.couponCode && input.couponCode.trim())) {
+    // Renewal must never substitute for the listing fee: only a listing
+    // whose publication was already settled (paid/waived) and that sits in
+    // a renewable state can be renewed. Otherwise anyone could skip the
+    // listing fee (or the admin review queue) by buying a renewal instead.
+    if (input.orderType === 'renew') {
+      const renewableStatus =
+        found.status === 'active' || found.status === 'expired' || found.status === 'paused';
+      const settled = found.paymentStatus === 'paid' || found.paymentStatus === 'waived';
+      if (!renewableStatus || !settled) {
+        throw new Error('RENEW_REQUIRES_SETTLED_LISTING');
+      }
+    }
+
+    // Avoid creating duplicate unpaid listing_fee invoices for the same
+    // listing. With a coupon, only an invoice carrying the same coupon is
+    // reused (coupon orders are distinct offers), which also stops anyone
+    // from burning a code's global usage with repeated unpaid invoices.
+    if (input.orderType === 'listing_fee') {
+      const couponFilter = input.couponCode?.trim()
+        ? eq(paymentOrders.couponCode, input.couponCode.trim().toUpperCase())
+        : isNull(paymentOrders.couponCode);
       const [existingPending] = await db
         .select()
         .from(paymentOrders)
@@ -633,7 +709,8 @@ export async function createPromotionOrPackageOrder(
             eq(paymentOrders.userId, userId),
             eq(paymentOrders.listingId, found.id),
             eq(paymentOrders.orderType, 'listing_fee'),
-            inArray(paymentOrders.status, ['pending', 'awaiting_review'])
+            inArray(paymentOrders.status, ['pending', 'awaiting_review']),
+            couponFilter
           )
         )
         .orderBy(desc(paymentOrders.createdAt))
@@ -828,15 +905,15 @@ export async function createPromotionOrPackageOrder(
     const finalAmount = freeQuotaApplied ? 0 : appliedCoupon ? appliedCoupon.finalAmount : baseAmount;
     const discountAmount = freeQuotaApplied ? 0 : appliedCoupon ? appliedCoupon.discountAmount : 0;
 
-    const hasTracking =
-      !freeQuotaApplied && Boolean(input.trackingRef && input.trackingRef.trim().length >= 3);
+    // NOTE: a trackingRef supplied at creation time is deliberately NOT
+    // accepted here. Card-to-card evidence (tracking code + payer data +
+    // receipt image) must go through submitOrderTrackingRef, which fully
+    // validates the submission and records it atomically. Accepting a bare
+    // code here would let anyone park an order in awaiting_review with a
+    // fabricated reference and no receipt image.
     const couponWaived = Boolean(appliedCoupon) && finalAmount === 0;
     const autoApply = freeQuotaApplied || couponWaived;
-    const orderStatus = hasTracking
-      ? 'awaiting_review'
-      : freeQuotaApplied || couponWaived
-      ? 'waived'
-      : 'pending';
+    const orderStatus = autoApply ? 'waived' : 'pending';
     const method = freeQuotaApplied || couponWaived ? 'free_quota' : 'manual_card';
 
     const [createdOrder] = await tx
@@ -851,7 +928,7 @@ export async function createPromotionOrPackageOrder(
         couponCode: appliedCoupon?.code ?? null,
         status: orderStatus,
         paymentMethod: method,
-        trackingRef: hasTracking ? input.trackingRef!.trim().slice(0, 80) : null,
+        trackingRef: null,
         paidAt: autoApply ? now : null,
       })
       .returning();
@@ -877,12 +954,10 @@ export async function createPromotionOrPackageOrder(
       await tx.insert(notifications).values({
         userId,
         title: `سفارش مالی ${createdOrder.orderCode} ثبت شد`,
-        description: hasTracking
-          ? `کد پیگیری کارت‌به‌کارت شما ثبت شد و پس از تأیید مدیر سایت اعمال می‌شود. کد سفارش: ${createdOrder.orderCode}`
-          : appliedCoupon
+        description: appliedCoupon
           ? `کد تخفیف ${appliedCoupon.code} (${discountAmount.toLocaleString('fa-IR')} تومان) اعمال شد. مبلغ قابل پرداخت: ${finalAmount.toLocaleString('fa-IR')} تومان. می‌توانید به‌صورت آنلاین یا کارت‌به‌کارت پرداخت کنید. کد سفارش: ${createdOrder.orderCode}`
           : `سفارش شما صادر شد. می‌توانید به انتخاب خود از طریق درگاه آنلاین یا کارت‌به‌کارت پرداخت کنید. کد سفارش: ${createdOrder.orderCode}`,
-        type: hasTracking ? 'system' : 'payment',
+        type: 'payment',
       });
     }
 
@@ -915,58 +990,54 @@ export async function submitOrderTrackingRef(
     throw new Error('BLACKLISTED');
   }
 
-  const [order] = await db
-    .select()
-    .from(paymentOrders)
-    .where(and(eq(paymentOrders.id, orderId), eq(paymentOrders.userId, userId)));
-  if (!order) return null;
-  if (order.status === 'paid' || order.status === 'waived') {
-    throw new Error('ALREADY_SETTLED');
-  }
-  if ((order.trackingAttempts ?? 0) >= MAX_CARD_TRACKING_ATTEMPTS) {
-    throw new Error('MAX_ATTEMPTS_EXCEEDED');
-  }
-
   const check = validateCardTransferSubmission(payload);
   if (!check.valid) {
     throw new Error(`VALIDATION:${'error' in check ? check.error : 'اطلاعات پرداخت نامعتبر است.'}`);
   }
-
-  // Prevent reusing any tracking code already attached to another paid/waived/awaiting_review order
-  // or previously rejected for the same user
-  const otherOrders = await db
-    .select({
-      id: paymentOrders.id,
-      userId: paymentOrders.userId,
-      status: paymentOrders.status,
-      trackingRef: paymentOrders.trackingRef,
-    })
-    .from(paymentOrders)
-    .where(
-      and(
-        ne(paymentOrders.id, orderId),
-        sql`${paymentOrders.trackingRef} IS NOT NULL`
-      )
-    );
-
-  const duplicate = otherOrders.find((other) => {
-    if (!other.trackingRef) return false;
-    const normalizedOther = normalizeTrackingCode(other.trackingRef);
-    if (!normalizedOther || normalizedOther !== check.trackingRef) return false;
-    if (other.status === 'paid' || other.status === 'waived' || other.status === 'awaiting_review') {
-      return true;
-    }
-    if (other.status === 'rejected' && other.userId === userId) {
-      return true;
-    }
-    return false;
-  });
-
-  if (duplicate) {
-    throw new Error('DUPLICATE_TRACKING_REF');
-  }
+  const receiptHash = receiptImageSha256(check.receiptImageUrl);
 
   const updated = await db.transaction(async (tx) => {
+    // Lock the order row first: the settled/attempt checks and the status
+    // transition below must be atomic w.r.t. admin approval, wallet
+    // payment and concurrent submissions on the same order. (Previously
+    // these checks ran outside the transaction and the UPDATE was
+    // unguarded, so a submission racing an admin approval could flip a
+    // paid order back to awaiting_review, and parallel submissions could
+    // exceed the attempt cap or reuse one tracking code on two orders.)
+    const [order] = await tx
+      .select()
+      .from(paymentOrders)
+      .where(and(eq(paymentOrders.id, orderId), eq(paymentOrders.userId, userId)))
+      .for('update');
+    if (!order) return null;
+    if (order.status === 'paid' || order.status === 'waived') {
+      throw new Error('ALREADY_SETTLED');
+    }
+    if ((order.trackingAttempts ?? 0) >= MAX_CARD_TRACKING_ATTEMPTS) {
+      throw new Error('MAX_ATTEMPTS_EXCEEDED');
+    }
+
+    // Serialize submissions carrying the same evidence across the whole
+    // database, then re-scan for an already-consumed tracking code or
+    // receipt image: one bank transfer can only pay for one order, and a
+    // receipt already judged (paid/waived/awaiting/rejected, any user)
+    // can never be presented again.
+    await tx.execute(
+      sql`SELECT pg_advisory_xact_lock(hashtext(${'card-tracking:' + check.trackingRef}))`
+    );
+    if (receiptHash) {
+      await tx.execute(
+        sql`SELECT pg_advisory_xact_lock(hashtext(${'card-receipt:' + receiptHash}))`
+      );
+    }
+    const conflict = await findConflictingCardEvidenceTx(tx, orderId, check.trackingRef, receiptHash);
+    if (conflict === 'tracking') {
+      throw new Error('DUPLICATE_TRACKING_REF');
+    }
+    if (conflict === 'receipt') {
+      throw new Error('DUPLICATE_RECEIPT_IMAGE');
+    }
+
     const [row] = await tx
       .update(paymentOrders)
       .set({
@@ -974,12 +1045,21 @@ export async function submitOrderTrackingRef(
         payerCardLast4: check.payerCardLast4,
         payerName: check.payerName,
         receiptImageUrl: check.receiptImageUrl,
-        trackingAttempts: (order.trackingAttempts ?? 0) + 1,
+        receiptImageHash: receiptHash,
+        trackingAttempts: sql`${paymentOrders.trackingAttempts} + 1`,
         status: 'awaiting_review',
         paymentMethod: 'manual_card',
       })
-      .where(eq(paymentOrders.id, orderId))
+      .where(
+        and(
+          eq(paymentOrders.id, orderId),
+          inArray(paymentOrders.status, ['pending', 'awaiting_review', 'rejected'])
+        )
+      )
       .returning();
+    if (!row) {
+      throw new Error('ALREADY_SETTLED');
+    }
 
     await tx.insert(notifications).values({
       userId,
@@ -1026,26 +1106,38 @@ export async function getOrderForGatewayCallback(orderCode?: string, trackingId?
       // the authority/trackId returned by the gateway must be the one that
       // attachGatewayAuthority stored at initiation time. Without this, a
       // paid authority from a cheap order could be replayed against an
-      // expensive orderCode. Already-settled orders keep the idempotent
-      // success path (their trackingRef has been overwritten with the
-      // gateway reference id by settlement).
+      // expensive orderCode. The authority lives in gatewayAuthority since
+      // migration 0005; the trackingRef fallback covers orders initiated
+      // before it (their authority was stored in trackingRef and their
+      // paymentMethod is gateway_pending). Already-settled orders keep the
+      // idempotent success path.
       const track = trackingId?.trim();
-      if (
-        track &&
-        byCode.status !== 'paid' &&
-        byCode.status !== 'waived' &&
-        byCode.trackingRef !== track
-      ) {
-        return null;
+      if (track && byCode.status !== 'paid' && byCode.status !== 'waived') {
+        const expectedAuthority =
+          byCode.gatewayAuthority ??
+          (byCode.paymentMethod === 'gateway_pending' ? byCode.trackingRef : null);
+        if (!expectedAuthority || expectedAuthority !== track) {
+          return null;
+        }
       }
       return byCode;
     }
   }
   if (trackingId && trackingId.trim()) {
+    const track = trackingId.trim();
     const [byTrack] = await db
       .select()
       .from(paymentOrders)
-      .where(eq(paymentOrders.trackingRef, trackingId.trim()))
+      .where(
+        or(
+          eq(paymentOrders.gatewayAuthority, track),
+          and(
+            eq(paymentOrders.paymentMethod, 'gateway_pending'),
+            eq(paymentOrders.trackingRef, track)
+          ),
+          eq(paymentOrders.gatewayRefId, track)
+        )
+      )
       .limit(1);
     if (byTrack) return byTrack;
   }
@@ -1057,7 +1149,10 @@ export async function attachGatewayAuthority(orderId: number, authorityOrTrackId
     .update(paymentOrders)
     .set({
       paymentMethod: 'gateway_pending',
-      trackingRef: authorityOrTrackId.slice(0, 80),
+      // Stored in its own column: overwriting trackingRef would destroy a
+      // previously submitted card-to-card tracking code, letting the same
+      // bank transfer be presented again for a different order.
+      gatewayAuthority: authorityOrTrackId.slice(0, 80),
     })
     // Guarded by status so a initiation racing a settlement cannot move a
     // paid/waived order back to gateway_pending or overwrite its reference.
@@ -1079,7 +1174,9 @@ export async function settleGatewayOrderAtomically(orderId: number, refId: strin
       .update(paymentOrders)
       .set({
         status: 'paid',
-        trackingRef: refId.slice(0, 80),
+        // Kept out of trackingRef so any card-to-card code submitted for
+        // this order earlier remains on record (and un-reusable).
+        gatewayRefId: refId.slice(0, 80),
         adminNote: 'پرداخت آنلاین با تأیید خودکار درگاه بانکی',
         paidAt: now,
       })
@@ -1154,6 +1251,11 @@ export async function createWalletTopupOrder(userId: number, amountToman: number
   if (ownerRow.isBlacklisted) throw new Error('BLACKLISTED');
 
   const amount = Math.trunc(amountToman);
+  // Bounds enforced at the repository layer too (routes validate with zod,
+  // but the money-creating invariant must not depend on a single caller).
+  if (!Number.isFinite(amount) || amount < WALLET_TOPUP_MIN || amount > WALLET_TOPUP_MAX) {
+    throw new Error('INVALID_AMOUNT');
+  }
   const [order] = await db
     .insert(paymentOrders)
     .values({
@@ -1495,11 +1597,39 @@ async function applyPaidOrderEffectsTx(
       });
     }
   } else if (order.orderType === 'renew' && order.listingId) {
-    const [l] = await tx
-      .update(listings)
-      .set({ status: 'active', expiresAt: renewalExpiry, expiryReminderSentAt: null, updatedAt: now })
+    // Defense in depth (creation now rejects ineligible renewals too): a
+    // renewal may only (re)activate a listing whose publication fee was
+    // already settled and that sits in a renewable state. It must never
+    // bypass the payment/moderation queue for pending listings.
+    const [currentListing] = await tx
+      .select({ status: listings.status, paymentStatus: listings.paymentStatus, title: listings.title })
+      .from(listings)
       .where(eq(listings.id, order.listingId))
-      .returning({ title: listings.title });
+      .limit(1);
+    const renewableStatus =
+      currentListing &&
+      (currentListing.status === 'active' ||
+        currentListing.status === 'expired' ||
+        currentListing.status === 'paused');
+    const settled =
+      currentListing &&
+      (currentListing.paymentStatus === 'paid' || currentListing.paymentStatus === 'waived');
+    const [l] =
+      currentListing && renewableStatus && settled
+        ? await tx
+            .update(listings)
+            .set({ status: 'active', expiresAt: renewalExpiry, expiryReminderSentAt: null, updatedAt: now })
+            .where(eq(listings.id, order.listingId))
+            .returning({ title: listings.title })
+        : [];
+    if (currentListing && !l) {
+      await tx.insert(notifications).values({
+        userId: order.userId,
+        title: `تمدید سفارش ${order.orderCode} اعمال نشد`,
+        description: `سفارش تمدید آگهی «${currentListing.title}» پرداخت شد، اما آگهی در وضعیت قابل تمدید نیست یا هزینه انتشار آن هنوز تسویه نشده است؛ بنابراین تمدید اعمال نشد. برای پیگیری مبلغ پرداختی با پشتیبانی تماس بگیرید.`,
+        type: 'system',
+      });
+    }
     if (l) {
       const isFreeQuota = order.paymentMethod === 'free_quota' && !order.couponCode;
       await tx.insert(notifications).values({
@@ -1759,17 +1889,6 @@ export async function sendUnpaidPaymentReminders(): Promise<{
   }
 
   return { reminded, scanned: orders.length };
-}
-
-export async function applyPaidOrderEffects(order: typeof paymentOrders.$inferSelect) {
-  const pendingSms: PendingSms[] = [];
-  await db.transaction(async (tx) => {
-    await applyPaidOrderEffectsTx(tx, order, pendingSms);
-  });
-  // SMS is an external side effect: dispatch only after a successful commit.
-  for (const sms of pendingSms) {
-    void dispatchSmsNotification(sms);
-  }
 }
 
 export async function getUserOrdersAndListings(userId: number) {

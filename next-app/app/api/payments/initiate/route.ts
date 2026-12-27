@@ -16,7 +16,8 @@ import { checkDbRateLimit } from '@/lib/rate-limit';
 
 const schema = z.object({
   orderId: z.coerce.number().int().positive(),
-  provider: z.enum(['zarinpal', 'zibal']).optional(),
+  // NOTE: no client-chosen provider — the admin-configured gateway mode
+  // (monetization settings) is authoritative.
 });
 
 /** Port of POST /api/payments/initiate (src/server/routes/billing.ts). */
@@ -35,7 +36,7 @@ export async function POST(req: Request) {
 
   const parsed = schema.safeParse(await parseJsonBody(req));
   if (!parsed.success) {
-    return jsonError(400, 'شناسه سفارش یا درگاه انتخابی نامعتبر است.');
+    return jsonError(400, 'شناسه سفارش نامعتبر است.');
   }
 
   try {
@@ -57,11 +58,12 @@ export async function POST(req: Request) {
     }
 
     const settings = await getMonetizationSettingsRow();
+    // The admin-configured gateway mode is authoritative; a client may
+    // not force initiation through the other gateway.
     const chosenProvider: PaymentGatewayProvider | null =
-      parsed.data.provider ??
-      (settings.gatewayMode === 'zarinpal' || settings.gatewayMode === 'zibal'
+      settings.gatewayMode === 'zarinpal' || settings.gatewayMode === 'zibal'
         ? settings.gatewayMode
-        : null);
+        : null;
 
     if (!chosenProvider) {
       return jsonError(400, 'درگاه آنلاین فعال نیست؛ لطفاً از روش کارت‌به‌کارت استفاده کنید.');

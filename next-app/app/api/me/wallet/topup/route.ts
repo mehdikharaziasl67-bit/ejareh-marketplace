@@ -43,6 +43,9 @@ export async function POST(req: Request) {
     const order = await createWalletTopupOrder(user.id, parsed.data.amount);
     return Response.json({ order }, { status: 201 });
   } catch (error) {
+    if (error instanceof Error && error.message === 'INVALID_AMOUNT') {
+      return jsonError(400, 'مبلغ شارژ کیف پول نامعتبر است.');
+    }
     if (error instanceof Error && error.message === 'BLACKLISTED') {
       return jsonError(
         403,

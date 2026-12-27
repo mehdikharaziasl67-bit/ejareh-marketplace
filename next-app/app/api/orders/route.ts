@@ -8,7 +8,8 @@ import { jsonError, parseJsonBody } from '@/lib/http';
 const schema = z.object({
   orderType: z.enum(['listing_fee', 'ladder', 'pelle', 'urgent', 'renew', 'package_pro', 'package_agency']),
   listingId: z.coerce.number().int().positive().optional(),
-  trackingRef: z.string().max(80).optional(),
+  // No trackingRef at creation: card-to-card evidence is only accepted
+  // through POST /api/orders/:id/tracking (full validation + receipt).
   couponCode: z.string().trim().max(32).optional(),
 });
 
@@ -46,6 +47,12 @@ export async function POST(req: Request) {
     }
     if (error instanceof Error && error.message === 'LISTING_NOT_FOUND') {
       return jsonError(404, 'آگهی یافت نشد یا متعلق به شما نیست.');
+    }
+    if (error instanceof Error && error.message === 'RENEW_REQUIRES_SETTLED_LISTING') {
+      return jsonError(
+        400,
+        'تمدید فقط برای آگهی‌هایی امکان‌پذیر است که هزینه انتشار آن‌ها تسویه شده و در وضعیت فعال، منقضی یا متوقف‌شده باشند.'
+      );
     }
     if (error instanceof Error && error.message.startsWith('COUPON:')) {
       return jsonError(400, error.message.slice('COUPON:'.length));

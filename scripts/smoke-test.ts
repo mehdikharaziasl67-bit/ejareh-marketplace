@@ -384,6 +384,81 @@ async function main() {
       `walletBalance=${billingAfterApproval.body?.walletBalance ?? '-'}`
     );
 
+    // ضدتقلب کارت‌به‌کارت: یک واریز واقعی فقط یک سفارش را می‌تواند تسویه کند؛
+    // کد پیگیری یا تصویر رسیدِ مصرف‌شده نباید برای سفارش دیگری پذیرفته شود.
+    const reuseTopup = await send('POST', '/api/me/wallet/topup', { amount: 300_000 }, renter.cookie);
+    const reuseOrderId = Number(reuseTopup.body?.order?.id);
+    const smokeReceiptPng =
+      'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII=';
+    const dupTracking = reuseOrderId > 0
+      ? await send('POST', `/api/orders/${reuseOrderId}/tracking`, {
+          trackingRef: '6037998172645301',
+          payerCardLast4: '6037',
+          payerName: 'نگار اجاره‌گیرنده',
+          receiptImageUrl: smokeReceiptPng,
+        }, renter.cookie)
+      : null;
+    check(
+      'ضدتقلب: استفاده مجدد از کد پیگیری مصرف‌شده رد می‌شود',
+      dupTracking?.status === 409,
+      `status=${dupTracking?.status ?? '-'}`
+    );
+    const dupReceipt = reuseOrderId > 0
+      ? await send('POST', `/api/orders/${reuseOrderId}/tracking`, {
+          trackingRef: '6037998172645302',
+          payerCardLast4: '6037',
+          payerName: 'نگار اجاره‌گیرنده',
+          receiptImageUrl: smokeReceiptPng,
+        }, renter.cookie)
+      : null;
+    check(
+      'ضدتقلب: استفاده مجدد از تصویر رسید مصرف‌شده رد می‌شود',
+      dupReceipt?.status === 409,
+      `status=${dupReceipt?.status ?? '-'}`
+    );
+
+    // ضدتقلب انتشار: تمدید نباید جایگزین هزینه ثبت آگهی پرداخت‌نشده شود و
+    // آگهی حذف‌شده نباید با PATCH دوباره فعال شود.
+    const secondListing = await send('POST', '/api/listings', {
+      title: 'لنز سیگما ۲۴-۷۰ برای تست ضدتقلب',
+      categoryId: 'cameras',
+      city: 'تهران',
+      neighborhood: 'انقلاب',
+      description: 'آگهی تستی مسیرهای ضدتقلب smoke test که انتظار می‌رود در انتظار پرداخت بماند.',
+      condition: 'نو',
+      priceDaily: 300_000,
+      deposit: 2_000_000,
+      minDays: 1,
+      maxDays: 10,
+      deliveryAvailable: false,
+      pickupAvailable: true,
+      images: [],
+      hasVideo: false,
+      artType: 'camera',
+      rules: [],
+      requiredDocs: 'کارت ملی',
+      cancellationPolicy: 'لغو رایگان',
+      specs: [],
+    }, renter.cookie);
+    const secondId = Number(secondListing.body?.id);
+    const renewUnpaid = secondId > 0
+      ? await send('POST', '/api/orders', { orderType: 'renew', listingId: secondId }, renter.cookie)
+      : null;
+    check(
+      'ضدتقلب: تمدید آگهی پرداخت‌نشده رد می‌شود',
+      renewUnpaid?.status === 400,
+      `status=${renewUnpaid?.status ?? '-'}`
+    );
+    if (secondId > 0) {
+      await send('DELETE', `/api/listings/${secondId}`, {}, renter.cookie);
+      const resurrect = await send('PATCH', `/api/listings/${secondId}`, { status: 'active' }, renter.cookie);
+      check(
+        'ضدتقلب: آگهی حذف‌شده با PATCH دوباره فعال نمی‌شود',
+        resurrect.body?.listing?.status === 'deleted',
+        `status=${resurrect.body?.listing?.status ?? '-'}`
+      );
+    }
+
     const del = await send('DELETE', `/api/listings/${createdId}`, {}, renter.cookie);
     check('DELETE /api/listings/:id (حذف)', del.status === 200 && del.body?.deleted === true);
   }

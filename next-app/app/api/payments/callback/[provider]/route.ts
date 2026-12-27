@@ -8,12 +8,24 @@ import {
   type PaymentGatewayProvider,
 } from '@shared/lib/paymentGateways.ts';
 import { getPublicBaseUrl } from '@/lib/http';
+import { checkDbRateLimit } from '@/lib/rate-limit';
 
 /** Port of GET /api/payments/callback/:provider (src/server/routes/billing.ts). */
 export async function GET(
   req: Request,
   { params }: { params: Promise<{ provider: string }> },
 ) {
+  // Unauthenticated by necessity (browser redirect back from the bank);
+  // throttle forged-callback spam against the verify endpoint/database.
+  const limited = await checkDbRateLimit(
+    req,
+    'payment-callback',
+    60,
+    10 * 60_000,
+    'تعداد تلاش بازگشت از درگاه بیش از حد مجاز است؛ لطفاً کمی صبر کنید.',
+  );
+  if (limited) return limited;
+
   const { provider: rawParam } = await params;
   const rawProvider = String(rawParam || '').toLowerCase();
   const searchParams = new URL(req.url).searchParams;

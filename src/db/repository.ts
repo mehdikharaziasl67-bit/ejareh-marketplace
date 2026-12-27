@@ -1056,9 +1056,13 @@ export async function createListingRecord(
       freeListingMaxCount: settings.freeListingMaxCount,
       usedFreeListingCount,
     });
-    const eligibleFirstMonthFree = listingQuota.eligible;
-    const hasCredit = ownerRow.adCreditBalance > 0;
-    const needsPayment = settings.requirePaymentBeforePublish && !eligibleFirstMonthFree && !hasCredit;
+    // `let` on purpose: eligibility and credit are re-checked under a row
+    // lock inside the transaction below, because parallel creations must
+    // not be able to claim the free first listing (or spend one ad credit)
+    // more than once based on these pre-transaction reads.
+    let eligibleFirstMonthFree = listingQuota.eligible;
+    let hasCredit = ownerRow.adCreditBalance > 0;
+    let needsPayment = settings.requirePaymentBeforePublish && !eligibleFirstMonthFree && !hasCredit;
     const canAutoPublishTrusted =
       Boolean(settings.autoApproveVerifiedUsers) &&
       Boolean(ownerRow.verified) &&
@@ -1066,15 +1070,15 @@ export async function createListingRecord(
     const needsAdminReview =
       moderation.blockedByKeywords || (Boolean(settings.requireAdminApproval) && !canAutoPublishTrusted);
 
-    const initialStatus = needsPayment
+    let initialStatus = needsPayment
       ? 'pending_payment'
       : needsAdminReview
       ? 'pending_review'
       : 'active';
-    const paymentStatus = eligibleFirstMonthFree || hasCredit ? 'waived' : needsPayment ? 'pending_payment' : 'paid';
+    let paymentStatus = eligibleFirstMonthFree || hasCredit ? 'waived' : needsPayment ? 'pending_payment' : 'paid';
     const now = new Date();
     const validityDays = Math.max(7, settings.listingValidityDays || 30);
-    const expiresAt =
+    let expiresAt =
       needsPayment || needsAdminReview
         ? null
         : new Date(now.getTime() + validityDays * 86_400_000);
@@ -1086,6 +1090,46 @@ export async function createListingRecord(
     let created!: ListingRow;
     let createdOrder!: typeof paymentOrders.$inferSelect;
     await db.transaction(async (tx) => {
+      // Re-check free-quota eligibility and ad-credit balance under the
+      // owner row lock, then derive status/payment fields from the locked
+      // values: concurrent creations by the same user are serialized here,
+      // so the free listing and each credit can only be spent once.
+      const [lockedOwner] = await tx
+        .select({ adCreditBalance: users.adCreditBalance })
+        .from(users)
+        .where(eq(users.id, ownerId))
+        .for('update');
+      const [lockedUsedRows] = await tx
+        .select({ total: count() })
+        .from(paymentOrders)
+        .where(
+          and(
+            eq(paymentOrders.userId, ownerId),
+            eq(paymentOrders.orderType, 'listing_fee'),
+            eq(paymentOrders.paymentMethod, 'free_quota'),
+            isNull(paymentOrders.couponCode),
+            inArray(paymentOrders.status, ['paid', 'waived'])
+          )
+        );
+      eligibleFirstMonthFree = getRemainingListingFreeCount({
+        userCreatedAt: ownerRow.createdAt,
+        freeListingDays: settings.freeListingDays,
+        freeListingMaxCount: settings.freeListingMaxCount,
+        usedFreeListingCount: Number(lockedUsedRows?.total ?? 0),
+      }).eligible;
+      hasCredit = Number(lockedOwner?.adCreditBalance ?? 0) > 0;
+      needsPayment = settings.requirePaymentBeforePublish && !eligibleFirstMonthFree && !hasCredit;
+      initialStatus = needsPayment
+        ? 'pending_payment'
+        : needsAdminReview
+        ? 'pending_review'
+        : 'active';
+      paymentStatus = eligibleFirstMonthFree || hasCredit ? 'waived' : needsPayment ? 'pending_payment' : 'paid';
+      expiresAt =
+        needsPayment || needsAdminReview
+          ? null
+          : new Date(now.getTime() + validityDays * 86_400_000);
+
       const [row] = await tx
         .insert(listings)
         .values({
@@ -1263,28 +1307,13 @@ export async function updateListingForOwner(
       patch.city !== undefined ||
       patch.neighborhood !== undefined;
 
-    const isUnapprovedStatus =
-      existing.status === 'pending_payment' ||
-      existing.status === 'pending_review' ||
-      existing.status === 'rejected' ||
-      existing.status === 'expired';
-
-    let nextStatus = existing.status;
-    let shouldClearRejection = false;
-    let resubmittedForReview = false;
-
-    if (existing.status === 'rejected' && hasContentEdit) {
-      nextStatus = 'pending_review';
-      shouldClearRejection = true;
-      resubmittedForReview = true;
-    } else if (patch.status !== undefined) {
-      // Never allow owner to force-activate an unapproved/rejected/pending_payment listing
-      if (patch.status === 'active' && isUnapprovedStatus) {
-        nextStatus = existing.status;
-      } else {
-        nextStatus = patch.status;
-      }
-    }
+    // The next status is decided inside the transaction from the locked
+    // row below (never from this pre-read): a deleted listing must stay
+    // deleted (owners must not resurrect their own — or an admin's —
+    // removed listings, let alone ones with no expiry), pending_payment /
+    // pending_review / rejected / expired listings can never be
+    // force-activated by their owner, and 'active' may only be restored
+    // by resuming a paused, already-settled, unexpired listing.
 
     const updated = await db.transaction(async (tx) => {
       // Lock the row so concurrent edits cannot slip past the per-listing
@@ -1299,6 +1328,28 @@ export async function updateListingForOwner(
         .where(and(eq(listings.id, listingId), eq(listings.ownerId, ownerId)))
         .for('update');
       if (!current) return null;
+
+      let nextStatus = current.status;
+      let shouldClearRejection = false;
+      let resubmittedForReview = false;
+      if (current.status === 'deleted') {
+        nextStatus = 'deleted';
+      } else if (current.status === 'rejected' && hasContentEdit) {
+        nextStatus = 'pending_review';
+        shouldClearRejection = true;
+        resubmittedForReview = true;
+      } else if (patch.status !== undefined) {
+        if (patch.status === 'paused' && (current.status === 'active' || current.status === 'paused')) {
+          nextStatus = 'paused';
+        } else if (patch.status === 'active' && current.status === 'paused') {
+          const settled = current.paymentStatus === 'paid' || current.paymentStatus === 'waived';
+          const notExpired = !current.expiresAt || current.expiresAt > new Date();
+          nextStatus = settled && notExpired ? 'active' : current.status;
+        }
+        // Every other owner-requested status change is ignored: the
+        // current status is preserved.
+      }
+
       const countsTowardCap = hasContentEdit && !isPrePublishListingStatus(current.status);
       if (countsTowardCap && current.ownerEditCount >= MAX_LISTING_OWNER_EDITS) {
         throw new ListingEditLimitError(listingId, current.ownerEditCount);

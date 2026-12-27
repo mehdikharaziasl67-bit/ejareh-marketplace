@@ -442,9 +442,17 @@ export const paymentOrders = pgTable('payment_orders', {
   status: text('status').notNull().default('pending'), // 'pending' | 'awaiting_review' | 'paid' | 'rejected' | 'waived'
   paymentMethod: text('payment_method').notNull().default('manual_card'), // 'manual_card' | 'free_quota' | 'gateway_pending' | 'admin_waived'
   trackingRef: text('tracking_ref'),
+  // Gateway authority/ref are kept separately from trackingRef so a
+  // card-to-card tracking code submitted earlier is never overwritten
+  // (and can never be silently reused on another order).
+  gatewayAuthority: text('gateway_authority'),
+  gatewayRefId: text('gateway_ref_id'),
   payerCardLast4: text('payer_card_last4'),
   payerName: text('payer_name'),
   receiptImageUrl: text('receipt_image_url'),
+  // SHA-256 of the receipt image data URL: blocks reusing the same
+  // receipt screenshot across orders (even with a different code).
+  receiptImageHash: text('receipt_image_hash'),
   trackingAttempts: integer('tracking_attempts').notNull().default(0),
   adminNote: text('admin_note'),
   paidAt: timestamp('paid_at'),
@@ -454,6 +462,8 @@ export const paymentOrders = pgTable('payment_orders', {
   index('payment_orders_status_created_idx').on(table.status, table.createdAt),
   index('payment_orders_listing_idx').on(table.listingId),
   index('payment_orders_rental_request_idx').on(table.rentalRequestId),
+  index('payment_orders_gateway_authority_idx').on(table.gatewayAuthority),
+  index('payment_orders_receipt_hash_idx').on(table.receiptImageHash),
 ]);
 
 // SMS notification audit log (tracks Melipayamak deliveries & queued reminders)
