@@ -128,6 +128,7 @@ async function ListingDetailPageSsr({ params }: { params: Params }) {
               <img
                 src={images[0]}
                 alt={listing.title}
+                style={{ aspectRatio: '100 / 80' }}
                 className="aspect-[100/80] w-full rounded-3xl border border-[var(--app-border)] object-cover"
               />
               {images.length > 1 && (
@@ -138,6 +139,7 @@ async function ListingDetailPageSsr({ params }: { params: Params }) {
                       src={src}
                       alt={`${listing.title} - تصویر ${i + 2}`}
                       loading="lazy"
+                      style={{ aspectRatio: '100 / 80' }}
                       className="aspect-[100/80] w-full rounded-xl border border-[var(--app-border)] object-cover"
                     />
                   ))}

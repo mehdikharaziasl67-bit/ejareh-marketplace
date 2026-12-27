@@ -14,10 +14,13 @@ import {
   DEFAULT_RENTAL_COMMISSION_PERCENT,
   MAX_PELLE_DAYS,
   computeCappedPromotionEnd,
+  computeRenewalExpiry,
+  getCappedRenewalDays,
   getJalaliYearMonthKey,
   getQuotaEndsAt,
   getRemainingListingFreeCount,
   getRemainingPromotionFreeCount,
+  getRemainingUserFreeRenewCount,
   isListingEligibleForActivePromotion,
   isWithinQuotaDays,
 } from '../lib/billingPolicy.ts';
@@ -659,8 +662,12 @@ export async function createPromotionOrPackageOrder(
     let freeQuotaApplied = false;
 
     // Enforce admin-configurable free-quota policies atomically inside the transaction:
-    //   1) listing_fee: free within freeListingDays (max count 0 = unlimited in window).
-    //   2) pelle / ladder / urgent / renew: free per listing up to configured count within configured days.
+    //   1) listing_fee: free up to `freeListingMaxCount` listings per user (default 1:
+    //      only the first listing is free; count 0 = legacy unlimited within freeListingDays).
+    //   2) pelle: free up to configured count per USER within configured days.
+    //   3) renew: free up to configured count per USER in total (default 1, on one
+    //      listing), extension capped at 30 days when the order settles.
+    //   4) ladder / urgent: free per listing up to configured count within configured days.
     //      (Rows are locked with FOR UPDATE to prevent concurrent double-claims.)
     if (input.orderType === 'listing_fee') {
       await tx.select({ id: users.id }).from(users).where(eq(users.id, userId)).for('update');
@@ -720,18 +727,43 @@ export async function createPromotionOrPackageOrder(
           freeQuotaApplied = true;
         }
       }
+    } else if (input.orderType === 'renew' && listingRow) {
+      // Free renewal is USER-wide (not per listing): the user gets
+      // `freeRenewCount` free renewals in total (default: exactly one, on a
+      // single listing of their choice). Every further renewal is paid.
+      // The extension itself is capped at 30 days when the order settles.
+      const maxCount = Math.max(0, Math.floor(Number(settings.freeRenewCount) || 0));
+      if (maxCount > 0) {
+        await tx.select({ id: users.id }).from(users).where(eq(users.id, userId)).for('update');
+        const [usedRows] = await tx
+          .select({ total: count() })
+          .from(paymentOrders)
+          .where(
+            and(
+              eq(paymentOrders.userId, userId),
+              eq(paymentOrders.orderType, 'renew'),
+              eq(paymentOrders.paymentMethod, 'free_quota'),
+              isNull(paymentOrders.couponCode),
+              inArray(paymentOrders.status, ['paid', 'waived']),
+            ),
+          );
+
+        const q = getRemainingUserFreeRenewCount({
+          maxCountPerUser: maxCount,
+          usedCountForUser: Number(usedRows?.total ?? 0),
+        });
+        if (q.eligible) {
+          freeQuotaApplied = true;
+        }
+      }
     } else if (
       listingRow &&
-      (input.orderType === 'ladder' ||
-        input.orderType === 'urgent' ||
-        input.orderType === 'renew')
+      (input.orderType === 'ladder' || input.orderType === 'urgent')
     ) {
       const quotaConfig =
         input.orderType === 'ladder'
           ? { days: settings.freeLadderDays, maxCount: settings.freeLadderCount }
-          : input.orderType === 'urgent'
-          ? { days: settings.freeUrgentDays, maxCount: settings.freeUrgentCount }
-          : { days: settings.freeRenewDays, maxCount: settings.freeRenewCount };
+          : { days: settings.freeUrgentDays, maxCount: settings.freeUrgentCount };
 
       if (quotaConfig.maxCount > 0 && quotaConfig.days > 0) {
         const [lockedListing] = await tx
@@ -1150,6 +1182,9 @@ async function applyPaidOrderEffectsTx(
   const pelleDays = Math.max(1, Math.min(MAX_PELLE_DAYS, settings.pelleDays || DEFAULT_PELLE_DAYS));
   const now = new Date();
   const expiry = new Date(now.getTime() + validityDays * 86_400_000);
+  // A renewal (free or paid) may extend a listing by at most 30 days.
+  const renewalDays = getCappedRenewalDays(validityDays);
+  const renewalExpiry = computeRenewalExpiry(now, validityDays);
 
   if (order.orderType === 'listing_fee' && order.listingId) {
     const [existingListing] = await tx
@@ -1324,7 +1359,7 @@ async function applyPaidOrderEffectsTx(
   } else if (order.orderType === 'renew' && order.listingId) {
     const [l] = await tx
       .update(listings)
-      .set({ status: 'active', expiresAt: expiry, expiryReminderSentAt: null, updatedAt: now })
+      .set({ status: 'active', expiresAt: renewalExpiry, expiryReminderSentAt: null, updatedAt: now })
       .where(eq(listings.id, order.listingId))
       .returning({ title: listings.title });
     if (l) {
@@ -1335,15 +1370,15 @@ async function applyPaidOrderEffectsTx(
           ? `آگهی «${l.title}» به‌صورت رایگان تمدید شد`
           : `آگهی «${l.title}» تمدید شد`,
         description: isFreeQuota
-          ? `اعتبار آگهی شما با استفاده از سهمیه رایگان به مدت ${validityDays.toLocaleString('fa-IR')} روز دیگر تمدید شد.`
-          : `اعتبار آگهی شما به مدت ${validityDays.toLocaleString('fa-IR')} روز دیگر تمدید شد.`,
+          ? `اعتبار آگهی شما با استفاده از سهمیه رایگان به مدت ${renewalDays.toLocaleString('fa-IR')} روز دیگر تمدید شد.`
+          : `اعتبار آگهی شما به مدت ${renewalDays.toLocaleString('fa-IR')} روز دیگر تمدید شد.`,
         type: 'system',
       });
       pendingSms.push({
         userId: order.userId,
         listingId: order.listingId,
         eventType: 'promotion_applied',
-        message: `اجاره: آگهی «${l.title.slice(0, 45)}» به مدت ${validityDays.toLocaleString('fa-IR')} روز تمدید شد.`,
+        message: `اجاره: آگهی «${l.title.slice(0, 45)}» به مدت ${renewalDays.toLocaleString('fa-IR')} روز تمدید شد.`,
         patternArgs: [l.title.slice(0, 45), 'تمدید شد'],
       });
     }
@@ -1641,7 +1676,12 @@ export async function getUserOrdersAndListings(userId: number) {
     usedFreeListingCount,
     now,
   });
-  const freeListingEndsAt = getQuotaEndsAt(u?.createdAt, settings.freeListingDays);
+  // Count-based free listing (maxCount > 0) has no signup-window end date;
+  // the legacy unlimited mode (maxCount = 0) still reports its window end.
+  const freeListingEndsAt =
+    settings.freeListingMaxCount > 0
+      ? null
+      : getQuotaEndsAt(u?.createdAt, settings.freeListingDays);
   // Free pelle is USER-wide: a user with multiple listings can only use
   // the free pelle quota for one listing (or up to configured total per user).
   const usedFreePelleTotalCount = orderRows.filter(
@@ -1670,7 +1710,15 @@ export async function getUserOrdersAndListings(userId: number) {
   };
   const usedLadderMap = countUsedPromoByListing('ladder');
   const usedUrgentMap = countUsedPromoByListing('urgent');
-  const usedRenewMap = countUsedPromoByListing('renew');
+  // Free renewal is USER-wide: one shared remaining count for every listing
+  // (default: exactly one free renewal per user, on a single listing).
+  const usedFreeRenewTotalCount = orderRows.filter(
+    (o) => o.orderType === 'renew' && isFreeQuotaOrder(o),
+  ).length;
+  const userRenewQuota = getRemainingUserFreeRenewCount({
+    maxCountPerUser: settings.freeRenewCount,
+    usedCountForUser: usedFreeRenewTotalCount,
+  });
 
   return {
     monetizationPlan: u?.monetizationPlan ?? 'free',
@@ -1727,13 +1775,7 @@ export async function getUserOrdersAndListings(userId: number) {
         usedCountForListing: usedUrgentMap.get(l.id) ?? 0,
         now,
       });
-      const renewQ = getRemainingPromotionFreeCount({
-        userCreatedAt: u?.createdAt,
-        days: settings.freeRenewDays,
-        maxCountPerListing: settings.freeRenewCount,
-        usedCountForListing: usedRenewMap.get(l.id) ?? 0,
-        now,
-      });
+      const renewQ = userRenewQuota;
       return {
         id: String(l.id),
         title: l.title,

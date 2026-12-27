@@ -810,8 +810,8 @@ export const BillingAndPromotionPanel: React.FC<BillingAndPromotionPanelProps> =
                 {billing.freeListingEligible
                   ? billing.freeListingRemaining === null
                     ? `ثبت آگهی رایگان فعال${billing.freeListingUntil ? ` تا ${billing.freeListingUntil}` : ''} (نامحدود در بازه)`
-                    : `ثبت آگهی رایگان فعال (${toPersianDigits(billing.freeListingRemaining ?? 0)} عدد باقی‌مانده${billing.freeListingUntil ? ` تا ${billing.freeListingUntil}` : ''})`
-                  : 'سهمیه ثبت آگهی رایگان در دسترس نیست'}
+                    : `ثبت آگهی رایگان فعال (${toPersianDigits(billing.freeListingRemaining ?? 0)} عدد باقی‌مانده؛ فقط اولین آگهی رایگان است و بقیه با هزینه ثبت)`
+                  : 'سهمیه ثبت آگهی رایگان شما استفاده شده است؛ آگهی‌های بعدی با هزینه ثبت منتشر می‌شوند'}
               </strong>
             </span>
             <span className="text-slate-300 dark:text-slate-700">|</span>

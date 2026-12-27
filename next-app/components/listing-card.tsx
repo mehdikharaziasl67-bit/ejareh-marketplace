@@ -12,7 +12,10 @@ export function ListingCard({ listing }: { listing: MarketplaceListing }) {
       href={`/listing/${listing.id}`}
       className="group block overflow-hidden rounded-2xl border border-[var(--app-border)] bg-[var(--app-surface)] shadow-sm transition hover:shadow-md"
     >
-      <div className="aspect-[100/80] w-full overflow-hidden bg-slate-100 dark:bg-slate-800">
+      <div
+        style={{ aspectRatio: '100 / 80' }}
+        className="aspect-[100/80] w-full overflow-hidden bg-slate-100 dark:bg-slate-800"
+      >
         {image ? (
           <img
             src={image}

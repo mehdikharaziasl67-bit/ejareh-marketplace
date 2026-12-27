@@ -88,6 +88,7 @@ export const ListingMedia: React.FC<ListingMediaProps> = ({
   if (src && !failed) {
     return (
       <div
+        style={{ aspectRatio: '100 / 80' }}
         className={`relative overflow-hidden aspect-[100/80] bg-slate-200 dark:bg-slate-800 ${className}`}
       >
         <img
@@ -109,6 +110,7 @@ export const ListingMedia: React.FC<ListingMediaProps> = ({
 
   return (
     <div
+      style={{ aspectRatio: '100 / 80' }}
       className={`relative overflow-hidden aspect-[100/80] bg-gradient-to-br ${config.bg} flex flex-col items-center justify-center p-6 select-none ${className}`}
       role="img"
       aria-label={alt}

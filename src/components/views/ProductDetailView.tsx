@@ -405,7 +405,10 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
         <div className={`${compactMobile ? '' : 'lg:col-span-7 xl:col-span-8'} space-y-8`}>
           {/* Gallery */}
           <div className="space-y-3">
-            <div className="relative aspect-[100/80] w-full rounded-2xl overflow-hidden border border-[#E2E8F0] dark:border-[#1E293B] group">
+            <div
+              style={{ aspectRatio: '100 / 80' }}
+              className="relative aspect-[100/80] w-full rounded-2xl overflow-hidden border border-[#E2E8F0] dark:border-[#1E293B] group"
+            >
               <ListingMedia
                 src={gallery[activeImageIdx]}
                 alt={listing.title}

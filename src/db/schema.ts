@@ -402,7 +402,7 @@ export const monetizationSettings = pgTable('monetization_settings', {
   welcomeCreditAmount: integer('welcome_credit_amount').notNull().default(0),
   firstListingFree: boolean('first_listing_free').notNull().default(false),
   freeListingDays: integer('free_listing_days').notNull().default(30),
-  freeListingMaxCount: integer('free_listing_max_count').notNull().default(0), // 0 = unlimited within freeListingDays
+  freeListingMaxCount: integer('free_listing_max_count').notNull().default(1), // free listings per user (default: only the first); 0 = unlimited within freeListingDays (legacy)
   freePelleDays: integer('free_pelle_days').notNull().default(365),
   freePellePerListingCount: integer('free_pelle_per_listing_count').notNull().default(1),
   freeLadderDays: integer('free_ladder_days').notNull().default(365),
@@ -410,7 +410,7 @@ export const monetizationSettings = pgTable('monetization_settings', {
   freeUrgentDays: integer('free_urgent_days').notNull().default(365),
   freeUrgentCount: integer('free_urgent_count').notNull().default(0),
   freeRenewDays: integer('free_renew_days').notNull().default(365),
-  freeRenewCount: integer('free_renew_count').notNull().default(0),
+  freeRenewCount: integer('free_renew_count').notNull().default(1), // free renewals per user (default: once, on one listing); 0 = paid
   freeApprovedRentalsPerMonth: integer('free_approved_rentals_per_month').notNull().default(5),
   rentalCommissionPercent: real('rental_commission_percent').notNull().default(3),
   requirePaymentBeforePublish: boolean('require_payment_before_publish').notNull().default(true),
