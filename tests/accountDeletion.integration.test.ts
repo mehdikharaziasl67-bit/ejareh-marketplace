@@ -75,7 +75,7 @@ async function insertSession(userId: number): Promise<string> {
 }
 
 async function insertCategory(): Promise<string> {
-  const id = `test-cat-${stamp}`;
+  const id = `test-cat-${stamp}-${randomInt(0, 1_000_000_000)}`;
   await db.insert(categories).values({ id, name: 'دسته تست حذف حساب', shortName: 'تست' });
   createdCategoryIds.push(id);
   return id;
