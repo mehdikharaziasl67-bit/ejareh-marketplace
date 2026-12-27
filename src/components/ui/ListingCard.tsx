@@ -262,7 +262,7 @@ export const ListingCard: React.FC<ListingCardProps> = ({
   return (
     <article
       onClick={() => onSelect(listing.id)}
-      className={`group flex flex-col h-full rounded-2xl border overflow-hidden transition-all duration-200 hover:-translate-y-0.5 cursor-pointer ${cardSurface}`}
+      className={`group flex flex-col rounded-2xl border overflow-hidden transition-all duration-200 hover:-translate-y-0.5 cursor-pointer ${cardSurface}`}
     >
       <div
         style={{ aspectRatio: '100 / 80' }}
