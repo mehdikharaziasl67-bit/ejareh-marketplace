@@ -4,12 +4,19 @@ import { getJalaliParts } from '../utils/jalali.ts';
  * Billing & free-quota policy helpers (pure functions, unit-tested).
  * Defaults match the initial policy, while all windows, counts & rates can be
  * changed at any time by the admin from /admin -> Settings:
- *   - New listing (listing_fee): free for `freeListingDays` days from signup,
- *     up to `freeListingMaxCount` listings (0 = unlimited within window).
+ *   - New listing (listing_fee): the FIRST listing is free once per user
+ *     (`freeListingMaxCount` = 1 by default, count-based with no signup
+ *     window). Setting the count to 0 restores the legacy behaviour:
+ *     unlimited free listings within `freeListingDays` days from signup.
+ *     Every listing beyond the free count pays the registration fee.
  *   - Pelle (pelle): free up to `freePellePerListingCount` times per USER
  *     across all their listings within `freePelleDays` days from signup
  *     (default: 1 time in first year, usable on one listing of choice).
- *   - Ladder / Urgent / Renew: paid by default (count 0), configurable by admin.
+ *   - Renewal (renew): free ONCE per user on a single listing of their
+ *     choice (`freeRenewCount` = 1 by default, user-wide count). Every
+ *     renewal — free or paid — extends the listing by at most
+ *     `MAX_RENEWAL_DAYS` (30) days; further renewals are paid.
+ *   - Ladder / Urgent: paid by default (count 0), configurable by admin.
  *   - Rental approval commission: each listing gets `freeApprovedRentalsPerMonth`
  *     free approved rentals per Jalali month (default: 5). From the next approval
  *     onward, the owner must pay `rentalCommissionPercent`% of the rental fee
@@ -38,15 +45,20 @@ export interface FreeQuotaPolicy {
 
 export const DEFAULT_FREE_QUOTA_POLICY: FreeQuotaPolicy = {
   freeListingDays: FREE_LISTING_WINDOW_DAYS,
-  freeListingMaxCount: 0,
+  // Exactly one free listing per user by default; further listings are paid.
+  freeListingMaxCount: 1,
   freePelleDays: FREE_PELLE_WINDOW_DAYS,
   freePellePerListingCount: 1,
   freeLadderDays: 365,
   freeLadderCount: 0,
   freeUrgentDays: 365,
   freeUrgentCount: 0,
+  // Legacy signup-window field kept for settings compatibility; the free
+  // renewal quota itself is a user-wide once-only count (see
+  // getRemainingUserFreeRenewCount) with a 30-day extension cap.
   freeRenewDays: 365,
-  freeRenewCount: 0,
+  // Exactly one free renewal per user (on one listing) by default.
+  freeRenewCount: 1,
 };
 
 function toValidDate(raw: Date | string | null | undefined): Date | null {
@@ -120,16 +132,49 @@ export function getRemainingListingFreeCount(input: {
   usedFreeListingCount: number;
   now?: Date;
 }): { eligible: boolean; remaining: number | null } {
+  const maxCount = Math.max(0, Math.floor(Number(input.freeListingMaxCount) || 0));
+  const used = Math.max(0, Math.floor(Number(input.usedFreeListingCount) || 0));
+  if (maxCount > 0) {
+    // Count-based quota (default: exactly one free listing per user):
+    // eligible until the user has used their free listings, regardless of
+    // the signup window. Listings beyond the count pay the registration fee.
+    const remaining = Math.max(0, maxCount - used);
+    return { eligible: remaining > 0, remaining };
+  }
+  // Legacy mode (maxCount = 0): unlimited free listings within the window.
   if (!isWithinQuotaDays(input.userCreatedAt, input.freeListingDays, input.now ?? new Date())) {
     return { eligible: false, remaining: 0 };
   }
-  const maxCount = Math.max(0, Math.floor(Number(input.freeListingMaxCount) || 0));
-  if (maxCount === 0) {
-    return { eligible: true, remaining: null }; // unlimited within window
-  }
-  const used = Math.max(0, Math.floor(Number(input.usedFreeListingCount) || 0));
+  return { eligible: true, remaining: null };
+}
+
+/** Hard cap for a single renewal extension: never more than 30 days. */
+export const MAX_RENEWAL_DAYS = 30;
+
+/**
+ * Free renewal quota is USER-wide (not per listing): by default a user gets
+ * exactly one free renewal, usable on a single listing of their choice.
+ * Further renewals are paid. There is no signup-window condition.
+ */
+export function getRemainingUserFreeRenewCount(input: {
+  maxCountPerUser: number;
+  usedCountForUser: number;
+}): { eligible: boolean; remaining: number } {
+  const maxCount = Math.max(0, Math.floor(Number(input.maxCountPerUser) || 0));
+  const used = Math.max(0, Math.floor(Number(input.usedCountForUser) || 0));
   const remaining = Math.max(0, maxCount - used);
   return { eligible: remaining > 0, remaining };
+}
+
+/** Caps any renewal extension at MAX_RENEWAL_DAYS (30). */
+export function getCappedRenewalDays(validityDays: number): number {
+  const days = Math.floor(Number(validityDays) || 30);
+  return Math.min(MAX_RENEWAL_DAYS, Math.max(1, days));
+}
+
+/** Expiry produced by a renewal starting now: at most 30 days ahead. */
+export function computeRenewalExpiry(now: Date, validityDays: number): Date {
+  return new Date(now.getTime() + getCappedRenewalDays(validityDays) * MS_PER_DAY);
 }
 
 export function getRemainingPromotionFreeCount(input: {

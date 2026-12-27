@@ -907,7 +907,7 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                       مدیریت سهمیه‌های رایگان (قابل تغییر در هر زمان)
                     </h4>
                     <p className="text-[11px] text-slate-500 mt-0.5">
-                      بازه زمانی بر اساس روز پس از عضویت کاربر محاسبه می‌شود (عدد ۰ = غیرفعال). برای سقف ثبت آگهی، مقدار ۰ یعنی نامحدود در طول بازه.
+                      بازه زمانی بر اساس روز پس از عضویت کاربر محاسبه می‌شود (عدد ۰ = غیرفعال). ثبت رایگان آگهی بر اساس تعداد برای هر کاربر است (پیش‌فرض: فقط اولین آگهی؛ ۰ یعنی نامحدود در طول بازه). تمدید رایگان نیز به‌ازای هر کاربر فقط یک بار (روی یکی از آگهی‌ها) است و هر تمدید حداکثر ۳۰ روز طول می‌کشد.
                     </p>
                   </div>
                 </div>
@@ -939,10 +939,10 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                         countLabel: 'تعداد برای هر آگهی (۰ = پولی)',
                       },
                       {
-                        title: 'تمدید رایگان (به‌ازای هر آگهی)',
+                        title: 'تمدید رایگان (به‌ازای هر کاربر)',
                         daysKey: 'freeRenewDays',
                         countKey: 'freeRenewCount',
-                        countLabel: 'تعداد برای هر آگهی (۰ = پولی)',
+                        countLabel: 'تعداد کل برای هر کاربر (۰ = پولی)',
                       },
                     ] as const
                   ).map((q) => (
@@ -952,6 +952,16 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                     >
                       <strong className="block text-[#0F766E] dark:text-[#2DD4BF]">{q.title}</strong>
                       <div className="grid grid-cols-2 gap-2">
+                        {q.daysKey === 'freeRenewDays' ? (
+                          <div className="space-y-1">
+                            <span className="text-[11px] text-slate-600 dark:text-slate-300 block">
+                              مدت هر تمدید
+                            </span>
+                            <p className="flex h-9 items-center text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                              حداکثر ۳۰ روز (ثابت)
+                            </p>
+                          </div>
+                        ) : (
                         <label className="space-y-1">
                           <span className="text-[11px] text-slate-600 dark:text-slate-300 block">
                             بازه اعتبار (روز)
@@ -975,6 +985,7 @@ export const AdminConsoleView: React.FC<AdminConsoleViewProps> = ({
                             className="w-full h-9 px-2.5 rounded-lg bg-white dark:bg-slate-900 border border-[#CBD5E1] dark:border-slate-700 outline-none tabular-nums focus:border-[#14B8A6]"
                           />
                         </label>
+                        )}
                         <label className="space-y-1">
                           <span className="text-[11px] text-slate-600 dark:text-slate-300 block">
                             {q.countLabel}

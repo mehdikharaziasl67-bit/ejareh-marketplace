@@ -7,13 +7,17 @@ import {
   FREE_LISTING_WINDOW_DAYS,
   FREE_PELLE_WINDOW_DAYS,
   MAX_PELLE_DAYS,
+  MAX_RENEWAL_DAYS,
   computeCappedPromotionEnd,
+  computeRenewalExpiry,
   evaluateRentalApprovalCommission,
   getFreeListingEndsAt,
   getFreePelleEndsAt,
   getJalaliYearMonthKey,
+  getCappedRenewalDays,
   getRemainingListingFreeCount,
   getRemainingPromotionFreeCount,
+  getRemainingUserFreeRenewCount,
   isFreePelleEligible,
   isListingEligibleForActivePromotion,
   isWithinFirstMonth,
@@ -145,6 +149,8 @@ describe('billingPolicy', () => {
       }),
       { eligible: false, remaining: 0 }
     );
+    // Count-based mode (maxCount > 0) ignores the signup window entirely:
+    // the free listings remain until the count is used up, whenever that is.
     assert.deepEqual(
       getRemainingListingFreeCount({
         userCreatedAt: signup,
@@ -153,7 +159,63 @@ describe('billingPolicy', () => {
         usedFreeListingCount: 0,
         now: inside,
       }),
+      { eligible: true, remaining: 10 }
+    );
+  });
+
+  test('only the first listing is free by default; later listings are paid', () => {
+    const longAfterSignup = new Date(signup.getTime() + 400 * DAY_MS);
+    // Not used yet -> the single free listing is still available, even long
+    // after signup (no signup-window condition in count mode).
+    assert.deepEqual(
+      getRemainingListingFreeCount({
+        userCreatedAt: signup,
+        freeListingDays: 30,
+        freeListingMaxCount: 1,
+        usedFreeListingCount: 0,
+        now: longAfterSignup,
+      }),
+      { eligible: true, remaining: 1 }
+    );
+    // Already used -> no more free listings, registration fee applies.
+    assert.deepEqual(
+      getRemainingListingFreeCount({
+        userCreatedAt: signup,
+        freeListingDays: 30,
+        freeListingMaxCount: 1,
+        usedFreeListingCount: 1,
+        now: longAfterSignup,
+      }),
       { eligible: false, remaining: 0 }
+    );
+  });
+
+  test('free renewal is once per user and any renewal is capped at 30 days', () => {
+    assert.deepEqual(
+      getRemainingUserFreeRenewCount({ maxCountPerUser: 1, usedCountForUser: 0 }),
+      { eligible: true, remaining: 1 }
+    );
+    assert.deepEqual(
+      getRemainingUserFreeRenewCount({ maxCountPerUser: 1, usedCountForUser: 1 }),
+      { eligible: false, remaining: 0 }
+    );
+    assert.deepEqual(
+      getRemainingUserFreeRenewCount({ maxCountPerUser: 0, usedCountForUser: 0 }),
+      { eligible: false, remaining: 0 }
+    );
+
+    assert.equal(MAX_RENEWAL_DAYS, 30);
+    assert.equal(getCappedRenewalDays(90), 30);
+    assert.equal(getCappedRenewalDays(30), 30);
+    assert.equal(getCappedRenewalDays(14), 14);
+    const now = new Date('2026-03-01T00:00:00Z');
+    assert.equal(
+      computeRenewalExpiry(now, 90).getTime() - now.getTime(),
+      30 * DAY_MS
+    );
+    assert.equal(
+      computeRenewalExpiry(now, 7).getTime() - now.getTime(),
+      7 * DAY_MS
     );
   });
 

@@ -15,6 +15,13 @@
       "when": 1798349090714,
       "tag": "0001_noisy_agent_zero",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798354582621,
+      "tag": "0002_abnormal_blue_blade",
+      "breakpoints": true
     }
   ]
 }
