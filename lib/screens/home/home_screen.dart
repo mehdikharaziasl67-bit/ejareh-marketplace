@@ -172,69 +172,67 @@ class _HomeScreenState extends State<HomeScreen> {
 
     return Scaffold(
       body: SafeArea(
-        child: RefreshIndicator(
-          onRefresh: () async {
-            await market.load(refresh: true);
-            await notifications.load();
-          },
-          child: CustomScrollView(
-            slivers: [
-              // ---------- نوار بالا ----------
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-                  child: const Row(
-                    children: [
-                      Text('اجاره', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w900, color: Color(0xFF0F766E))),
-                    ],
-                  ),
-                ),
+        child: Column(
+          children: [
+            // ---------- نوار بالا و جستجو (ثابت در بالای صفحه) ----------
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+              child: const Row(
+                children: [
+                  Text('اجاره', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w900, color: Color(0xFF0F766E))),
+                ],
               ),
-              // ---------- جستجوی اصلی ----------
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          controller: _queryController,
-                          textInputAction: TextInputAction.search,
-                          onSubmitted: (v) {
-                            market.setQuery(v);
-                            _openSearch();
-                          },
-                          decoration: InputDecoration(
-                            hintText: 'جستجوی آگهی، کالا یا شهر…',
-                            prefixIcon: const Icon(Icons.search),
-                            suffixIcon: _queryController.text.isNotEmpty
-                                ? IconButton(icon: const Icon(Icons.clear), onPressed: () { _queryController.clear(); market.setQuery(''); })
-                                : null,
-                            isDense: true,
-                          ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 6, 16, 8),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _queryController,
+                      textInputAction: TextInputAction.search,
+                      onSubmitted: (v) {
+                        market.setQuery(v);
+                        _openSearch();
+                      },
+                      decoration: InputDecoration(
+                        hintText: 'جستجوی آگهی، کالا یا شهر…',
+                        prefixIcon: const Icon(Icons.search),
+                        suffixIcon: _queryController.text.isNotEmpty
+                            ? IconButton(icon: const Icon(Icons.clear), onPressed: () { _queryController.clear(); market.setQuery(''); })
+                            : null,
+                        isDense: true,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Material(
+                    color: scheme.surfaceContainerHighest,
+                    borderRadius: BorderRadius.circular(14),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(14),
+                      onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const NotificationsScreen())),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                        child: Badge(
+                          isLabelVisible: notifications.unreadCount > 0,
+                          label: Text(notifications.unreadCount.toString()),
+                          child: const Icon(Icons.notifications_none_rounded),
                         ),
                       ),
-                      const SizedBox(width: 8),
-                      Material(
-                        color: scheme.surfaceContainerHighest,
-                        borderRadius: BorderRadius.circular(14),
-                        child: InkWell(
-                          borderRadius: BorderRadius.circular(14),
-                          onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const NotificationsScreen())),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-                            child: Badge(
-                              isLabelVisible: notifications.unreadCount > 0,
-                              label: Text(notifications.unreadCount.toString()),
-                              child: const Icon(Icons.notifications_none_rounded),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
+                    ),
                   ),
-                ),
+                ],
               ),
+            ),
+            Expanded(
+              child: RefreshIndicator(
+                onRefresh: () async {
+                  await market.load(refresh: true);
+                  await notifications.load();
+                },
+                child: CustomScrollView(
+                  slivers: [
               // ---------- انتخاب موقعیت (مخفی‌شونده هنگام اسکرول به پایین) ----------
               SliverAppBar(
                 floating: true,
@@ -408,8 +406,11 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                 ),
               const SliverToBoxAdapter(child: SizedBox(height: 28)),
-            ],
-          ),
+                  ],
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );
