@@ -335,6 +335,10 @@ class _ListingDetailScreenState extends State<ListingDetailScreen> {
                             ),
                             FilledButton.tonalIcon(
                               onPressed: _startingChat ? null : _startChat,
+                              style: FilledButton.styleFrom(
+                                minimumSize: const Size(0, 40),
+                                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                              ),
                               icon: _startingChat
                                   ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2))
                                   : const Icon(Icons.chat_bubble_outline_rounded, size: 17),
