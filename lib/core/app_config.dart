@@ -9,7 +9,7 @@
 ///      flutter build appbundle --release --dart-define=API_BASE_URL=https://api.yourdomain.ir
 const String kApiBaseUrl = String.fromEnvironment(
   'API_BASE_URL',
-  defaultValue: 'http://10.0.2.2:4000',
+  defaultValue: 'http://192.168.0.114:3000',
 );
 
 /// حالت دمو / تست آفلاین (بدون نیاز به روشن کردن بک‌اند Node.js یا دیتابیس).
