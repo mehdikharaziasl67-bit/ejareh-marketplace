@@ -368,31 +368,6 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                   ),
                 ),
-              // ---------- شهرهای محبوب ----------
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 22, 16, 8),
-                  child: const SectionHeader(title: 'شهرهای محبوب'),
-                ),
-              ),
-              SliverToBoxAdapter(
-                child: SizedBox(
-                  height: 38,
-                  child: ListView(
-                    scrollDirection: Axis.horizontal,
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    children: popularCities
-                        .map((city) => Padding(
-                              padding: const EdgeInsets.only(left: 8),
-                              child: ActionChip(
-                                label: Text(city),
-                                onPressed: () => _openSearch(city: city),
-                              ),
-                            ))
-                        .toList(),
-                  ),
-                ),
-              ),
               const SliverToBoxAdapter(child: SizedBox(height: 28)),
             ],
           ),
