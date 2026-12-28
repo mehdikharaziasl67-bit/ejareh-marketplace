@@ -434,56 +434,6 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 }
 
-class _TrustItem extends StatelessWidget {
-  final IconData icon;
-  final String text;
-  const _TrustItem({required this.icon, required this.text});
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(icon, size: 18, color: const Color(0xFF0F766E)),
-        const SizedBox(height: 3),
-        Text(text, textAlign: TextAlign.center, style: const TextStyle(fontSize: 8.5, fontWeight: FontWeight.w600, color: Color(0xFF115E59))),
-      ],
-    );
-  }
-}
-
-/// انتخابگر استان/شهر گروه‌بندی‌شده
-class _CityButton extends StatelessWidget {
-  final ValueChanged<String> onPicked;
-  const _CityButton({required this.onPicked});
-
-  Future<void> _open(BuildContext context) async {
-    final city = await showModalBottomSheet<String>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      builder: (sheetContext) => const _ProvinceCityPicker(),
-    );
-    if (city != null) onPicked(city);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: Theme.of(context).colorScheme.surfaceContainerHighest,
-      borderRadius: BorderRadius.circular(14),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(14),
-        onTap: () => _open(context),
-        child: const Padding(
-          padding: EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-          child: Icon(Icons.location_city_rounded),
-        ),
-      ),
-    );
-  }
-}
-
 class _ProvinceCityPicker extends StatefulWidget {
   const _ProvinceCityPicker();
 
