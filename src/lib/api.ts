@@ -21,9 +21,17 @@ const CSRF_HEADER_NAME = 'X-Requested-With';
 const CSRF_HEADER_VALUE = 'Ejareh-Web';
 
 const API_TIMEOUT_MS = 30_000;
+// Local development: the first request also pays the framework's
+// cold-compile time (Turbopack/Vite on a slow disk can exceed 30s while
+// several routes compile back-to-back), which aborted the initial
+// marketplace load with a spurious "slow connection" error. Production
+// bundles have NODE_ENV replaced at build time and keep the strict 30s.
+const API_TIMEOUT_DEV_MS = 90_000;
+const DEFAULT_API_TIMEOUT_MS =
+  process.env.NODE_ENV === 'development' ? API_TIMEOUT_DEV_MS : API_TIMEOUT_MS;
 
 /**AbortSignal with a timeout, forwarding any caller-provided abort. */
-function createTimeoutSignal(callerSignal: AbortSignal | null | undefined, timeoutMs = API_TIMEOUT_MS) {
+function createTimeoutSignal(callerSignal: AbortSignal | null | undefined, timeoutMs = DEFAULT_API_TIMEOUT_MS) {
   const controller = new AbortController();
   let timedOut = false;
   const timer = setTimeout(() => {
@@ -50,7 +58,7 @@ function createTimeoutSignal(callerSignal: AbortSignal | null | undefined, timeo
 async function fetchWithTimeout(
   input: RequestInfo | URL,
   init: RequestInit = {},
-  timeoutMs = API_TIMEOUT_MS
+  timeoutMs = DEFAULT_API_TIMEOUT_MS
 ): Promise<Response> {
   const timeout = createTimeoutSignal(init.signal, timeoutMs);
   try {
