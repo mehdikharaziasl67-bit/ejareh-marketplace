@@ -167,7 +167,7 @@ CREATE TABLE "monetization_settings" (
 	"pro_package_price" bigint DEFAULT 290000 NOT NULL,
 	"agency_package_price" bigint DEFAULT 690000 NOT NULL,
 	"listing_validity_days" integer DEFAULT 30 NOT NULL,
-	"reminder_days_before_expiry" integer DEFAULT 3 NOT NULL,
+	"reminder_days_before_expiry" integer DEFAULT 4 NOT NULL,
 	"sms_notifications_enabled" boolean DEFAULT false NOT NULL,
 	"welcome_credit_amount" integer DEFAULT 0 NOT NULL,
 	"first_listing_free" boolean DEFAULT false NOT NULL,

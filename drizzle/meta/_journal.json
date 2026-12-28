@@ -43,6 +43,13 @@
       "when": 1798382796417,
       "tag": "0005_payment_security_columns",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798440101027,
+      "tag": "0006_reminder_four_days_before_expiry",
+      "breakpoints": true
     }
   ]
 }

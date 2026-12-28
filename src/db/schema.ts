@@ -399,7 +399,7 @@ export const monetizationSettings = pgTable('monetization_settings', {
   proPackagePrice: bigint('pro_package_price', { mode: 'number' }).notNull().default(290000),
   agencyPackagePrice: bigint('agency_package_price', { mode: 'number' }).notNull().default(690000),
   listingValidityDays: integer('listing_validity_days').notNull().default(30),
-  reminderDaysBeforeExpiry: integer('reminder_days_before_expiry').notNull().default(3),
+  reminderDaysBeforeExpiry: integer('reminder_days_before_expiry').notNull().default(4),
   smsNotificationsEnabled: boolean('sms_notifications_enabled').notNull().default(false),
   welcomeCreditAmount: integer('welcome_credit_amount').notNull().default(0),
   firstListingFree: boolean('first_listing_free').notNull().default(false),

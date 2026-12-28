@@ -459,6 +459,38 @@ async function main() {
       );
     }
 
+    // یادآوری انقضا (۴ روز مانده): اعلان درون‌برنامه‌ای مالک، فقط یک‌بار در هر دوره اعتبار
+    await db.update(listings).set({
+      status: 'active',
+      expiresAt: new Date(Date.now() + 2 * 86_400_000),
+      expiryReminderSentAt: null,
+    }).where(eq(listings.id, createdId));
+    const reminderAdmin = await createSession('seed:owner-admin');
+    const countExpiryReminders = async () => {
+      const me = await get('/api/me', renter.cookie);
+      const list = Array.isArray(me.body?.notifications) ? me.body.notifications : [];
+      return list.filter((n: any) => String(n.title ?? '').includes('یادآوری تمدید آگهی')).length;
+    };
+    const reminderRun = reminderAdmin
+      ? await send('POST', '/api/admin/sms/send-renewal-reminders', {}, reminderAdmin.cookie)
+      : null;
+    check(
+      'یادآوری تمدید: sweeper آگهی نزدیک انقضا را یادآوری می‌کند',
+      reminderRun?.status === 200 && Number(reminderRun.body?.reminded ?? 0) >= 1,
+      `status=${reminderRun?.status ?? '-'} reminded=${reminderRun?.body?.reminded ?? '-'}`
+    );
+    const remindersAfterFirstRun = await countExpiryReminders();
+    if (reminderAdmin) {
+      await send('POST', '/api/admin/sms/send-renewal-reminders', {}, reminderAdmin.cookie);
+      await revokeSession(reminderAdmin.cookie);
+    }
+    const remindersAfterSecondRun = await countExpiryReminders();
+    check(
+      'یادآوری تمدید: اعلان مالک ثبت شد و در اجرای دوم تکرار نشد',
+      remindersAfterFirstRun >= 1 && remindersAfterSecondRun === remindersAfterFirstRun,
+      `first=${remindersAfterFirstRun} second=${remindersAfterSecondRun}`
+    );
+
     const del = await send('DELETE', `/api/listings/${createdId}`, {}, renter.cookie);
     check('DELETE /api/listings/:id (حذف)', del.status === 200 && del.body?.deleted === true);
   }

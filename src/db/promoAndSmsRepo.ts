@@ -283,7 +283,7 @@ export async function sendPreExpiryRenewalReminders(): Promise<{
   reminded: number;
 }> {
   const settings = await getSettingsRowSafe();
-  const daysBefore = Math.max(1, Math.min(14, settings?.reminderDaysBeforeExpiry ?? 3));
+  const daysBefore = Math.max(1, Math.min(14, settings?.reminderDaysBeforeExpiry ?? 4));
   const now = new Date();
   const windowEnd = new Date(now.getTime() + daysBefore * 86_400_000);
 
@@ -321,7 +321,7 @@ export async function sendPreExpiryRenewalReminders(): Promise<{
     await db.insert(notifications).values({
       userId: item.ownerId,
       title: `یادآوری تمدید آگهی (${faDays} روز مانده)`,
-      description: `اعتبار آگهی «${item.title}» تا ${expiryDateFa} است. برای جلوگیری از حذف موقت، از بخش «مالی و ارتقا» آن را تمدید کنید.`,
+      description: `اعتبار آگهی «${item.title}» ${faDays} روز دیگر (${expiryDateFa}) تمام می‌شود. برای اینکه آگهی از نتایج جستجو خارج نشود و اجاره را از دست ندهید، از بخش «صورتحساب و ارتقای آگهی» — حتی با موجودی کیف پول — آن را تمدید کنید.`,
       type: 'system',
     });
 
