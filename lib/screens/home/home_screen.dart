@@ -141,18 +141,9 @@ class _HomeScreenState extends State<HomeScreen> {
               SliverToBoxAdapter(
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-                  child: Row(
+                  child: const Row(
                     children: [
-                      const Text('اجاره', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w900, color: Color(0xFF0F766E))),
-                      const Spacer(),
-                      IconButton(
-                        onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const NotificationsScreen())),
-                        icon: Badge(
-                          isLabelVisible: notifications.unreadCount > 0,
-                          label: Text(notifications.unreadCount.toString()),
-                          child: const Icon(Icons.notifications_none_rounded),
-                        ),
-                      ),
+                      Text('اجاره', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w900, color: Color(0xFF0F766E))),
                     ],
                   ),
                 ),
@@ -182,7 +173,22 @@ class _HomeScreenState extends State<HomeScreen> {
                         ),
                       ),
                       const SizedBox(width: 8),
-                      _CityButton(onPicked: (city) => _openSearch(city: city)),
+                      Material(
+                        color: scheme.surfaceContainerHighest,
+                        borderRadius: BorderRadius.circular(14),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(14),
+                          onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const NotificationsScreen())),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                            child: Badge(
+                              isLabelVisible: notifications.unreadCount > 0,
+                              label: Text(notifications.unreadCount.toString()),
+                              child: const Icon(Icons.notifications_none_rounded),
+                            ),
+                          ),
+                        ),
+                      ),
                     ],
                   ),
                 ),
