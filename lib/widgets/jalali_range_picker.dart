@@ -269,6 +269,10 @@ class _JalaliRangeSheetState extends State<_JalaliRangeSheet> {
               const SizedBox(width: 8),
               FilledButton(
                 onPressed: _start == null ? null : () => Navigator.of(context).pop(JalaliDateRange(start: _start, end: _end)),
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size(88, 44),
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                ),
                 child: const Text('تایید'),
               ),
             ],
