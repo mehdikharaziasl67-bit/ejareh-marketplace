@@ -106,38 +106,50 @@ class _ChatScreenState extends State<ChatScreen> {
                     itemBuilder: (context, i) {
                       final m = messages[i];
                       final mine = m.isMine(myId);
-                      return Align(
-                        alignment: mine ? Alignment.centerLeft : Alignment.centerRight,
-                        child: Container(
-                          margin: const EdgeInsets.symmetric(vertical: 3),
-                          padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
-                          constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.75),
-                          decoration: BoxDecoration(
-                            color: mine ? scheme.primary : scheme.surfaceContainerHighest,
-                            borderRadius: BorderRadius.only(
-                              topLeft: const Radius.circular(14),
-                              topRight: const Radius.circular(14),
-                              bottomLeft: mine ? const Radius.circular(2) : const Radius.circular(14),
-                              bottomRight: mine ? const Radius.circular(14) : const Radius.circular(2),
+                      final dt = _parseLocal(m.createdAt);
+                      final prevDt = i > 0 ? _parseLocal(messages[i - 1].createdAt) : null;
+                      final showDateSeparator = dt != null &&
+                          (prevDt == null ||
+                              !JalaliDate.fromGregorian(dt).isSameDay(JalaliDate.fromGregorian(prevDt)));
+
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (showDateSeparator) _buildDateSeparator(dt, scheme),
+                          Align(
+                            alignment: mine ? Alignment.centerLeft : Alignment.centerRight,
+                            child: Container(
+                              margin: const EdgeInsets.symmetric(vertical: 3),
+                              padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
+                              constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.75),
+                              decoration: BoxDecoration(
+                                color: mine ? scheme.primary : scheme.surfaceContainerHighest,
+                                borderRadius: BorderRadius.only(
+                                  topLeft: const Radius.circular(14),
+                                  topRight: const Radius.circular(14),
+                                  bottomLeft: mine ? const Radius.circular(2) : const Radius.circular(14),
+                                  bottomRight: mine ? const Radius.circular(14) : const Radius.circular(2),
+                                ),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.end,
+                                children: [
+                                  if (m.imageUrl != null && m.imageUrl!.isNotEmpty) ...[
+                                    ClipRRect(
+                                      borderRadius: BorderRadius.circular(8),
+                                      child: AppImage(imageUrl: m.imageUrl!, width: 180, height: 120, fit: BoxFit.cover),
+                                    ),
+                                    const SizedBox(height: 4),
+                                  ],
+                                  if (m.text.isNotEmpty)
+                                    Text(m.text, style: TextStyle(fontSize: 13, height: 1.8, color: mine ? scheme.onPrimary : scheme.onSurface)),
+                                  const SizedBox(height: 2),
+                                  Text(_timeOnly(dt), style: TextStyle(fontSize: 9, color: mine ? scheme.onPrimary.withValues(alpha: 0.75) : scheme.onSurfaceVariant)),
+                                ],
+                              ),
                             ),
                           ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.end,
-                            children: [
-                              if (m.imageUrl != null && m.imageUrl!.isNotEmpty) ...[
-                                ClipRRect(
-                                  borderRadius: BorderRadius.circular(8),
-                                  child: AppImage(imageUrl: m.imageUrl!, width: 180, height: 120, fit: BoxFit.cover),
-                                ),
-                                const SizedBox(height: 4),
-                              ],
-                              if (m.text.isNotEmpty)
-                                Text(m.text, style: TextStyle(fontSize: 13, height: 1.8, color: mine ? scheme.onPrimary : scheme.onSurface)),
-                              const SizedBox(height: 2),
-                              Text(m.timestampLabel ?? _time(m.createdAt), style: TextStyle(fontSize: 8.5, color: mine ? scheme.onPrimary.withValues(alpha: 0.75) : scheme.onSurfaceVariant)),
-                            ],
-                          ),
-                        ),
+                        ],
                       );
                     },
                   ),
@@ -178,9 +190,42 @@ class _ChatScreenState extends State<ChatScreen> {
     );
   }
 
-  String _time(String? iso) {
-    final dt = iso == null ? null : DateTime.tryParse(iso)?.toLocal();
+  DateTime? _parseLocal(String? iso) {
+    if (iso == null || iso.isEmpty) return null;
+    return DateTime.tryParse(iso)?.toLocal();
+  }
+
+  String _timeOnly(DateTime? dt) {
     if (dt == null) return '';
-    return '${toPersianDigits(dt.hour.toString().padLeft(2, '0'))}:${toPersianDigits(dt.minute.toString().padLeft(2, '0'))} • ${JalaliDate.fromGregorian(dt).toMediumString()}';
+    return '${toPersianDigits(dt.hour.toString().padLeft(2, '0'))}:${toPersianDigits(dt.minute.toString().padLeft(2, '0'))}';
+  }
+
+  String _dateLabel(DateTime dt) {
+    final jalali = JalaliDate.fromGregorian(dt);
+    final today = JalaliDate.fromGregorian(DateTime.now());
+    final daysDiff = today.differenceInDays(jalali);
+    if (daysDiff > 90) {
+      return toPersianDigits(jalali.toMediumString());
+    }
+    return toPersianDigits('${jalali.day} ${JalaliDate.monthNames[jalali.month - 1]}');
+  }
+
+  Widget _buildDateSeparator(DateTime dt, ColorScheme scheme) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 10),
+      child: Center(
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+          decoration: BoxDecoration(
+            color: scheme.surfaceContainerHighest.withValues(alpha: 0.8),
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Text(
+            _dateLabel(dt),
+            style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600, color: scheme.onSurfaceVariant),
+          ),
+        ),
+      ),
+    );
   }
 }
