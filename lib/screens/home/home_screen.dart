@@ -113,10 +113,6 @@ class _HomeScreenState extends State<HomeScreen> {
                       const Text('اجاره', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w900, color: Color(0xFF0F766E))),
                       const Spacer(),
                       IconButton(
-                        onPressed: () => context.read<ThemeProvider>().toggle(),
-                        icon: Icon(Theme.of(context).brightness == Brightness.dark ? Icons.light_mode_outlined : Icons.dark_mode_outlined),
-                      ),
-                      IconButton(
                         onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const NotificationsScreen())),
                         icon: Badge(
                           isLabelVisible: notifications.unreadCount > 0,
