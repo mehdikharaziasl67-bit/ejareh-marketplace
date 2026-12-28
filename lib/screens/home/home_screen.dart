@@ -1,4 +1,8 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:http/http.dart' as http;
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -53,8 +57,46 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _restoreCity() async {
     final prefs = await SharedPreferences.getInstance();
     final saved = prefs.getString(_cityPrefKey);
-    if (mounted && saved != null && saved.isNotEmpty) {
-      setState(() => _selectedCity = saved);
+    if (saved != null && saved.isNotEmpty) {
+      if (mounted) setState(() => _selectedCity = saved);
+      return;
+    }
+    await _detectCityFromGps();
+  }
+
+  Future<void> _detectCityFromGps() async {
+    try {
+      final enabled = await Geolocator.isLocationServiceEnabled();
+      if (!enabled) return;
+      var permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied) {
+        permission = await Geolocator.requestPermission();
+      }
+      if (permission == LocationPermission.denied ||
+          permission == LocationPermission.deniedForever) {
+        return;
+      }
+      final pos = await Geolocator.getCurrentPosition(
+        desiredAccuracy: LocationAccuracy.low,
+        timeLimit: const Duration(seconds: 6),
+      );
+      final uri = Uri.parse(
+        'https://nominatim.openstreetmap.org/reverse?format=json&lat=${pos.latitude}&lon=${pos.longitude}&accept-language=fa',
+      );
+      final res = await http
+          .get(uri, headers: const {'User-Agent': 'ejareh-marketplace-app'})
+          .timeout(const Duration(seconds: 5));
+      if (res.statusCode != 200) return;
+      final data = jsonDecode(res.body) as Map<String, dynamic>;
+      final addr = data['address'] as Map<String, dynamic>?;
+      final detected = (addr?['city'] ?? addr?['town'] ?? addr?['county'] ?? addr?['state'])
+          ?.toString()
+          .trim();
+      if (detected != null && detected.isNotEmpty && mounted) {
+        await _setSelectedCity(detected);
+      }
+    } catch (_) {
+      // اگر GPS خاموش یا اینترنت در دسترس نباشد، حالت «همه شهرها» فعال می‌ماند
     }
   }
 
@@ -228,7 +270,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                   style: TextStyle(fontSize: 13, fontFamily: 'Vazirmatn', color: scheme.onSurface),
                                   children: [
                                     TextSpan(
-                                      text: 'موقعیت: ',
+                                      text: 'شهر فعال: ',
                                       style: TextStyle(color: scheme.onSurfaceVariant, fontWeight: FontWeight.w500),
                                     ),
                                     TextSpan(
