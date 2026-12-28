@@ -51,6 +51,11 @@ class EjarehApp extends StatelessWidget {
           debugShowCheckedModeBanner: false,
           locale: const Locale('fa'),
           supportedLocales: const [Locale('fa'), Locale('en')],
+          localizationsDelegates: const [
+            GlobalMaterialLocalizations.delegate,
+            GlobalWidgetsLocalizations.delegate,
+            GlobalCupertinoLocalizations.delegate,
+          ],
           theme: EjarehTheme.light(),
           darkTheme: EjarehTheme.dark(),
           themeMode: theme.mode,
