@@ -458,7 +458,11 @@ class _NewestListingRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final cover = listing.primaryImage;
+    final cover = listing.images.isNotEmpty ? listing.images.first : null;
+    final location = [listing.province, listing.city, listing.neighborhood]
+        .whereType<String>()
+        .where((s) => s.isNotEmpty)
+        .join('، ');
 
     return InkWell(
       onTap: onTap,
@@ -501,7 +505,7 @@ class _NewestListingRow extends StatelessWidget {
                       const SizedBox(width: 3),
                       Expanded(
                         child: Text(
-                          listing.locationLabel,
+                          location,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(fontSize: 10.5, color: scheme.onSurfaceVariant),
