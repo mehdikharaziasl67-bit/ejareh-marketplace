@@ -281,16 +281,6 @@ class _HomeScreenState extends State<HomeScreen> {
                                 ),
                               ),
                             ),
-                            if (_selectedCity != null)
-                              IconButton(
-                                visualDensity: VisualDensity.compact,
-                                padding: EdgeInsets.zero,
-                                constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
-                                onPressed: () => _setSelectedCity(null),
-                                icon: Icon(Icons.close_rounded, size: 18, color: scheme.onSurfaceVariant),
-                              ),
-                            const SizedBox(width: 4),
-                            Icon(Icons.keyboard_arrow_down_rounded, size: 20, color: scheme.primary),
                           ],
                         ),
                       ),
