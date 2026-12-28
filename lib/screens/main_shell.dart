@@ -58,7 +58,7 @@ class _MainShellState extends State<MainShell> {
                 _navItem(1, Icons.search_rounded, Icons.search_rounded, 'جستجو', scheme, weight: 2),
                 Expanded(child: _centerCta(scheme)),
                 _navItem(3, Icons.chat_bubble_outline_rounded, Icons.chat_bubble_rounded, 'پیام‌ها', scheme, badge: unread, weight: 2),
-                Expanded(child: _navItem(4, Icons.person_outline_rounded, Icons.person_rounded, 'حساب من', scheme)),
+                _navItem(4, Icons.person_outline_rounded, Icons.person_rounded, 'حساب من', scheme),
               ],
             ),
           ),
