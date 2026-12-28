@@ -393,34 +393,6 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                 ),
               ),
-              // ---------- راهنمای اجاره ----------
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 22, 16, 8),
-                  child: const SectionHeader(title: 'راهنمای اجاره'),
-                ),
-              ),
-              if (_guides == null)
-                const SliverToBoxAdapter(child: Padding(padding: EdgeInsets.symmetric(horizontal: 16), child: LoadingSkeleton(count: 1, height: 64)))
-              else
-                SliverList(
-                  delegate: SliverChildBuilderDelegate(
-                    (context, i) {
-                      final guide = _guides![i];
-                      return Card(
-                        margin: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                        child: ListTile(
-                          leading: const Icon(Icons.menu_book_outlined, color: Color(0xFF0F766E)),
-                          title: Text(guide.title, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
-                          subtitle: guide.summary != null
-                              ? Text(guide.summary!, style: const TextStyle(fontSize: 11, height: 1.7))
-                              : null,
-                        ),
-                      );
-                    },
-                    childCount: _guides!.length,
-                  ),
-                ),
               const SliverToBoxAdapter(child: SizedBox(height: 28)),
             ],
           ),

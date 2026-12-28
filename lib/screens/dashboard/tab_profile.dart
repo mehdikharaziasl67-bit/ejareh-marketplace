@@ -9,6 +9,7 @@ import '../../providers/auth_provider.dart';
 import '../../providers/theme_provider.dart';
 import '../../widgets/confirm_dialog.dart';
 import '../../widgets/section_header.dart';
+import '../legal/guide_screen.dart';
 import '../legal/privacy_policy_screen.dart';
 
 class TabProfile extends StatefulWidget {
@@ -221,6 +222,14 @@ class _TabProfileState extends State<TabProfile> {
 
         // ---------- قوانین و خروج ----------
         const SectionHeader(title: 'نشست و امنیت'),
+        OutlinedButton.icon(
+          onPressed: () => Navigator.of(context).push(
+            MaterialPageRoute(builder: (_) => const GuideScreen()),
+          ),
+          icon: const Icon(Icons.menu_book_outlined),
+          label: const Text('راهنمای اجاره'),
+        ),
+        const SizedBox(height: 8),
         OutlinedButton.icon(
           onPressed: () => Navigator.of(context).push(
             MaterialPageRoute(builder: (_) => const PrivacyPolicyScreen()),
