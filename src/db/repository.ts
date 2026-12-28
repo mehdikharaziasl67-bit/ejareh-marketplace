@@ -27,11 +27,17 @@ import {
   DEFAULT_RENTAL_COMMISSION_PERCENT,
   MAX_LISTING_OWNER_EDITS,
   evaluateRentalApprovalCommission,
+  resolveRentalCommissionPercent,
   isPrePublishListingStatus,
   getJalaliYearMonthKey,
   getRemainingListingFreeCount,
 } from '../lib/billingPolicy.ts';
-import { getMonetizationSettingsRow, isIdentityBlacklisted, makeOrderCode } from './trustAndRevenueRepo.ts';
+import {
+  ensureRenterCommissionInvoice,
+  getMonetizationSettingsRow,
+  isIdentityBlacklisted,
+  makeOrderCode,
+} from './trustAndRevenueRepo.ts';
 import { getBlacklistRejectionMessage } from '../lib/session.ts';
 
 /** Thrown when an owner tries to edit a listing beyond the per-listing edit cap. */
@@ -1768,6 +1774,7 @@ export async function getUserRequestsAndNotifications(userId: number) {
                 title: listings.title,
                 images: listings.images,
                 guaranteeType: listings.guaranteeType,
+                ownerId: listings.ownerId,
               })
               .from(listings)
               .where(inArray(listings.id, listingIds))
@@ -1823,6 +1830,10 @@ export async function getUserRequestsAndNotifications(userId: number) {
       settings.freeApprovedRentalsPerMonth ?? DEFAULT_FREE_APPROVED_RENTALS_PER_MONTH;
     const commissionPercent =
       settings.rentalCommissionPercent ?? DEFAULT_RENTAL_COMMISSION_PERCENT;
+    // Free approved-rental quota is per OWNER across all their listings.
+    const ownerMonthlyApprovedTotal = listingRows
+      .filter((l) => l.ownerId === userId)
+      .reduce((sum, l) => sum + (monthlyApprovedMap.get(l.id) ?? 0), 0);
 
     const mappedRequests = reqRows.map((r) => {
       const l = listingMap.get(r.listingId);
@@ -1869,9 +1880,13 @@ export async function getUserRequestsAndNotifications(userId: number) {
         commissionOrderCode: r.commissionOrderId
           ? commissionOrderCodeMap.get(r.commissionOrderId) ?? undefined
           : undefined,
+        // Transparent invoice breakdown (rental amount is `rentalFee` above).
+        appliedCommissionPercent: Number(r.commissionPercent ?? 0),
+        renterCommissionAmount: Number(r.renterCommissionAmount ?? 0),
+        renterCommissionPercent: Number(r.renterCommissionPercent ?? 0),
         ...(isOwner
           ? {
-              monthlyApprovedCount: monthlyApprovedMap.get(r.listingId) ?? 0,
+              monthlyApprovedCount: ownerMonthlyApprovedTotal,
               freeMonthlyApprovedLimit,
               commissionPercent,
             }
@@ -1936,37 +1951,79 @@ export async function updateRequestStatusAuthorized(
     const periodKey = getJalaliYearMonthKey(now);
 
     const txResult = await db.transaction(async (tx) => {
+      let appliedCommissionPercent: number | null = null;
       if (isOwnerApproving && settings) {
-        await tx
-          .insert(listingMonthlyRentalStats)
-          .values({
-            listingId: existing.listingId,
-            periodKey,
-            approvedCount: 0,
-            updatedAt: now,
-          })
-          .onConflictDoNothing();
-        const [statRow] = await tx
-          .select()
-          .from(listingMonthlyRentalStats)
-          .where(
-            and(
-              eq(listingMonthlyRentalStats.listingId, existing.listingId),
-              eq(listingMonthlyRentalStats.periodKey, periodKey)
+        // Monthly free quota is per OWNER (across all their listings):
+        // lock the owner's own listing stat rows for this Jalali month.
+        let currentApprovedCount = 0;
+        const ownerListingRows = await tx
+          .select({ id: listings.id })
+          .from(listings)
+          .where(eq(listings.ownerId, existing.ownerId));
+        const ownerListingIds = ownerListingRows.map((l) => l.id);
+        if (ownerListingIds.length > 0) {
+          await tx
+            .insert(listingMonthlyRentalStats)
+            .values(
+              ownerListingIds.map((listingId) => ({
+                listingId,
+                periodKey,
+                approvedCount: 0,
+                updatedAt: now,
+              }))
             )
-          )
-          .for('update');
-        const currentApprovedCount = Number(statRow?.approvedCount ?? 0);
+            .onConflictDoNothing();
+          await tx
+            .select({ id: listingMonthlyRentalStats.id })
+            .from(listingMonthlyRentalStats)
+            .where(
+              and(
+                inArray(listingMonthlyRentalStats.listingId, ownerListingIds),
+                eq(listingMonthlyRentalStats.periodKey, periodKey)
+              )
+            )
+            .for('update');
+          const [currentStatRow] = await tx
+            .select({
+              approvedCount: sql<number>`COALESCE(SUM(${listingMonthlyRentalStats.approvedCount}), 0)`,
+            })
+            .from(listingMonthlyRentalStats)
+            .where(
+              and(
+                inArray(listingMonthlyRentalStats.listingId, ownerListingIds),
+                eq(listingMonthlyRentalStats.periodKey, periodKey)
+              )
+            );
+          currentApprovedCount = Number(currentStatRow?.approvedCount ?? 0);
+        }
         const alreadySettled =
           existing.commissionStatus === 'paid' || existing.commissionStatus === 'waived';
 
         if (!alreadySettled) {
+          // Effective percent: discounted plan percent for active
+          // Pro/Agency owners when configured, otherwise the standard one.
+          const [ownerRow] = await tx
+            .select({
+              monetizationPlan: users.monetizationPlan,
+              planExpiresAt: users.planExpiresAt,
+            })
+            .from(users)
+            .where(eq(users.id, existing.ownerId));
+          const effectiveCommissionPercent = resolveRentalCommissionPercent({
+            plan: ownerRow?.monetizationPlan,
+            planExpiresAt: ownerRow?.planExpiresAt ?? null,
+            standardPercent:
+              settings.rentalCommissionPercent ?? DEFAULT_RENTAL_COMMISSION_PERCENT,
+            proPercent: settings.proCommissionPercent ?? null,
+            agencyPercent: settings.agencyCommissionPercent ?? null,
+            now,
+          });
+          appliedCommissionPercent = effectiveCommissionPercent;
           const evalResult = evaluateRentalApprovalCommission({
             currentMonthlyApprovedCount: currentApprovedCount,
             freeApprovedRentalsPerMonth:
               settings.freeApprovedRentalsPerMonth ?? DEFAULT_FREE_APPROVED_RENTALS_PER_MONTH,
-            commissionPercent:
-              settings.rentalCommissionPercent ?? DEFAULT_RENTAL_COMMISSION_PERCENT,
+            commissionPercent: effectiveCommissionPercent,
             rentalFee: Number(existing.rentalFee),
           });
 
@@ -1991,40 +2048,44 @@ export async function updateRequestStatusAuthorized(
               .limit(1);
 
             const order =
-              existingOrder ??
-              (
-                await tx
-                  .insert(paymentOrders)
-                  .values({
-                    orderCode: makeOrderCode(),
-                    userId: existing.ownerId,
-                    listingId: existing.listingId,
-                    rentalRequestId: existing.id,
-                    orderType: 'rental_commission',
-                    amount: evalResult.commissionAmount,
-                    discountAmount: 0,
-                    status: 'pending',
-                    paymentMethod: 'manual_card',
-                  })
-                  .returning()
-              )[0];
+              existingOrder &&
+              existingOrder.userId === existing.ownerId &&
+              Number(existingOrder.amount) === evalResult.commissionAmount
+                ? existingOrder
+                : (
+                    await tx
+                      .insert(paymentOrders)
+                      .values({
+                        orderCode: makeOrderCode(),
+                        userId: existing.ownerId,
+                        listingId: existing.listingId,
+                        rentalRequestId: existing.id,
+                        orderType: 'rental_commission',
+                        amount: evalResult.commissionAmount,
+                        discountAmount: 0,
+                        status: 'pending',
+                        paymentMethod: 'manual_card',
+                      })
+                      .returning()
+                  )[0];
 
             await tx
               .update(rentalRequests)
               .set({
                 commissionAmount: Number(order.amount),
+                commissionPercent: evalResult.commissionPercent,
                 commissionStatus: 'pending_payment',
                 commissionOrderId: order.id,
                 updatedAt: now,
               })
               .where(eq(rentalRequests.id, requestId));
 
-            if (!existingOrder) {
+            if (order !== existingOrder) {
               await tx.insert(notifications).values({
                 userId: existing.ownerId,
                 title: `پرداخت کارمزد تأیید اجاره «${listingTitle}» لازم است`,
                 description:
-                  `سهمیه رایگان تأیید اجاره این آگهی در این ماه (${evalResult.freeMonthlyLimit.toLocaleString('fa-IR')} مورد) تکمیل شده است. ` +
+                  `سهمیه رایگان تأیید اجاره این ماه شما (${evalResult.freeMonthlyLimit.toLocaleString('fa-IR')} مورد) تکمیل شده است. ` +
                   `برای تأیید درخواست ${existing.startDateLabel} تا ${existing.endDateLabel}، کارمزد ${evalResult.commissionPercent.toLocaleString('fa-IR')}٪ مبلغ اجاره (${Number(order.amount).toLocaleString('fa-IR')} تومان) را پرداخت کنید. کد سفارش: ${order.orderCode}`,
                 type: 'payment',
               });
@@ -2073,6 +2134,32 @@ export async function updateRequestStatusAuthorized(
               eq(listingMonthlyRentalStats.periodKey, periodKey)
             )
           );
+
+        // Transparent invoice snapshot: record the owner percent actually
+        // applied (also for free-quota approvals where the amount is 0).
+        if (appliedCommissionPercent !== null) {
+          await tx
+            .update(rentalRequests)
+            .set({ commissionPercent: appliedCommissionPercent, updatedAt: now })
+            .where(eq(rentalRequests.id, requestId));
+        }
+
+        // Optional renter-side share (default 0%): invoiced transparently
+        // in the renter's billing without gating the approval above.
+        await ensureRenterCommissionInvoice(
+          tx,
+          {
+            id: existing.id,
+            listingId: existing.listingId,
+            renterId: existing.renterId,
+            rentalFee: Number(existing.rentalFee),
+            startDateLabel: existing.startDateLabel,
+            endDateLabel: existing.endDateLabel,
+            renterCommissionOrderId: existing.renterCommissionOrderId ?? null,
+          },
+          settings?.renterCommissionPercent ?? 0,
+          now
+        );
       }
 
       if (nextStatus === 'پایان‌یافته') {
@@ -2105,7 +2192,7 @@ export async function updateRequestStatusAuthorized(
     if (txResult.kind === 'commission_required') {
       throw new RentalCommissionRequiredError({
         message:
-          `سهمیه رایگان تأیید اجاره این آگهی در این ماه (${txResult.freeMonthlyLimit.toLocaleString('fa-IR')} مورد) تکمیل شده است. ` +
+          `سهمیه رایگان تأیید اجاره این ماه شما (${txResult.freeMonthlyLimit.toLocaleString('fa-IR')} مورد) تکمیل شده است. ` +
           `برای اجازه تأیید اجاره، ابتدا کارمزد ${txResult.commissionPercent.toLocaleString('fa-IR')}٪ مبلغ اجاره (${txResult.commissionAmount.toLocaleString('fa-IR')} تومان) را پرداخت کنید.`,
         orderId: txResult.orderId,
         orderCode: txResult.orderCode,

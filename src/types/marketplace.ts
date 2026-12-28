@@ -283,6 +283,11 @@ export interface RentalRequest {
   monthlyApprovedCount?: number;
   freeMonthlyApprovedLimit?: number;
   commissionPercent?: number;
+  /** Owner commission percent actually applied for this rental (snapshot). */
+  appliedCommissionPercent?: number;
+  /** Optional renter-side share (default 0% = free) shown in the invoice breakdown. */
+  renterCommissionAmount?: number;
+  renterCommissionPercent?: number;
 }
 
 export interface MessageItem {
@@ -370,6 +375,8 @@ export interface MonetizationSettings {
   renewFee: number;
   proPackagePrice: number;
   agencyPackagePrice: number;
+  proPackageListings?: number;
+  agencyPackageListings?: number;
   listingValidityDays: number;
   reminderDaysBeforeExpiry?: number;
   smsNotificationsEnabled?: boolean;
@@ -387,6 +394,12 @@ export interface MonetizationSettings {
   freeRenewCount?: number;
   freeApprovedRentalsPerMonth?: number;
   rentalCommissionPercent?: number;
+  /** Optional renter-side share percent (default 0 = free for renters). */
+  renterCommissionPercent?: number;
+  /** Discounted owner percent for active Pro plan holders (null = standard). */
+  proCommissionPercent?: number | null;
+  /** Discounted owner percent for active Agency plan holders (null = standard). */
+  agencyCommissionPercent?: number | null;
   requirePaymentBeforePublish: boolean;
   requireAdminApproval?: boolean;
   autoApproveVerifiedUsers?: boolean;

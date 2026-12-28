@@ -63,8 +63,8 @@ const ORDER_TYPE_LABEL: Record<PaymentOrder['orderType'], string> = {
   pelle: 'پله آگهی (ثابت در بالا)',
   urgent: 'نشان فوری (۷ روزه)',
   renew: 'تمدید اعتبار آگهی',
-  package_pro: 'بسته حرفه‌ای (۱۰ آگهی)',
-  package_agency: 'بسته املاک و فروشگاه (۳۵ آگهی)',
+  package_pro: 'بسته حرفه‌ای',
+  package_agency: 'بسته املاک و فروشگاه',
   rental_commission: 'کارمزد تأیید درخواست اجاره',
   wallet_topup: 'شارژ کیف پول',
 };
@@ -79,8 +79,8 @@ const ORDER_STATUS_LABEL: Record<PaymentOrder['status'], { text: string; cls: st
 
 const PLAN_LABEL: Record<string, string> = {
   free: 'عادی (رایگان)',
-  pro: 'حرفه‌ای (۱۰ آگهی)',
-  agency: 'املاک و فروشگاه (۳۵ آگهی)',
+  pro: 'حرفه‌ای',
+  agency: 'املاک و فروشگاه',
 };
 
 async function compressReceiptFile(file: File): Promise<string> {
@@ -1008,7 +1008,7 @@ export const BillingAndPromotionPanel: React.FC<BillingAndPromotionPanelProps> =
             <div className="space-y-2">
               <div className="flex items-center gap-2 font-bold">
                 <PackageCheck className="w-5 h-5 text-[#0F766E] dark:text-[#2DD4BF]" />
-                <span>بسته حرفه‌ای ۱۰ آگهی</span>
+                <span>بسته حرفه‌ای {toPersianDigits(settings?.proPackageListings ?? 10)} آگهی</span>
               </div>
               <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
                 مناسب صاحبان تجهیزات عکاسی، ابزارآلات و خودرو که به‌طور مرتب چند آگهی هم‌زمان منتشر می‌کنند.
@@ -1031,7 +1031,7 @@ export const BillingAndPromotionPanel: React.FC<BillingAndPromotionPanelProps> =
             <div className="space-y-2">
               <div className="flex items-center gap-2 font-bold">
                 <Building2 className="w-5 h-5 text-[#0F766E] dark:text-[#2DD4BF]" />
-                <span>بسته املاک و فروشگاه ۳۵ آگهی</span>
+                <span>بسته املاک و فروشگاه {toPersianDigits(settings?.agencyPackageListings ?? 35)} آگهی</span>
               </div>
               <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
                 مناسب مشاورین املاک، اقامتگاه‌داران و فروشگاه‌های اجاره کالا با بیشترین صرفه اقتصادی.

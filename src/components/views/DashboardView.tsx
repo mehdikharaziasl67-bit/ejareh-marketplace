@@ -805,7 +805,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                                 {toPersianDigits(req.freeMonthlyApprovedLimit ?? 5)}
                                 {(req.monthlyApprovedCount ?? 0) >= (req.freeMonthlyApprovedLimit ?? 5) &&
                                 (req.commissionPercent ?? 0) > 0
-                                  ? ` (کارمزد ${toPersianDigits(req.commissionPercent ?? 3)}٪)`
+                                  ? ` (کارمزد ${toPersianDigits(req.commissionPercent ?? 5)}٪)`
                                   : ' (رایگان)'}
                               </span>
                             )}
@@ -815,7 +815,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                             (req.commissionAmount ?? 0) > 0 && (
                               <div className="mt-1.5 inline-flex flex-wrap items-center gap-2 px-2.5 py-1.5 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300 text-[11px] tabular-nums">
                                 <span>
-                                  کارمزد تأیید اجاره: <strong>{formatToman(req.commissionAmount ?? 0)}</strong> (در انتظار پرداخت)
+                                  کارمزد تأیید اجاره: <strong>{formatToman(req.commissionAmount ?? 0)}</strong> (
+                                  {toPersianDigits(req.appliedCommissionPercent ?? req.commissionPercent ?? 5)}٪ از{' '}
+                                  {formatToman(req.rentalFee)}، در انتظار پرداخت)
+                                </span>
+                                <span className="text-slate-500 dark:text-slate-400">
+                                  سهم اجاره‌گیرنده:{' '}
+                                  {(req.renterCommissionAmount ?? 0) > 0
+                                    ? `${formatToman(req.renterCommissionAmount ?? 0)} (${toPersianDigits(req.renterCommissionPercent ?? 0)}٪)`
+                                    : `${toPersianDigits(req.renterCommissionPercent ?? 0)}٪ (رایگان)`}
                                 </span>
                                 {req.commissionOrderCode && onOpenOrderPayment && (
                                   <button
@@ -826,6 +834,17 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                                     پرداخت کارمزد
                                   </button>
                                 )}
+                              </div>
+                            )}
+                          {role === 'renter' &&
+                            req.status !== 'در انتظار تایید' &&
+                            req.status !== 'لغو شده' && (
+                              <div className="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                                صورت‌حساب اجاره: <strong>{formatToman(req.rentalFee)}</strong> · سهم کارمزد
+                                اجاره‌گیرنده:{' '}
+                                {(req.renterCommissionAmount ?? 0) > 0
+                                  ? `${formatToman(req.renterCommissionAmount ?? 0)} (${toPersianDigits(req.renterCommissionPercent ?? 0)}٪)`
+                                  : `${toPersianDigits(req.renterCommissionPercent ?? 0)}٪ (رایگان)`}
                               </div>
                             )}
                         </div>
@@ -1577,7 +1596,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                           {toPersianDigits(req.freeMonthlyApprovedLimit ?? 5)}
                           {(req.monthlyApprovedCount ?? 0) >= (req.freeMonthlyApprovedLimit ?? 5) &&
                           (req.commissionPercent ?? 0) > 0
-                            ? ` (کارمزد ${toPersianDigits(req.commissionPercent ?? 3)}٪)`
+                            ? ` (کارمزد ${toPersianDigits(req.commissionPercent ?? 5)}٪)`
                             : ' (رایگان)'}
                         </span>
                       )}
@@ -1588,7 +1607,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         <div className="mt-2 inline-flex flex-wrap items-center gap-2 px-3 py-1.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300 text-xs tabular-nums">
                           <span>
                             برای تأیید این اجاره، کارمزد{' '}
-                            <strong>{formatToman(req.commissionAmount ?? 0)}</strong> را پرداخت کنید.
+                            <strong>{formatToman(req.commissionAmount ?? 0)}</strong> (
+                            {toPersianDigits(req.appliedCommissionPercent ?? req.commissionPercent ?? 5)}٪ از{' '}
+                            {formatToman(req.rentalFee)}) را پرداخت کنید. سهم اجاره‌گیرنده:{' '}
+                            {(req.renterCommissionAmount ?? 0) > 0
+                              ? `${formatToman(req.renterCommissionAmount ?? 0)} (${toPersianDigits(req.renterCommissionPercent ?? 0)}٪)`
+                              : `${toPersianDigits(req.renterCommissionPercent ?? 0)}٪ (رایگان)`}
                           </span>
                           {req.commissionOrderCode && onOpenOrderPayment && (
                             <button
@@ -1606,6 +1630,17 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       (req.commissionAmount ?? 0) > 0 && (
                         <div className="mt-1.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 tabular-nums">
                           کارمزد سایت ({formatToman(req.commissionAmount ?? 0)}) پرداخت شده است.
+                        </div>
+                      )}
+                    {role === 'renter' &&
+                      req.status !== 'در انتظار تایید' &&
+                      req.status !== 'لغو شده' && (
+                        <div className="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                          صورت‌حساب اجاره: <strong>{formatToman(req.rentalFee)}</strong> · سهم کارمزد
+                          اجاره‌گیرنده:{' '}
+                          {(req.renterCommissionAmount ?? 0) > 0
+                            ? `${formatToman(req.renterCommissionAmount ?? 0)} (${toPersianDigits(req.renterCommissionPercent ?? 0)}٪)`
+                            : `${toPersianDigits(req.renterCommissionPercent ?? 0)}٪ (رایگان)`}
                         </div>
                       )}
                   </div>

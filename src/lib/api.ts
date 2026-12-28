@@ -438,7 +438,7 @@ export async function apiUpdateRequestStatus(requestId: string, status: RentalRe
         orderId: String(err.orderId ?? ''),
         orderCode: String(err.orderCode),
         commissionAmount: Number(err.commissionAmount ?? 0),
-        commissionPercent: Number(err.commissionPercent ?? 3),
+        commissionPercent: Number(err.commissionPercent ?? 5),
         monthlyApprovedCount: Number(err.monthlyApprovedCount ?? 0),
         freeMonthlyLimit: Number(err.freeMonthlyLimit ?? 5),
       });
@@ -894,6 +894,9 @@ export interface AdminOverviewPayload {
     approvedAt?: string;
     commissionAmount?: number;
     commissionStatus?: string;
+    commissionPercent?: number;
+    renterCommissionAmount?: number;
+    renterCommissionPercent?: number;
     monthlyApprovedCount?: number;
     freeMonthlyApprovedLimit?: number;
     createdAt: string;

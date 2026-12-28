@@ -491,6 +491,81 @@ async function main() {
       `first=${remindersAfterFirstRun} second=${remindersAfterSecondRun}`
     );
 
+    // مدل درآمد ترکیبی: سهمیه رایگان ماهانه مالک تمام شده (۰) → کارمزد ۵٪ مالک
+    // مسدودکننده تأیید، و سهم اجاره‌گیرنده ۲٪ به‌صورت شفاف در صورت‌حساب او ثبت می‌شود.
+    const commAdmin = await createSession('seed:owner-admin');
+    const commRenter = await createSession('seed:owner-saman');
+    const prevSettings = ((await get('/api/monetization/settings')).body?.settings ?? {}) as any;
+    if (commAdmin) {
+      await send(
+        'PATCH',
+        '/api/admin/settings',
+        { freeApprovedRentalsPerMonth: 0, rentalCommissionPercent: 5, renterCommissionPercent: 2 },
+        commAdmin.cookie
+      );
+    }
+    const commReq = commRenter
+      ? await send(
+          'POST',
+          '/api/requests',
+          { listingId: createdId, startDateLabel: '1405-01-01', endDateLabel: '1405-01-03', days: 2 },
+          commRenter.cookie
+        )
+      : null;
+    const commRequestId = String(commReq?.body?.request?.id ?? '');
+    check(
+      'کارمزد اجاره: ثبت درخواست اجاره توسط اجاره‌گیرنده',
+      commReq?.status === 201 && commRequestId.length > 0,
+      `status=${commReq?.status ?? '-'} id=${commRequestId || '-'}`
+    );
+    const commApprove = commRequestId
+      ? await send('PATCH', `/api/requests/${commRequestId}/status`, { status: 'تایید شده' }, renter.cookie)
+      : null;
+    check(
+      'کارمزد اجاره: سهمیه ماهانه مالک تمام → تأیید بدون پرداخت کارمزد نیست (402، ۵٪)',
+      commApprove?.status === 402 &&
+        commApprove.body?.requiresCommissionPayment === true &&
+        Number(commApprove.body?.commissionPercent) === 5 &&
+        Number(commApprove.body?.commissionAmount) > 0,
+      `status=${commApprove?.status ?? '-'} percent=${commApprove?.body?.commissionPercent ?? '-'} amount=${commApprove?.body?.commissionAmount ?? '-'}`
+    );
+    const commOrderId = String(commApprove?.body?.orderId ?? '');
+    const commReview = commAdmin && commOrderId
+      ? await send('POST', `/api/admin/orders/${commOrderId}/review`, { action: 'approve' }, commAdmin.cookie)
+      : null;
+    check(
+      'کارمزد اجاره: پرداخت کارمزد (تأیید ادمین) اجاره را خودکار تأیید می‌کند',
+      commReview?.status === 200 && commReview.body?.ok === true,
+      `status=${commReview?.status ?? '-'}`
+    );
+    const commMe = commRenter ? await get('/api/me', commRenter.cookie) : null;
+    const commRequest = (Array.isArray(commMe?.body?.requests) ? commMe.body.requests : []).find(
+      (q: any) => String(q.id) === commRequestId
+    );
+    const expectedRenterShare = Math.round(Number(commRequest?.rentalFee ?? 0) * 0.02);
+    check(
+      'کارمزد اجاره: صورت‌حساب شفاف — سهم اجاره‌گیرنده ۲٪ (مبلغ اجاره بدون ودیعه) ثبت شد',
+      commRequest?.status === 'تایید شده' &&
+        Number(commRequest?.renterCommissionPercent) === 2 &&
+        Number(commRequest?.renterCommissionAmount) === expectedRenterShare &&
+        expectedRenterShare > 0,
+      `status=${commRequest?.status ?? '-'} renterPercent=${commRequest?.renterCommissionPercent ?? '-'} renterAmount=${commRequest?.renterCommissionAmount ?? '-'} expected=${expectedRenterShare}`
+    );
+    if (commAdmin) {
+      await send(
+        'PATCH',
+        '/api/admin/settings',
+        {
+          freeApprovedRentalsPerMonth: Number(prevSettings.freeApprovedRentalsPerMonth ?? 5),
+          rentalCommissionPercent: Number(prevSettings.rentalCommissionPercent ?? 5),
+          renterCommissionPercent: Number(prevSettings.renterCommissionPercent ?? 0),
+        },
+        commAdmin.cookie
+      );
+      await revokeSession(commAdmin.cookie);
+    }
+    if (commRenter) await revokeSession(commRenter.cookie);
+
     const del = await send('DELETE', `/api/listings/${createdId}`, {}, renter.cookie);
     check('DELETE /api/listings/:id (حذف)', del.status === 200 && del.body?.deleted === true);
   }

@@ -24,6 +24,7 @@ import {
   getRemainingUserFreeRenewCount,
   isListingEligibleForActivePromotion,
   isWithinQuotaDays,
+  clampCommissionPercent,
   WALLET_TOPUP_MAX,
   WALLET_TOPUP_MIN,
 } from '../lib/billingPolicy.ts';
@@ -59,6 +60,95 @@ import {
 
 type DbTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type PendingSms = Parameters<typeof dispatchSmsNotification>[0];
+
+/**
+ * Idempotently create the optional renter-side commission invoice for an
+ * approved rental. The renter percent defaults to 0 (free), in which case
+ * this is a no-op. The invoice never blocks the approval — it simply
+ * appears in the renter's billing for a transparent breakdown.
+ */
+export async function ensureRenterCommissionInvoice(
+  tx: DbTransaction,
+  request: {
+    id: number;
+    listingId: number;
+    renterId: number;
+    rentalFee: number;
+    startDateLabel: string;
+    endDateLabel: string;
+    renterCommissionOrderId?: number | null;
+  },
+  renterPercent: number,
+  now: Date
+): Promise<void> {
+  const percent = clampCommissionPercent(renterPercent);
+  if (percent <= 0 || request.renterCommissionOrderId) return;
+  const rentalFee = Math.max(0, Math.round(Number(request.rentalFee) || 0));
+  const amount = Math.round((rentalFee * percent) / 100);
+  if (amount <= 0) return;
+
+  const [existing] = await tx
+    .select({ id: paymentOrders.id })
+    .from(paymentOrders)
+    .where(
+      and(
+        eq(paymentOrders.rentalRequestId, request.id),
+        eq(paymentOrders.userId, request.renterId),
+        eq(paymentOrders.orderType, 'rental_commission'),
+        inArray(paymentOrders.status, ['pending', 'awaiting_review', 'paid', 'waived'])
+      )
+    )
+    .limit(1);
+  if (existing) {
+    await tx
+      .update(rentalRequests)
+      .set({
+        renterCommissionAmount: amount,
+        renterCommissionPercent: percent,
+        renterCommissionOrderId: existing.id,
+        updatedAt: now,
+      })
+      .where(eq(rentalRequests.id, request.id));
+    return;
+  }
+
+  const [order] = await tx
+    .insert(paymentOrders)
+    .values({
+      orderCode: makeOrderCode(),
+      userId: request.renterId,
+      listingId: request.listingId,
+      rentalRequestId: request.id,
+      orderType: 'rental_commission',
+      amount,
+      discountAmount: 0,
+      status: 'pending',
+      paymentMethod: 'manual_card',
+    })
+    .returning();
+
+  await tx
+    .update(rentalRequests)
+    .set({
+      renterCommissionAmount: amount,
+      renterCommissionPercent: percent,
+      renterCommissionOrderId: order.id,
+      updatedAt: now,
+    })
+    .where(eq(rentalRequests.id, request.id));
+
+  const [listingRow] = await tx
+    .select({ title: listings.title })
+    .from(listings)
+    .where(eq(listings.id, request.listingId))
+    .limit(1);
+  await tx.insert(notifications).values({
+    userId: request.renterId,
+    title: `سهم کارمزد اجاره «${listingRow?.title ?? 'کالا'}»`,
+    description: `درخواست اجاره «${listingRow?.title ?? 'کالا'}» (${request.startDateLabel} تا ${request.endDateLabel}) تأیید شد. سهم کارمزد اجاره‌گیرنده (${percent.toLocaleString('fa-IR')}٪ مبلغ اجاره) به مبلغ ${amount.toLocaleString('fa-IR')} تومان برای شما ثبت شده است. کد سفارش: ${order.orderCode}`,
+    type: 'payment',
+  });
+}
 
 function isSafeImageUrl(raw: string): boolean {
   const value = raw.trim();
@@ -167,6 +257,8 @@ export async function updateMonetizationSettingsRow(patch: {
   renewFee?: number;
   proPackagePrice?: number;
   agencyPackagePrice?: number;
+  proPackageListings?: number;
+  agencyPackageListings?: number;
   listingValidityDays?: number;
   reminderDaysBeforeExpiry?: number;
   smsNotificationsEnabled?: boolean;
@@ -184,6 +276,9 @@ export async function updateMonetizationSettingsRow(patch: {
   freeRenewCount?: number;
   freeApprovedRentalsPerMonth?: number;
   rentalCommissionPercent?: number;
+  renterCommissionPercent?: number;
+  proCommissionPercent?: number | null;
+  agencyCommissionPercent?: number | null;
   requirePaymentBeforePublish?: boolean;
   requireAdminApproval?: boolean;
   autoApproveVerifiedUsers?: boolean;
@@ -214,6 +309,17 @@ export async function updateMonetizationSettingsRow(patch: {
       ...(patch.proPackagePrice !== undefined ? { proPackagePrice: patch.proPackagePrice } : {}),
       ...(patch.agencyPackagePrice !== undefined
         ? { agencyPackagePrice: patch.agencyPackagePrice }
+        : {}),
+      ...(patch.proPackageListings !== undefined
+        ? { proPackageListings: Math.max(0, Math.min(1000, Math.round(patch.proPackageListings))) }
+        : {}),
+      ...(patch.agencyPackageListings !== undefined
+        ? {
+            agencyPackageListings: Math.max(
+              0,
+              Math.min(1000, Math.round(patch.agencyPackageListings))
+            ),
+          }
         : {}),
       ...(patch.listingValidityDays !== undefined
         ? { listingValidityDays: patch.listingValidityDays }
@@ -272,11 +378,27 @@ export async function updateMonetizationSettingsRow(patch: {
           }
         : {}),
       ...(patch.rentalCommissionPercent !== undefined
+        ? { rentalCommissionPercent: clampCommissionPercent(patch.rentalCommissionPercent) }
+        : {}),
+      ...(patch.renterCommissionPercent !== undefined
+        ? { renterCommissionPercent: clampCommissionPercent(patch.renterCommissionPercent) }
+        : {}),
+      // Plan percents are nullable: explicit null clears the discount
+      // (plan owners fall back to the standard percent).
+      ...(patch.proCommissionPercent !== undefined
         ? {
-            rentalCommissionPercent: Math.max(
-              0,
-              Math.min(100, Number(Number(patch.rentalCommissionPercent).toFixed(2)))
-            ),
+            proCommissionPercent:
+              patch.proCommissionPercent === null
+                ? null
+                : clampCommissionPercent(patch.proCommissionPercent),
+          }
+        : {}),
+      ...(patch.agencyCommissionPercent !== undefined
+        ? {
+            agencyCommissionPercent:
+              patch.agencyCommissionPercent === null
+                ? null
+                : clampCommissionPercent(patch.agencyCommissionPercent),
           }
         : {}),
       ...(patch.requirePaymentBeforePublish !== undefined
@@ -1651,22 +1773,27 @@ async function applyPaidOrderEffectsTx(
       });
     }
   } else if (order.orderType === 'package_pro') {
+    const proListings = Math.max(0, Math.trunc(Number(settings.proPackageListings ?? 10) || 0));
     await tx
       .update(users)
       .set({
         monetizationPlan: 'pro',
         planExpiresAt: new Date(now.getTime() + 30 * 86_400_000),
-        adCreditBalance: sql`${users.adCreditBalance} + 10`,
+        adCreditBalance: sql`${users.adCreditBalance} + ${proListings}`,
         updatedAt: now,
       })
       .where(eq(users.id, order.userId));
   } else if (order.orderType === 'package_agency') {
+    const agencyListings = Math.max(
+      0,
+      Math.trunc(Number(settings.agencyPackageListings ?? 35) || 0)
+    );
     await tx
       .update(users)
       .set({
         monetizationPlan: 'agency',
         planExpiresAt: new Date(now.getTime() + 30 * 86_400_000),
-        adCreditBalance: sql`${users.adCreditBalance} + 35`,
+        adCreditBalance: sql`${users.adCreditBalance} + ${agencyListings}`,
         updatedAt: now,
       })
       .where(eq(users.id, order.userId));
@@ -1692,6 +1819,32 @@ async function applyPaidOrderEffectsTx(
       .where(eq(rentalRequests.id, order.rentalRequestId))
       .limit(1);
     if (!reqRow) return;
+
+    // Renter-side share invoice: paying it never changes the request
+    // status (the owner's approval already happened). It only marks the
+    // renter share as paid in the invoice breakdown.
+    if (order.id === reqRow.renterCommissionOrderId) {
+      await tx
+        .update(rentalRequests)
+        .set({
+          renterCommissionAmount: Number(order.amount),
+          renterCommissionOrderId: order.id,
+          updatedAt: now,
+        })
+        .where(eq(rentalRequests.id, reqRow.id));
+      const [listingRow] = await tx
+        .select({ title: listings.title })
+        .from(listings)
+        .where(eq(listings.id, reqRow.listingId))
+        .limit(1);
+      await tx.insert(notifications).values({
+        userId: reqRow.renterId,
+        title: `سهم کارمزد اجاره «${listingRow?.title ?? 'کالا'}» پرداخت شد`,
+        description: `مبلغ ${Number(order.amount).toLocaleString('fa-IR')} تومان به‌عنوان سهم اجاره‌گیرنده از کارمزد درخواست «${listingRow?.title ?? 'کالا'}» (${reqRow.startDateLabel} تا ${reqRow.endDateLabel}) ثبت شد.`,
+        type: 'payment',
+      });
+      return;
+    }
 
     const commissionStatus = order.status === 'waived' ? 'waived' : 'paid';
     const [listingRow] = await tx
@@ -1759,6 +1912,23 @@ async function applyPaidOrderEffectsTx(
         description: `وضعیت جدید: تایید شده (${reqRow.startDateLabel} تا ${reqRow.endDateLabel}).`,
         type: 'request',
       });
+
+      // Optional renter-side share (default 0%): invoiced transparently
+      // in the renter's billing without gating the approval above.
+      await ensureRenterCommissionInvoice(
+        tx,
+        {
+          id: reqRow.id,
+          listingId: reqRow.listingId,
+          renterId: reqRow.renterId,
+          rentalFee: Number(reqRow.rentalFee),
+          startDateLabel: reqRow.startDateLabel,
+          endDateLabel: reqRow.endDateLabel,
+          renterCommissionOrderId: reqRow.renterCommissionOrderId ?? null,
+        },
+        settings.renterCommissionPercent ?? 0,
+        now
+      );
     } else {
       await tx
         .update(rentalRequests)
@@ -2326,6 +2496,8 @@ export async function getAdminDashboardData() {
       urgentFee: Number(settings.urgentFee),
       renewFee: Number(settings.renewFee),
       proPackagePrice: Number(settings.proPackagePrice),
+      proPackageListings: settings.proPackageListings ?? 10,
+      agencyPackageListings: settings.agencyPackageListings ?? 35,
       agencyPackagePrice: Number(settings.agencyPackagePrice),
       listingValidityDays: settings.listingValidityDays,
       reminderDaysBeforeExpiry: settings.reminderDaysBeforeExpiry,
@@ -2346,6 +2518,9 @@ export async function getAdminDashboardData() {
         settings.freeApprovedRentalsPerMonth ?? DEFAULT_FREE_APPROVED_RENTALS_PER_MONTH,
       rentalCommissionPercent:
         settings.rentalCommissionPercent ?? DEFAULT_RENTAL_COMMISSION_PERCENT,
+      renterCommissionPercent: settings.renterCommissionPercent ?? 0,
+      proCommissionPercent: settings.proCommissionPercent ?? null,
+      agencyCommissionPercent: settings.agencyCommissionPercent ?? null,
       requirePaymentBeforePublish: settings.requirePaymentBeforePublish,
       requireAdminApproval: settings.requireAdminApproval,
       autoApproveVerifiedUsers: settings.autoApproveVerifiedUsers,
@@ -2540,6 +2715,9 @@ export async function getAdminDashboardData() {
         approvedAt: r.approvedAt ? r.approvedAt.toLocaleDateString('fa-IR') : undefined,
         commissionAmount: Number(r.commissionAmount ?? 0),
         commissionStatus: r.commissionStatus ?? 'none',
+        commissionPercent: Number(r.commissionPercent ?? 0),
+        renterCommissionAmount: Number(r.renterCommissionAmount ?? 0),
+        renterCommissionPercent: Number(r.renterCommissionPercent ?? 0),
         monthlyApprovedCount: monthlyApprovedByListing.get(r.listingId) ?? 0,
         freeMonthlyApprovedLimit:
           settings.freeApprovedRentalsPerMonth ?? DEFAULT_FREE_APPROVED_RENTALS_PER_MONTH,

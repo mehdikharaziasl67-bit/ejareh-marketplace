@@ -198,6 +198,14 @@ export const rentalRequests = pgTable('rental_requests', {
   commissionAmount: bigint('commission_amount', { mode: 'number' }).notNull().default(0),
   commissionStatus: text('commission_status').notNull().default('none'), // 'none' | 'pending_payment' | 'paid' | 'waived'
   commissionOrderId: integer('commission_order_id'),
+  // Snapshot of the owner percent actually applied (plan-aware) + the
+  // optional renter-side share, kept for a transparent invoice breakdown.
+  commissionPercent: real('commission_percent').notNull().default(0),
+  renterCommissionAmount: bigint('renter_commission_amount', { mode: 'number' }).notNull().default(0),
+  renterCommissionPercent: real('renter_commission_percent').notNull().default(0),
+  // Plain integer (like commissionOrderId above) to avoid a circular
+  // type reference: paymentOrders already references rentalRequests.
+  renterCommissionOrderId: integer('renter_commission_order_id'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 }, (table) => [
@@ -388,9 +396,9 @@ export const blacklistEntries = pgTable('blacklist_entries', {
 // Site-Owner Monetization Settings (single row id = 1, editable from admin console)
 export const monetizationSettings = pgTable('monetization_settings', {
   id: integer('id').primaryKey(),
-  itemListingFee: bigint('item_listing_fee', { mode: 'number' }).notNull().default(35000),
-  shortStayListingFee: bigint('short_stay_listing_fee', { mode: 'number' }).notNull().default(90000),
-  longTermListingFee: bigint('long_term_listing_fee', { mode: 'number' }).notNull().default(120000),
+  itemListingFee: bigint('item_listing_fee', { mode: 'number' }).notNull().default(30000),
+  shortStayListingFee: bigint('short_stay_listing_fee', { mode: 'number' }).notNull().default(30000),
+  longTermListingFee: bigint('long_term_listing_fee', { mode: 'number' }).notNull().default(50000),
   ladderFee: bigint('ladder_fee', { mode: 'number' }).notNull().default(25000),
   pelleFee: bigint('pelle_fee', { mode: 'number' }).notNull().default(65000),
   pelleDays: integer('pelle_days').notNull().default(5),
@@ -398,6 +406,9 @@ export const monetizationSettings = pgTable('monetization_settings', {
   renewFee: bigint('renew_fee', { mode: 'number' }).notNull().default(30000),
   proPackagePrice: bigint('pro_package_price', { mode: 'number' }).notNull().default(290000),
   agencyPackagePrice: bigint('agency_package_price', { mode: 'number' }).notNull().default(690000),
+  // Number of listing credits granted by each package purchase.
+  proPackageListings: integer('pro_package_listings').notNull().default(10),
+  agencyPackageListings: integer('agency_package_listings').notNull().default(35),
   listingValidityDays: integer('listing_validity_days').notNull().default(30),
   reminderDaysBeforeExpiry: integer('reminder_days_before_expiry').notNull().default(4),
   smsNotificationsEnabled: boolean('sms_notifications_enabled').notNull().default(false),
@@ -414,7 +425,12 @@ export const monetizationSettings = pgTable('monetization_settings', {
   freeRenewDays: integer('free_renew_days').notNull().default(365),
   freeRenewCount: integer('free_renew_count').notNull().default(1), // free renewals per user (default: once, on one listing); 0 = paid
   freeApprovedRentalsPerMonth: integer('free_approved_rentals_per_month').notNull().default(5),
-  rentalCommissionPercent: real('rental_commission_percent').notNull().default(3),
+  rentalCommissionPercent: real('rental_commission_percent').notNull().default(5),
+  // Optional renter-side share of each approved rental (default 0 = free for renters).
+  renterCommissionPercent: real('renter_commission_percent').notNull().default(0),
+  // Discounted owner percents for package holders; null = standard percent applies.
+  proCommissionPercent: real('pro_commission_percent'),
+  agencyCommissionPercent: real('agency_commission_percent'),
   requirePaymentBeforePublish: boolean('require_payment_before_publish').notNull().default(true),
   requireAdminApproval: boolean('require_admin_approval').notNull().default(true),
   autoApproveVerifiedUsers: boolean('auto_approve_verified_users').notNull().default(false),

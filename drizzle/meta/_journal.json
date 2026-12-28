@@ -50,6 +50,13 @@
       "when": 1798440101027,
       "tag": "0006_reminder_four_days_before_expiry",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798471381210,
+      "tag": "0007_hybrid_revenue_model",
+      "breakpoints": true
     }
   ]
 }
