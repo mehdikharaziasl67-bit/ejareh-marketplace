@@ -105,8 +105,28 @@ class _LoginScreenState extends State<LoginScreen> {
   String _messageOf(Object e) {
     final s = e.toString();
     final match = RegExp(r'ApiException\(\d+\): ([^)]+)').firstMatch(s);
-    if (match != null) return match.group(1)!;
-    return s.replaceAll('Exception: ', '');
+    final raw = match != null ? match.group(1)! : s.replaceAll('Exception: ', '');
+    final lower = raw.toLowerCase();
+    const internalHints = [
+      'ملی‌پیامک',
+      'ملی پیامک',
+      'melipayamak',
+      'موجودی',
+      'اطلاعات پنل',
+      'پنل پیامک',
+      'وب‌سرویس',
+      'وب سرویس',
+      'pattern',
+      'الگو',
+      'api key',
+      'apikey',
+      'credential',
+      'sms provider',
+    ];
+    if (internalHints.any((k) => raw.contains(k) || lower.contains(k))) {
+      return 'در حال حاضر امکان ارسال کد تایید وجود ندارد. لطفاً چند لحظه دیگر دوباره تلاش کنید.';
+    }
+    return raw;
   }
 
   @override
