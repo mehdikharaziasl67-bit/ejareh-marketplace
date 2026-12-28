@@ -24,6 +24,9 @@ class MonetizationSettings {
   final int freeRenewCount;
   final int freeApprovedRentalsPerMonth;
   final double rentalCommissionPercent;
+  final double renterCommissionPercent;
+  final double proCommissionPercent;
+  final double agencyCommissionPercent;
   final bool autoApproveVerified;
   final int reportThreshold;
   final List<String> bannedKeywords;
@@ -33,8 +36,8 @@ class MonetizationSettings {
 
   const MonetizationSettings({
     this.fees = const {},
-    this.shortStayListingFee = 90000,
-    this.longTermListingFee = 120000,
+    this.shortStayListingFee = 30000,
+    this.longTermListingFee = 50000,
     this.ladderPrice = 50000,
     this.pellePrice = 40000,
     this.urgentPrice = 30000,
@@ -54,7 +57,10 @@ class MonetizationSettings {
     this.freeRenewDays = 365,
     this.freeRenewCount = 0,
     this.freeApprovedRentalsPerMonth = 5,
-    this.rentalCommissionPercent = 3,
+    this.rentalCommissionPercent = 5,
+    this.renterCommissionPercent = 0,
+    this.proCommissionPercent = 3.5,
+    this.agencyCommissionPercent = 2.5,
     this.autoApproveVerified = false,
     this.reportThreshold = 5,
     this.bannedKeywords = const [],
@@ -82,8 +88,8 @@ class MonetizationSettings {
     }
     return MonetizationSettings(
       fees: fees,
-      shortStayListingFee: asInt(m['shortStayListingFee'] ?? m['short_stay_listing_fee']) ?? 90000,
-      longTermListingFee: asInt(m['longTermListingFee'] ?? m['long_term_listing_fee']) ?? 120000,
+      shortStayListingFee: asInt(m['shortStayListingFee'] ?? m['short_stay_listing_fee']) ?? 30000,
+      longTermListingFee: asInt(m['longTermListingFee'] ?? m['long_term_listing_fee']) ?? 50000,
       ladderPrice: asInt(m['ladderPrice'] ?? m['ladder'] ?? m['ladderFee']) ?? 50000,
       pellePrice: asInt(m['pellePrice'] ?? m['pelle'] ?? m['pelleFee']) ?? 40000,
       urgentPrice: asInt(m['urgentPrice'] ?? m['urgent'] ?? m['urgentFee']) ?? 30000,
@@ -103,7 +109,10 @@ class MonetizationSettings {
       freeRenewDays: asInt(m['freeRenewDays'] ?? m['free_renew_days']) ?? 365,
       freeRenewCount: asInt(m['freeRenewCount'] ?? m['free_renew_count']) ?? 0,
       freeApprovedRentalsPerMonth: asInt(m['freeApprovedRentalsPerMonth'] ?? m['free_approved_rentals_per_month']) ?? 5,
-      rentalCommissionPercent: asDouble(m['rentalCommissionPercent'] ?? m['rental_commission_percent']) ?? 3,
+      rentalCommissionPercent: asDouble(m['rentalCommissionPercent'] ?? m['rental_commission_percent']) ?? 5,
+      renterCommissionPercent: asDouble(m['renterCommissionPercent'] ?? m['renter_commission_percent']) ?? 0,
+      proCommissionPercent: asDouble(m['proCommissionPercent'] ?? m['pro_commission_percent']) ?? 3.5,
+      agencyCommissionPercent: asDouble(m['agencyCommissionPercent'] ?? m['agency_commission_percent']) ?? 2.5,
       autoApproveVerified: asBool(m['autoApproveVerified'] ?? m['auto_approve_verified'] ?? m['autoApproveVerifiedUsers']),
       reportThreshold: asInt(m['reportThreshold'] ?? m['report_threshold'] ?? m['autoPauseReportThreshold']) ?? 5,
       bannedKeywords: _splitKeywords(m['bannedKeywords'] ?? m['banned_keywords']),
@@ -143,6 +152,9 @@ class MonetizationSettings {
     int? freeRenewCount,
     int? freeApprovedRentalsPerMonth,
     double? rentalCommissionPercent,
+    double? renterCommissionPercent,
+    double? proCommissionPercent,
+    double? agencyCommissionPercent,
   }) {
     return MonetizationSettings(
       fees: fees ?? this.fees,
@@ -161,6 +173,9 @@ class MonetizationSettings {
       freeRenewCount: freeRenewCount ?? this.freeRenewCount,
       freeApprovedRentalsPerMonth: freeApprovedRentalsPerMonth ?? this.freeApprovedRentalsPerMonth,
       rentalCommissionPercent: rentalCommissionPercent ?? this.rentalCommissionPercent,
+      renterCommissionPercent: renterCommissionPercent ?? this.renterCommissionPercent,
+      proCommissionPercent: proCommissionPercent ?? this.proCommissionPercent,
+      agencyCommissionPercent: agencyCommissionPercent ?? this.agencyCommissionPercent,
       ladderPrice: ladderPrice ?? this.ladderPrice,
       pellePrice: pellePrice ?? this.pellePrice,
       urgentPrice: urgentPrice ?? this.urgentPrice,
