@@ -154,70 +154,48 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                 ),
               ),
-              // ---------- نوار اعتماد ----------
-              SliverToBoxAdapter(
-                child: Container(
-                  margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
-                  decoration: BoxDecoration(
-                    color: scheme.primaryContainer.withValues(alpha: 0.45),
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  child: const Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                    children: [
-                      _TrustItem(icon: Icons.percent_rounded, text: 'کمیسیون اجاره‌گیرنده ۰٪'),
-                      _TrustItem(icon: Icons.verified_user_outlined, text: 'مالکان احرازهویت‌شده'),
-                      _TrustItem(icon: Icons.description_outlined, text: 'شرایط شفاف آگهی'),
-                    ],
-                  ),
-                ),
-              ),
               // ---------- دسته‌بندی‌ها ----------
               SliverToBoxAdapter(
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 18, 16, 6),
-                  child: SectionHeader(title: 'دسته‌بندی‌ها'),
-                ),
-              ),
-              SliverToBoxAdapter(
-                child: SizedBox(
-                  height: 92,
-                  child: ListView.separated(
-                    scrollDirection: Axis.horizontal,
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    itemCount: _railCategories(market).length,
-                    separatorBuilder: (_, __) => const SizedBox(width: 14),
-                    itemBuilder: (context, i) {
-                      final rail = _railCategories(market)[i];
-                      final cat = rail.cat;
-                      return InkWell(
-                        onTap: () => _openSearch(categorySlug: kCategories[cat]!.slug),
-                        borderRadius: BorderRadius.circular(14),
-                        child: SizedBox(
-                          width: 74,
-                          child: Column(
-                            children: [
-                              Container(
-                                width: 54,
-                                height: 54,
-                                decoration: BoxDecoration(
-                                  color: scheme.surfaceContainerHighest,
-                                  borderRadius: BorderRadius.circular(16),
+                  padding: const EdgeInsets.only(top: 14),
+                  child: SizedBox(
+                    height: 92,
+                    child: ListView.separated(
+                      scrollDirection: Axis.horizontal,
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      itemCount: _railCategories(market).length,
+                      separatorBuilder: (_, __) => const SizedBox(width: 14),
+                      itemBuilder: (context, i) {
+                        final rail = _railCategories(market)[i];
+                        final cat = rail.cat;
+                        return InkWell(
+                          onTap: () => _openSearch(categorySlug: kCategories[cat]!.slug),
+                          borderRadius: BorderRadius.circular(14),
+                          child: SizedBox(
+                            width: 74,
+                            child: Column(
+                              children: [
+                                Container(
+                                  width: 54,
+                                  height: 54,
+                                  decoration: BoxDecoration(
+                                    color: scheme.surfaceContainerHighest,
+                                    borderRadius: BorderRadius.circular(16),
+                                  ),
+                                  child: Icon(kCategories[cat]!.icon, color: scheme.primary, size: 26),
                                 ),
-                                child: Icon(kCategories[cat]!.icon, color: scheme.primary, size: 26),
-                              ),
-                              const SizedBox(height: 5),
-                              Text(rail.title,
-                                  maxLines: 2,
-                                  textAlign: TextAlign.center,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(fontSize: 9.5, height: 1.4)),
-                            ],
+                                const SizedBox(height: 5),
+                                Text(rail.title,
+                                    maxLines: 2,
+                                    textAlign: TextAlign.center,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(fontSize: 9.5, height: 1.4)),
+                              ],
+                            ),
                           ),
-                        ),
-                      );
-                    },
+                        );
+                      },
+                    ),
                   ),
                 ),
               ),
