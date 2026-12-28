@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../core/jalali.dart';
-import '../models/marketplace.dart';
+import '../models/chat.dart';
 import '../providers/notifications_provider.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/error_view.dart';
