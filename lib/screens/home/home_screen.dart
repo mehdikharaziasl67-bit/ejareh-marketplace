@@ -235,54 +235,61 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                 ),
               ),
-              // ---------- انتخاب موقعیت ----------
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-                  child: Material(
-                    color: scheme.primaryContainer.withValues(alpha: 0.32),
+              // ---------- انتخاب موقعیت (مخفی‌شونده هنگام اسکرول به پایین) ----------
+              SliverAppBar(
+                floating: true,
+                snap: true,
+                pinned: false,
+                automaticallyImplyLeading: false,
+                backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+                surfaceTintColor: Colors.transparent,
+                elevation: 0,
+                scrolledUnderElevation: 0,
+                toolbarHeight: 68,
+                titleSpacing: 16,
+                title: Material(
+                  color: scheme.primaryContainer.withValues(alpha: 0.32),
+                  borderRadius: BorderRadius.circular(14),
+                  child: InkWell(
                     borderRadius: BorderRadius.circular(14),
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(14),
-                      onTap: _pickCity,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(color: scheme.primary.withValues(alpha: 0.2)),
-                        ),
-                        child: Row(
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.all(6),
-                              decoration: BoxDecoration(
-                                color: scheme.primary.withValues(alpha: 0.12),
-                                shape: BoxShape.circle,
-                              ),
-                              child: Icon(Icons.location_on_rounded, size: 18, color: scheme.primary),
+                    onTap: _pickCity,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: scheme.primary.withValues(alpha: 0.2)),
+                      ),
+                      child: Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.all(6),
+                            decoration: BoxDecoration(
+                              color: scheme.primary.withValues(alpha: 0.12),
+                              shape: BoxShape.circle,
                             ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: RichText(
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                text: TextSpan(
-                                  style: TextStyle(fontSize: 13, fontFamily: 'Vazirmatn', color: scheme.onSurface),
-                                  children: [
-                                    TextSpan(
-                                      text: 'شهر فعال: ',
-                                      style: TextStyle(color: scheme.onSurfaceVariant, fontWeight: FontWeight.w500),
-                                    ),
-                                    TextSpan(
-                                      text: _selectedCity ?? 'همه شهرها',
-                                      style: TextStyle(color: scheme.primary, fontWeight: FontWeight.w800),
-                                    ),
-                                  ],
-                                ),
+                            child: Icon(Icons.location_on_rounded, size: 18, color: scheme.primary),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: RichText(
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              text: TextSpan(
+                                style: TextStyle(fontSize: 13, fontFamily: 'Vazirmatn', color: scheme.onSurface),
+                                children: [
+                                  TextSpan(
+                                    text: 'شهر فعال: ',
+                                    style: TextStyle(color: scheme.onSurfaceVariant, fontWeight: FontWeight.w500),
+                                  ),
+                                  TextSpan(
+                                    text: _selectedCity ?? 'همه شهرها',
+                                    style: TextStyle(color: scheme.primary, fontWeight: FontWeight.w800),
+                                  ),
+                                ],
                               ),
                             ),
-                          ],
-                        ),
+                          ),
+                        ],
                       ),
                     ),
                   ),

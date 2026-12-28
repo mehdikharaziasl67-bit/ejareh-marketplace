@@ -2,10 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../core/jalali.dart';
+import '../models/marketplace.dart';
 import '../providers/notifications_provider.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/error_view.dart';
 import '../widgets/loading_skeleton.dart';
+import 'billing/billing_screen.dart';
+import 'dashboard/dashboard_screen.dart';
 
 class NotificationsScreen extends StatefulWidget {
   const NotificationsScreen({super.key});
@@ -56,7 +59,14 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                         itemBuilder: (context, i) {
                           final n = notifications.items[i];
                           return ListTile(
-                            onTap: () => notifications.markRead(n.id),
+                            onTap: () {
+                              notifications.markRead(n.id);
+                              Navigator.of(context).push(
+                                MaterialPageRoute(
+                                  builder: (_) => _NotificationDetailScreen(notification: n),
+                                ),
+                              );
+                            },
                             tileColor: n.read ? null : scheme.primaryContainer.withValues(alpha: 0.35),
                             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                             leading: Icon(n.read ? Icons.notifications_none_rounded : Icons.notifications_active_rounded,
@@ -75,5 +85,112 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     final dt = DateTime.tryParse(iso)?.toLocal();
     if (dt == null) return '';
     return JalaliDate.fromGregorian(dt).toMediumString();
+  }
+}
+
+class _NotificationDetailScreen extends StatelessWidget {
+  final AppNotification notification;
+  const _NotificationDetailScreen({required this.notification});
+
+  String _formatDate(String? iso) {
+    if (iso == null || iso.isEmpty) return '';
+    final dt = DateTime.tryParse(iso)?.toLocal();
+    if (dt == null) return '';
+    final j = JalaliDate.fromGregorian(dt);
+    final hh = dt.hour.toString().padLeft(2, '0');
+    final mm = dt.minute.toString().padLeft(2, '0');
+    return JalaliDate.toPersianDigits('${j.toMediumString()} • ساعت $hh:$mm');
+  }
+
+  ({String label, Widget page, IconData icon})? _targetFor(AppNotification n) {
+    final text = '${n.title} ${n.body}';
+    if (text.contains('پرداخت') || text.contains('فاکتور') || text.contains('صورتحساب') || text.contains('صورت‌حساب')) {
+      return (label: 'مشاهده صورت‌حساب', page: const BillingScreen(), icon: Icons.receipt_long_outlined);
+    }
+    if (text.contains('آگهی') || text.contains('درخواست') || text.contains('تأیید') || text.contains('تایید')) {
+      return (label: 'مشاهده در حساب من', page: const DashboardScreen(), icon: Icons.dashboard_outlined);
+    }
+    return null;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final dateText = _formatDate(notification.createdAt);
+    final target = _targetFor(notification);
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('جزئیات اعلان')),
+      body: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Card(
+              margin: EdgeInsets.zero,
+              child: Padding(
+                padding: const EdgeInsets.all(18),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: scheme.primaryContainer.withValues(alpha: 0.5),
+                            shape: BoxShape.circle,
+                          ),
+                          child: Icon(Icons.notifications_active_rounded, color: scheme.primary),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                notification.title,
+                                style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, height: 1.5),
+                              ),
+                              if (dateText.isNotEmpty) ...[
+                                const SizedBox(height: 4),
+                                Text(
+                                  dateText,
+                                  style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                    const Divider(height: 24),
+                    Text(
+                      notification.body,
+                      style: TextStyle(fontSize: 13.5, height: 1.9, color: scheme.onSurface),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const Spacer(),
+            if (target != null) ...[
+              FilledButton.icon(
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => target.page),
+                ),
+                icon: Icon(target.icon),
+                label: Text(target.label),
+              ),
+              const SizedBox(height: 10),
+            ],
+            OutlinedButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('بازگشت'),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }
