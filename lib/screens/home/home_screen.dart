@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/categories.dart';
 import '../../core/iran_locations.dart';
@@ -8,7 +9,6 @@ import '../../models/app_settings.dart';
 import '../../providers/favorites_provider.dart';
 import '../../providers/marketplace_provider.dart';
 import '../../providers/notifications_provider.dart';
-import '../../providers/theme_provider.dart';
 import '../../api/ejareh_api.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/error_view.dart';
@@ -27,8 +27,10 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
+  static const _cityPrefKey = 'ejareh_selected_city';
   final _queryController = TextEditingController();
   List<CmsGuide>? _guides;
+  String? _selectedCity;
 
   static const _fallbackGuides = [
     CmsGuide(id: 'g1', title: 'چطور آگهی مطمئن پیدا کنم؟', summary: 'همیشه مالک احرازشده انتخاب کنید و قبل از تحویل، کالا را بررسی کنید.'),
@@ -39,12 +41,43 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState();
+    _restoreCity();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       final market = context.read<MarketplaceProvider>();
       if (market.all.isEmpty && !market.loading) market.load();
     });
     _loadGuides();
+  }
+
+  Future<void> _restoreCity() async {
+    final prefs = await SharedPreferences.getInstance();
+    final saved = prefs.getString(_cityPrefKey);
+    if (mounted && saved != null && saved.isNotEmpty) {
+      setState(() => _selectedCity = saved);
+    }
+  }
+
+  Future<void> _setSelectedCity(String? city) async {
+    setState(() => _selectedCity = (city == null || city.isEmpty) ? null : city);
+    final prefs = await SharedPreferences.getInstance();
+    if (_selectedCity == null) {
+      await prefs.remove(_cityPrefKey);
+    } else {
+      await prefs.setString(_cityPrefKey, _selectedCity!);
+    }
+  }
+
+  Future<void> _pickCity() async {
+    final city = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (sheetContext) => const _ProvinceCityPicker(),
+    );
+    if (city != null) {
+      await _setSelectedCity(city);
+    }
   }
 
   Future<void> _loadGuides() async {
@@ -151,6 +184,69 @@ class _HomeScreenState extends State<HomeScreen> {
                       const SizedBox(width: 8),
                       _CityButton(onPicked: (city) => _openSearch(city: city)),
                     ],
+                  ),
+                ),
+              ),
+              // ---------- انتخاب موقعیت ----------
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                  child: Material(
+                    color: scheme.primaryContainer.withValues(alpha: 0.32),
+                    borderRadius: BorderRadius.circular(14),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(14),
+                      onTap: _pickCity,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(color: scheme.primary.withValues(alpha: 0.2)),
+                        ),
+                        child: Row(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.all(6),
+                              decoration: BoxDecoration(
+                                color: scheme.primary.withValues(alpha: 0.12),
+                                shape: BoxShape.circle,
+                              ),
+                              child: Icon(Icons.location_on_rounded, size: 18, color: scheme.primary),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: RichText(
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                text: TextSpan(
+                                  style: TextStyle(fontSize: 13, fontFamily: 'Vazirmatn', color: scheme.onSurface),
+                                  children: [
+                                    TextSpan(
+                                      text: 'موقعیت: ',
+                                      style: TextStyle(color: scheme.onSurfaceVariant, fontWeight: FontWeight.w500),
+                                    ),
+                                    TextSpan(
+                                      text: _selectedCity ?? 'همه شهرها',
+                                      style: TextStyle(color: scheme.primary, fontWeight: FontWeight.w800),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            if (_selectedCity != null)
+                              IconButton(
+                                visualDensity: VisualDensity.compact,
+                                padding: EdgeInsets.zero,
+                                constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                                onPressed: () => _setSelectedCity(null),
+                                icon: Icon(Icons.close_rounded, size: 18, color: scheme.onSurfaceVariant),
+                              ),
+                            const SizedBox(width: 4),
+                            Icon(Icons.keyboard_arrow_down_rounded, size: 20, color: scheme.primary),
+                          ],
+                        ),
+                      ),
+                    ),
                   ),
                 ),
               ),
