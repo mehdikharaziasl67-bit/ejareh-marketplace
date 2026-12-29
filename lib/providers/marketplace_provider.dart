@@ -31,10 +31,28 @@ String marketplaceSortLabel(MarketplaceSort s) {
   }
 }
 
+/// نرمال‌سازی مقدار مشخصه برای مقایسه در فیلتر مشخصات فنی
+String _normSpec(String s) {
+  final buf = StringBuffer();
+  for (final u in s.trim().toLowerCase().codeUnits) {
+    if (u >= 0x06F0 && u <= 0x06F9) {
+      buf.writeCharCode(0x30 + (u - 0x06F0));
+    } else if (u >= 0x0660 && u <= 0x0669) {
+      buf.writeCharCode(0x30 + (u - 0x0660));
+    } else if (u == 0x20 || u == 0x200C || u == 0x200F || u == 0x2C || u == 0x60C || u == 0x2E) {
+      // فاصله، نیم‌فاصله و علائم جداکننده نادیده گرفته می‌شوند
+    } else {
+      buf.writeCharCode(u);
+    }
+  }
+  return buf.toString();
+}
+
 class MarketplaceFilters {
   String query = '';
   String? categorySlug;
   String? subcategory; // زیردسته (از specs آگهی؛ فیلتر سمت کلاینت)
+  Map<String, String> specFilters = {}; // فیلتر مشخصات فنی دسته (کلید: نام مشخصه)
   String? province;
   String? city;
   RentalUnit unit = RentalUnit.daily;
@@ -49,6 +67,7 @@ class MarketplaceFilters {
       query.trim().isNotEmpty ||
       categorySlug != null ||
       subcategory != null ||
+      specFilters.isNotEmpty ||
       city != null ||
       minPrice != null ||
       maxPrice != null ||
@@ -64,7 +83,8 @@ class MarketplaceFilters {
       ((minPrice != null || maxPrice != null) ? 1 : 0) +
       (verifiedOnly ? 1 : 0) +
       (instantOnly ? 1 : 0) +
-      (availableDate != null ? 1 : 0);
+      (availableDate != null ? 1 : 0) +
+      specFilters.length;
 
   MarketplaceFilters copy() {
     final f = MarketplaceFilters();
@@ -72,6 +92,7 @@ class MarketplaceFilters {
       ..query = query
       ..categorySlug = categorySlug
       ..subcategory = subcategory
+      ..specFilters = Map<String, String>.from(specFilters)
       ..province = province
       ..city = city
       ..unit = unit
@@ -262,6 +283,14 @@ class MarketplaceProvider extends ChangeNotifier {
     if (filters.subcategory != null) {
       out = out.where((l) => l.subcategory == filters.subcategory).toList();
     }
+    if (filters.specFilters.isNotEmpty) {
+      out = out.where((l) => filters.specFilters.entries.every((e) {
+            final v = _normSpec(l.specs[e.key] ?? '');
+            final q = _normSpec(e.value);
+            if (v.isEmpty || q.isEmpty) return false;
+            return v.contains(q) || q.contains(v);
+          })).toList();
+    }
     if (filters.province != null) {
       out = out.where((l) => (l.province ?? '') == filters.province).toList();
     }
@@ -367,8 +396,10 @@ class MarketplaceProvider extends ChangeNotifier {
 
   // ---------- جهنده‌های فیلتر ----------
   void setQuery(String v) { filters.query = v; notifyListeners(); _scheduleServerReload(); }
-  void setCategory(String? slug) { filters.categorySlug = slug; filters.subcategory = null; notifyListeners(); _scheduleServerReload(); }
+  void setCategory(String? slug) { filters.categorySlug = slug; filters.subcategory = null; filters.specFilters.clear(); notifyListeners(); _scheduleServerReload(); }
   void setSubcategory(String? sub) { filters.subcategory = sub; notifyListeners(); }
+  void setSpecFilters(Map<String, String> specs) { filters.specFilters = Map<String, String>.from(specs); notifyListeners(); }
+  void removeSpecFilter(String key) { filters.specFilters.remove(key); notifyListeners(); }
   void setProvinceCity(String? province, String? city) {
     filters.province = province;
     filters.city = city;
@@ -387,6 +418,7 @@ class MarketplaceProvider extends ChangeNotifier {
       ..query = ''
       ..categorySlug = null
       ..subcategory = null
+      ..specFilters = <String, String>{}
       ..province = null
       ..city = null
       ..unit = unit

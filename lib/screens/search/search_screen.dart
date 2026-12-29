@@ -94,12 +94,57 @@ class _SearchScreenState extends State<SearchScreen> {
                     ),
                   ),
                 ),
-                const SizedBox(width: 8),
-                Badge(
-                  isLabelVisible: market.filters.activeFilterCount > 0,
-                  label: Text(toPersianDigits(market.filters.activeFilterCount.toString())),
-                  child: IconButton.filledTonal(tooltip: 'فیلترها', onPressed: _openFilterSheet, icon: const Icon(Icons.tune_rounded)),
+
+              ],
+            ),
+          ),
+          // دکمه فیلتر + چیپ‌های فعال (مثل دیوار)
+          SizedBox(
+            height: 42,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(left: 8),
+                  child: FilledButton.tonalIcon(
+                    onPressed: _openFilterSheet,
+                    icon: const Icon(Icons.tune_rounded, size: 16),
+                    label: Text(
+                      market.filters.activeFilterCount > 0
+                          ? '${toPersianDigits(market.filters.activeFilterCount.toString())} فیلتر'
+                          : 'فیلتر',
+                    ),
+                    style: FilledButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                    ),
+                  ),
                 ),
+                if (market.filters.categorySlug != null)
+                  _ActiveChip(
+                    label: infoForSlug(market.filters.categorySlug).title,
+                    icon: infoForSlug(market.filters.categorySlug).icon,
+                    onClose: () => market.setCategory(null),
+                  ),
+                if (market.filters.subcategory != null)
+                  _ActiveChip(label: market.filters.subcategory!, onClose: () => market.setSubcategory(null)),
+                ...market.filters.specFilters.entries.map(
+                  (e) => _ActiveChip(label: '${e.key}: ${e.value}', onClose: () => market.removeSpecFilter(e.key)),
+                ),
+                if (market.filters.city != null)
+                  _ActiveChip(label: market.filters.city!, onClose: () => market.setProvinceCity(null, null)),
+                if (market.filters.minPrice != null || market.filters.maxPrice != null)
+                  _ActiveChip(label: 'بازه قیمت', onClose: () => market.setPriceRange(null, null)),
+                if (market.filters.verifiedOnly)
+                  _ActiveChip(label: 'فقط مالکان احرازشده', onClose: () => market.setVerifiedOnly(false)),
+                if (market.filters.instantOnly)
+                  _ActiveChip(label: 'تحویل/ارسال فوری', onClose: () => market.setInstantOnly(false)),
+                if (market.filters.availableDate != null)
+                  _ActiveChip(
+                    label: 'تاریخ شروع: ${_availableDateLabel(market.filters.availableDate!)}',
+                    onClose: () => market.setAvailableDate(null),
+                  ),
               ],
             ),
           ),
@@ -143,37 +188,6 @@ class _SearchScreenState extends State<SearchScreen> {
               ],
             ),
           ),
-          // چیپ‌های فعال
-          if (market.filters.hasActiveFilters)
-            SizedBox(
-              height: 38,
-              child: ListView(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: 14),
-                children: [
-                  if (market.filters.categorySlug != null)
-                    _ActiveChip(label: infoForSlug(market.filters.categorySlug).title, onClose: () => market.setCategory(null)),
-                  if (market.filters.subcategory != null)
-                    _ActiveChip(label: market.filters.subcategory!, onClose: () => market.setSubcategory(null)),
-                  if (market.filters.city != null)
-                    _ActiveChip(label: market.filters.city!, onClose: () => market.setProvinceCity(null, null)),
-                  if (market.filters.minPrice != null || market.filters.maxPrice != null)
-                    _ActiveChip(
-                      label: 'بازه قیمت',
-                      onClose: () => market.setPriceRange(null, null),
-                    ),
-                  if (market.filters.verifiedOnly)
-                    _ActiveChip(label: 'فقط مالکان احرازشده', onClose: () => market.setVerifiedOnly(false)),
-                  if (market.filters.instantOnly)
-                    _ActiveChip(label: 'تحویل/ارسال فوری', onClose: () => market.setInstantOnly(false)),
-                  if (market.filters.availableDate != null)
-                    _ActiveChip(
-                      label: 'تاریخ شروع: ${_availableDateLabel(market.filters.availableDate!)}',
-                      onClose: () => market.setAvailableDate(null),
-                    ),
-                ],
-              ),
-            ),
           // مرتب‌سازی + تعداد نتایج
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 14),
@@ -270,7 +284,8 @@ class _QuickChip extends StatelessWidget {
 class _ActiveChip extends StatelessWidget {
   final String label;
   final VoidCallback onClose;
-  const _ActiveChip({required this.label, required this.onClose});
+  final IconData? icon;
+  const _ActiveChip({required this.label, required this.onClose, this.icon});
 
   @override
   Widget build(BuildContext context) {
@@ -278,6 +293,7 @@ class _ActiveChip extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(left: 8),
       child: Chip(
+        avatar: icon != null ? Icon(icon, size: 16, color: scheme.onPrimaryContainer) : null,
         label: Text(
           label,
           style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: scheme.onPrimaryContainer),
@@ -309,6 +325,7 @@ class _FilterSheetState extends State<_FilterSheet> {
   String? _city;
   final _minController = TextEditingController();
   final _maxController = TextEditingController();
+  final Map<String, TextEditingController> _specCtrls = {};
 
   @override
   void initState() {
@@ -322,12 +339,16 @@ class _FilterSheetState extends State<_FilterSheet> {
     _city = filters.city;
     _minController.text = filters.minPrice != null ? toPersianDigits(filters.minPrice.toString()) : '';
     _maxController.text = filters.maxPrice != null ? toPersianDigits(filters.maxPrice.toString()) : '';
+    _syncSpecControllers(filters.categorySlug, filters.specFilters);
   }
 
   @override
   void dispose() {
     _minController.dispose();
     _maxController.dispose();
+    for (final c in _specCtrls.values) {
+      c.dispose();
+    }
     super.dispose();
   }
 
@@ -351,6 +372,64 @@ class _FilterSheetState extends State<_FilterSheet> {
     if (picked == null || !mounted) return;
     setState(() => _availableDate =
         '${picked.year.toString().padLeft(4, '0')}-${picked.month.toString().padLeft(2, '0')}-${picked.day.toString().padLeft(2, '0')}');
+  }
+
+  /// ساخت/بازسازی کنترلرهای ورودی مشخصات فنی برای دسته انتخاب‌شده
+  void _syncSpecControllers(String? slug, Map<String, String> initial) {
+    for (final c in _specCtrls.values) {
+      c.dispose();
+    }
+    _specCtrls.clear();
+    if (slug == null) return;
+    for (final f in infoForSlug(slug).specFields) {
+      _specCtrls[f.key] = TextEditingController(text: initial[f.key] ?? '');
+    }
+  }
+
+  /// فیلد یک مشخصه فنی: ورود دستی + گزینه‌های آماده (انتخاب یا تایپ)
+  Widget _specField(CategorySpecField field) {
+    final ctrl = _specCtrls[field.key];
+    if (ctrl == null) return const SizedBox.shrink();
+    final presets = specOptionsFor(field.key);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          TextField(
+            controller: ctrl,
+            decoration: InputDecoration(
+              labelText: field.key,
+              hintText: field.hint,
+              isDense: true,
+              suffixIcon: ctrl.text.isNotEmpty
+                  ? IconButton(
+                      icon: const Icon(Icons.close, size: 18),
+                      tooltip: 'پاک‌کردن',
+                      onPressed: () => setState(() => ctrl.text = ''),
+                    )
+                  : null,
+            ),
+            onChanged: (_) => setState(() {}),
+          ),
+          if (presets.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: presets.map((opt) {
+                final selected = ctrl.text.trim() == opt;
+                return ChoiceChip(
+                  label: Text(opt, style: const TextStyle(fontSize: 11.5)),
+                  selected: selected,
+                  onSelected: (v) => setState(() => ctrl.text = v ? opt : ''),
+                );
+              }).toList(),
+            ),
+          ],
+        ],
+      ),
+    );
   }
 
   @override
@@ -397,7 +476,10 @@ class _FilterSheetState extends State<_FilterSheet> {
                 return ChoiceChip(
                   label: Text(cat.title, style: const TextStyle(fontSize: 11)),
                   selected: selected,
-                  onSelected: (v) => market.setCategory(v ? cat.slug : null),
+                  onSelected: (v) {
+                    market.setCategory(v ? cat.slug : null);
+                    setState(() => _syncSpecControllers(v ? cat.slug : null, const {}));
+                  },
                 );
               }).toList(),
             ),
@@ -416,6 +498,12 @@ class _FilterSheetState extends State<_FilterSheet> {
                   );
                 }).toList(),
               ),
+            ],
+            if (market.filters.categorySlug != null) ...[
+              const SizedBox(height: 14),
+              const _Label('مشخصات فنی (اختیاری)'),
+              const SizedBox(height: 4),
+              ...infoForSlug(market.filters.categorySlug).specFields.map(_specField),
             ],
             const SizedBox(height: 14),
             // استان و شهر
@@ -488,6 +576,10 @@ class _FilterSheetState extends State<_FilterSheet> {
                 market.setVerifiedOnly(_verifiedOnly);
                 market.setInstantOnly(_instantOnly);
                 market.setAvailableDate(_availableDate);
+                market.setSpecFilters({
+                  for (final e in _specCtrls.entries)
+                    if (e.value.text.trim().isNotEmpty) e.key: e.value.text.trim(),
+                });
                 Navigator.pop(context);
               },
               child: const Text('اعمال فیلترها'),
