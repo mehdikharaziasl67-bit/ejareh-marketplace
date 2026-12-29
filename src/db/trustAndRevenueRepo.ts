@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from 'crypto';
+import { createHash, randomInt } from 'crypto';
 import { and, asc, count, desc, eq, inArray, isNull, like, lt, max, ne, or, sql } from 'drizzle-orm';
 import { db } from './index.ts';
 import {
@@ -222,9 +222,10 @@ async function findConflictingCardEvidenceTx(
 }
 
 export function makeOrderCode(): string {
-  // Cryptographically random (48-bit) — the DB unique constraint on
-  // order_code makes collisions practically impossible without retry loops.
-  return `INV-${randomBytes(6).toString('hex').toUpperCase()}`;
+  // Digits-only numeric code (always 10 digits, above the 6-digit minimum)
+  // so it is easy to read aloud and type. The unique constraint on
+  // order_code guards against collisions.
+  return `INV-${randomInt(1_000_000_000, 10_000_000_000)}`;
 }
 
 export async function getMonetizationSettingsRow() {

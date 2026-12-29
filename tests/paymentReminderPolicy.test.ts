@@ -117,6 +117,21 @@ describe('extractOrderCodeFromReminderDescription', () => {
       'INV-12345-6789',
     );
     assert.equal(extractOrderCodeFromNotification('خوش آمدید', 'اعلان معمولی'), null);
+    // Current digits-only format (10 digits), as shown in payment reminders.
+    assert.equal(
+      extractOrderCodeFromNotification('پرداخت سفارش (INV-4829105736) باقی مانده است', ''),
+      'INV-4829105736',
+    );
+    // Legacy hex codes still stored on older notifications remain extractable.
+    assert.equal(
+      extractOrderCodeFromNotification(
+        'پرداخت سفارش (INV-6F91BC8F7D16) باقی مانده است',
+        'برای تکمیل سفارش پرداخت کنید.',
+      ),
+      'INV-6F91BC8F7D16',
+    );
+    // Too-short codes are ignored.
+    assert.equal(extractOrderCodeFromNotification('رسید کارت‌به‌کارت INV-123 ثبت شد', ''), null);
   });
 });
 

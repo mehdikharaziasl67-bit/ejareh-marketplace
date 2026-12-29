@@ -94,8 +94,11 @@ export function extractOrderCodeFromReminderDescription(
 }
 
 /**
- * Extract an invoice order code (e.g. INV-89366-3823) from either a reminder
- * description marker or anywhere in a notification title/description.
+ * Extract an invoice order code from either a reminder description marker
+ * or anywhere in a notification title/description. Accepts the current
+ * digits-only format (e.g. INV-4829105736), the legacy dashed numeric
+ * format (e.g. INV-89366-3823) and legacy hex codes (e.g. INV-6F91BC8F7D16)
+ * still present on older notifications.
  */
 export function extractOrderCodeFromNotification(
   title: string | null | undefined,
@@ -104,7 +107,7 @@ export function extractOrderCodeFromNotification(
   const fromMarker = extractOrderCodeFromReminderDescription(description);
   if (fromMarker) return fromMarker;
   const combined = `${title ?? ''} ${description ?? ''}`;
-  const match = combined.match(/\b(INV-\d+-\d+)\b/i);
+  const match = combined.match(/\b(INV-(?:\d{6,}(?:-\d+)?|\d+-\d+|[0-9A-F]{6,}))\b/i);
   return match?.[1]?.toUpperCase() ?? null;
 }
 

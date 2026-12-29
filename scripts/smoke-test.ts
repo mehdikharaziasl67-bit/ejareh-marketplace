@@ -313,6 +313,13 @@ async function main() {
     );
 
     const billingAfterFeePay = await get('/api/me/billing', renter.cookie);
+    const topupOrderMeta = (Array.isArray(billingAfterFeePay.body?.orders) ? billingAfterFeePay.body.orders : [])
+      .find((o: any) => String(o?.id) === String(topupOrderId));
+    check(
+      'کد سفارش ساخته‌شده فقط عددی و حداقل ۶ رقمی است (INV-<digits>)',
+      /^INV-\d{6,}$/.test(String(topupOrderMeta?.orderCode ?? '')),
+      `orderCode=${topupOrderMeta?.orderCode ?? '-'}`
+    );
     const feeMeta = Array.isArray(billingAfterFeePay.body?.listingsMeta)
       ? billingAfterFeePay.body.listingsMeta.find((l: any) => String(l.id) === String(createdId))
       : null;
