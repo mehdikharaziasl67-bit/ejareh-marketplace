@@ -981,9 +981,11 @@ export async function getMarketplaceData(params: MarketplaceQueryParams = {}) {
 export async function getSitemapRefs(): Promise<{
   categoryIds: string[];
   listings: { id: string; updatedAt: Date }[];
+  /** Category×city landing-page combos with real inventory (≥3 listings). */
+  combos: { categoryId: string; city: string }[];
 }> {
   try {
-    const [catRows, listingRows] = await Promise.all([
+    const [catRows, listingRows, comboRows] = await Promise.all([
       db.select({ id: categories.id }).from(categories).orderBy(asc(categories.sortOrder)),
       db
         .select({ id: listings.id, updatedAt: listings.updatedAt })
@@ -995,10 +997,24 @@ export async function getSitemapRefs(): Promise<{
           ),
         )
         .orderBy(asc(listings.id)),
+      db
+        .select({ categoryId: listings.categoryId, city: listings.city })
+        .from(listings)
+        .where(
+          and(
+            eq(listings.status, 'active'),
+            sql`(${listings.expiresAt} IS NULL OR ${listings.expiresAt} > NOW())`,
+          ),
+        )
+        .groupBy(listings.categoryId, listings.city)
+        .having(sql`count(*) >= 3`)
+        .orderBy(desc(count()))
+        .limit(2000),
     ]);
     return {
       categoryIds: catRows.map((c) => c.id),
       listings: listingRows.map((l) => ({ id: String(l.id), updatedAt: l.updatedAt })),
+      combos: comboRows.map((r) => ({ categoryId: r.categoryId, city: r.city })),
     };
   } catch (error) {
     handleDbError('getSitemapRefs', error);
@@ -1018,6 +1034,73 @@ export async function countActivePublicListings(params: {
     return Number(row?.value ?? 0);
   } catch (error) {
     handleDbError('countActivePublicListings', error);
+  }
+}
+
+const activePublicListingsWhere = () =>
+  and(
+    eq(listings.status, 'active'),
+    sql`(${listings.expiresAt} IS NULL OR ${listings.expiresAt} > NOW())`
+  );
+
+/** Cities with the most active listings in a category (SEO cross-links). */
+export async function getTopCitiesForCategory(
+  categoryId: string,
+  limit = 12
+): Promise<{ city: string; count: number }[]> {
+  try {
+    const rows = await db
+      .select({ city: listings.city, value: count() })
+      .from(listings)
+      .where(and(activePublicListingsWhere(), eq(listings.categoryId, categoryId)))
+      .groupBy(listings.city)
+      .orderBy(desc(count()))
+      .limit(limit);
+    return rows.map((r) => ({ city: r.city, count: Number(r.value) }));
+  } catch (error) {
+    handleDbError('getTopCitiesForCategory', error);
+  }
+}
+
+/** Categories with the most active listings in a city (SEO cross-links). */
+export async function getTopCategoriesForCity(
+  city: string,
+  limit = 12
+): Promise<{ categoryId: string; count: number }[]> {
+  try {
+    const rows = await db
+      .select({ categoryId: listings.categoryId, value: count() })
+      .from(listings)
+      .where(and(activePublicListingsWhere(), eq(listings.city, city)))
+      .groupBy(listings.categoryId)
+      .orderBy(desc(count()))
+      .limit(limit);
+    return rows.map((r) => ({ categoryId: r.categoryId, count: Number(r.value) }));
+  } catch (error) {
+    handleDbError('getTopCategoriesForCity', error);
+  }
+}
+
+/** Min/max daily price across publicly visible listings (FAQ price ranges). */
+export async function getPriceRangeActiveListings(params: {
+  categoryId?: string;
+  city?: string;
+}): Promise<{ min: number; max: number } | null> {
+  try {
+    const whereClause = and(
+      ...buildMarketplaceConditions({ category: params.categoryId, city: params.city })
+    );
+    const [row] = await db
+      .select({
+        min: sql<number | null>`MIN(${listings.priceDaily})`,
+        max: sql<number | null>`MAX(${listings.priceDaily})`,
+      })
+      .from(listings)
+      .where(whereClause);
+    if (!row || row.min === null || row.max === null) return null;
+    return { min: Number(row.min), max: Number(row.max) };
+  } catch (error) {
+    handleDbError('getPriceRangeActiveListings', error);
   }
 }
 

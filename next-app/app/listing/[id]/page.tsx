@@ -18,8 +18,8 @@ function listingDescription(listing: NonNullable<DetailData>['listing']): string
   const parts = [
     `${listing.title} برای اجاره در ${listing.city}`,
     listing.neighborhood ? `(${listing.neighborhood})` : '',
-    `قیمت روزانه ${formatToman(listing.priceDaily)} تومان`,
-    listing.deposit ? `ودیعه ${formatToman(listing.deposit)} تومان` : '',
+    `قیمت روزانه ${formatToman(listing.priceDaily)}`,
+    listing.deposit ? `ودیعه ${formatToman(listing.deposit)}` : '',
   ];
   return parts.join(' ').trim().slice(0, 160);
 }

@@ -115,6 +115,13 @@ export function registerPublicRoutes(app: Express): void {
             lastmod: ref.updatedAt.toISOString().split('T')[0],
           });
         }
+        for (const combo of refs.combos) {
+          urls.push({
+            loc: `${baseUrl}/rent/${encodeURIComponent(combo.categoryId)}/${encodeURIComponent(combo.city)}`,
+            priority: '0.8',
+            changefreq: 'weekly',
+          });
+        }
       } catch (err) {
         console.error('Sitemap DB fetch warning:', err);
       }

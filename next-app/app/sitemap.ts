@@ -60,6 +60,14 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
         priority: 0.9,
       });
     }
+    for (const combo of refs.combos) {
+      entries.push({
+        url: `${baseUrl}/rent/${encodeURIComponent(combo.categoryId)}/${encodeURIComponent(combo.city)}`,
+        lastModified: now,
+        changeFrequency: 'weekly',
+        priority: 0.8,
+      });
+    }
   } catch {
     // DB unreachable: return the static entries only.
   }
