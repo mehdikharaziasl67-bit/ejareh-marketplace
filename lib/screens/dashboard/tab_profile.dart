@@ -39,7 +39,7 @@ class _TabProfileState extends State<TabProfile> {
     _fullName = TextEditingController(text: user?.fullName ?? '');
     _email = TextEditingController(text: user?.email ?? '');
     _city = user?.city;
-    _role = user?.role;
+    _role = (user?.role == 'owner' || user?.role == 'renter') ? user!.role : 'renter';
     _smsOptIn = user?.smsOptIn ?? true;
     _nationalCode = TextEditingController();
     _cardLast4 = TextEditingController();
@@ -132,7 +132,6 @@ class _TabProfileState extends State<TabProfile> {
           items: const [
             DropdownMenuItem(value: 'renter', child: Text('اجاره‌گیرنده')),
             DropdownMenuItem(value: 'owner', child: Text('مالک / اجاره‌دهنده')),
-            DropdownMenuItem(value: 'both', child: Text('هر دو (اجاره‌دهنده و اجاره‌گیرنده)')),
           ],
           onChanged: (v) => setState(() => _role = v),
         ),

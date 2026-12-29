@@ -50,7 +50,7 @@ class DemoDataStore {
       fullName: 'امیررضا محمدی',
       email: 'amir@example.ir',
       city: 'تهران',
-      role: 'both',
+      role: 'owner',
       smsOptIn: true,
       kycStatus: 'verified',
       isVerified: true,
