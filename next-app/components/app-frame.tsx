@@ -411,7 +411,6 @@ function useAppShellState() {
         page: 1,
         limit: 24,
         city: selectedCities.length ? formatCityList(selectedCities) : undefined,
-        nearby: true,
       });
       setCategories(data.categories);
       setListings(data.listings);
