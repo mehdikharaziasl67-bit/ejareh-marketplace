@@ -27,6 +27,13 @@ export function parseCityList(value?: string | null): string[] {
   return [...unique].sort((a, b) => (CITY_ORDER.get(a) ?? 0) - (CITY_ORDER.get(b) ?? 0));
 }
 
+/** Short label for a city selection: "همه شهرها", the city name, or "N شهر". */
+export function cityButtonLabel(cities: string[]): string {
+  if (cities.length === 0) return ALL_CITIES_LABEL;
+  if (cities.length === 1) return cities[0];
+  return `${cities.length} شهر`;
+}
+
 /** Serialises a selection for URLs/API/DB: names joined by ",", or the "all" label when empty. */
 export function formatCityList(cities: string[]): string {
   return cities.length ? cities.join(',') : ALL_CITIES_LABEL;

@@ -19,7 +19,7 @@ import { toPersianDigits } from '../../utils/format';
 import { BrandLogo } from '../ui/BrandLogo';
 import { CityPickerDialog } from '../ui/CityPickerDialog';
 import { readRecentCities, pushRecentCities } from '../../lib/recentCities';
-import { ALL_CITIES_LABEL } from '../../lib/searchCity';
+import { cityButtonLabel } from '../../lib/searchCity';
 import { createPortal } from 'react-dom';
 import { MobileMenuDrawer } from './MobileMenuDrawer';
 
@@ -77,12 +77,7 @@ export const Header: React.FC<HeaderProps> = ({
 }) => {
   const [cityDialogOpen, setCityDialogOpen] = useState(false);
   const [recentCities, setRecentCities] = useState<string[]>([]);
-  const cityLabel =
-    selectedCities.length === 0
-      ? ALL_CITIES_LABEL
-      : selectedCities.length === 1
-      ? selectedCities[0]
-      : `${selectedCities.length} شهر`;
+  const cityLabel = cityButtonLabel(selectedCities);
   const isAdmin = Boolean(authUser?.isAdmin);
 
   const navItems: { id: AppView; label: string }[] = isAdmin
