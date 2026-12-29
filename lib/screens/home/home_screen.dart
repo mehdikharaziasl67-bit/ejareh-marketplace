@@ -213,7 +213,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 child: Padding(
                   padding: const EdgeInsets.only(top: 14),
                   child: SizedBox(
-                    height: 92,
+                    height: 100, // فضای کافی برای متن دولاینی دسته‌ها با فونت بزرگ‌تر
                     child: ListView.separated(
                       scrollDirection: Axis.horizontal,
                       padding: const EdgeInsets.symmetric(horizontal: 16),
