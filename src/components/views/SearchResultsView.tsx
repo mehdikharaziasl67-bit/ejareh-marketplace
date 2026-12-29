@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   ChevronDown,
   ChevronLeft,
@@ -413,18 +414,22 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
           </span>
           <ChevronDown className="w-4 h-4 shrink-0 text-slate-400" />
         </button>
-        {cityDialogOpen && (
-          <CityPickerDialog
-            appliedCities={selectedCities}
-            recentCities={recentCities}
-            onClose={() => setCityDialogOpen(false)}
-            onApply={(cities) => {
-              setCityDialogOpen(false);
-              pushRecentCities(cities);
-              setCity(formatCityList(cities));
-            }}
-          />
-        )}
+        {/* Portal to <body>: the filter panel has its own stacking context and
+            transforms, which would clip the fixed overlay and let cards show over it. */}
+        {cityDialogOpen &&
+          createPortal(
+            <CityPickerDialog
+              appliedCities={selectedCities}
+              recentCities={recentCities}
+              onClose={() => setCityDialogOpen(false)}
+              onApply={(cities) => {
+                setCityDialogOpen(false);
+                pushRecentCities(cities);
+                setCity(formatCityList(cities));
+              }}
+            />,
+            document.body
+          )}
       </div>
 
       <div className="space-y-2">
