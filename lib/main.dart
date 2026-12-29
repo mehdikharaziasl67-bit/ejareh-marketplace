@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:provider/provider.dart';
@@ -5,6 +7,10 @@ import 'package:provider/provider.dart';
 import 'app/theme.dart';
 import 'api/api_client.dart';
 import 'api/ejareh_api.dart';
+import 'core/app_navigator.dart';
+import 'core/background_message_check.dart';
+import 'core/message_watch_service.dart';
+import 'core/notification_service.dart';
 import 'providers/auth_provider.dart';
 import 'providers/billing_provider.dart';
 import 'providers/chat_provider.dart';
@@ -16,9 +22,23 @@ import 'providers/wizard_provider.dart';
 import 'screens/auth/login_screen.dart';
 import 'screens/main_shell.dart';
 import 'screens/splash_screen.dart';
+import 'widgets/message_alert_banner.dart';
 
-void main() {
+void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // ضربه روی نوتیفیکیشن پیام: اگر سرویس پایش آماده بود گفتگو را باز کن،
+  // وگرنه شناسه ذخیره می‌شود تا بعد از ورود کاربر گفتگو باز شود.
+  ChatNotificationService.onMessageTap = (conversationId) {
+    final watch = MessageWatchService.instance;
+    if (watch != null) {
+      watch.openConversation(conversationId);
+    } else {
+      ChatNotificationService.pendingConversationId = conversationId;
+    }
+  };
+  await ChatNotificationService.ensureInitialized();
+  // چک دوره‌ای پیام‌ها در پس‌زمینه (حتی وقتی اپ بسته است)
+  unawaited(registerBackgroundChatCheck());
   final client = ApiClient();
   final api = EjarehApi(client);
   runApp(EjarehApp(client: client, api: api));
@@ -58,9 +78,15 @@ class EjarehApp extends StatelessWidget {
         theme: EjarehTheme.light(),
         darkTheme: EjarehTheme.dark(),
         themeMode: ThemeMode.system,
+        navigatorKey: rootNavigatorKey,
         builder: (context, child) => Directionality(
           textDirection: TextDirection.rtl,
-          child: child ?? const SizedBox.shrink(),
+          child: Stack(
+            children: [
+              child ?? const SizedBox.shrink(),
+              const MessageAlertBanner(),
+            ],
+          ),
         ),
         home: const AuthGate(),
       ),
@@ -76,10 +102,37 @@ class AuthGate extends StatefulWidget {
 }
 
 class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
+  AuthProvider? _auth;
+
+  void _onAuthChanged() {
+    if (!mounted) return;
+    final auth = _auth;
+    if (auth == null) return;
+    if (auth.isAuthenticated) {
+      if (MessageWatchService.instance == null) {
+        final watch = MessageWatchService(
+          api: context.read<EjarehApi>(),
+          chatProvider: context.read<ChatProvider>(),
+        );
+        MessageWatchService.instance = watch;
+        watch.start();
+        ChatNotificationService.requestPermissionOnce();
+      }
+    } else {
+      final watch = MessageWatchService.instance;
+      if (watch != null) {
+        MessageWatchService.instance = null;
+        watch.stop();
+      }
+    }
+  }
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _auth = context.read<AuthProvider>();
+    _auth!.addListener(_onAuthChanged);
     // bootstrap بعد از اولین فریم تا Providerها حاضر باشند
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -96,6 +149,7 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    _auth?.removeListener(_onAuthChanged);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -109,6 +163,8 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
     context.read<BillingProvider>().load();
     context.read<NotificationsProvider>().load();
     context.read<DashboardProvider>().load();
+    // پیام‌های رسیده هنگام دوری از اپ فوراً بررسی و هشدار داده شوند
+    MessageWatchService.instance?.pollNow();
   }
 
   @override

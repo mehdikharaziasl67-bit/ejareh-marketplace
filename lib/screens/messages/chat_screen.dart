@@ -6,6 +6,7 @@ import '../../core/persian_format.dart';
 import '../../models/chat.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/chat_provider.dart';
+import '../../core/message_watch_service.dart';
 import '../../widgets/app_image.dart';
 import '../../widgets/avatar_initial.dart';
 import '../../widgets/empty_state.dart';
@@ -26,6 +27,7 @@ class _ChatScreenState extends State<ChatScreen> {
   @override
   void initState() {
     super.initState();
+    MessageWatchService.instance?.activeConversationId = widget.conversation.id;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       context.read<ChatProvider>().loadMessages(widget.conversation.id);
@@ -34,6 +36,10 @@ class _ChatScreenState extends State<ChatScreen> {
 
   @override
   void dispose() {
+    final watch = MessageWatchService.instance;
+    if (watch != null && watch.activeConversationId == widget.conversation.id) {
+      watch.activeConversationId = null;
+    }
     _controller.dispose();
     _scrollController.dispose();
     super.dispose();

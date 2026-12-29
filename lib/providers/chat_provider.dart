@@ -93,6 +93,23 @@ class ChatProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  Conversation? conversationById(String conversationId) {
+    for (final c in conversations) {
+      if (c.id == conversationId) return c;
+    }
+    return null;
+  }
+
+  /// به‌روزرسانی بی‌حاشیه از پولینگ سرویس پیام‌ها (بدون لودینگ)؛
+  /// پیام‌های جاسازی‌شده‌ی پاسخ سرور کش گفتگوها را هم تازه نگه می‌دارند.
+  void applyPolledConversations(List<Conversation> list) {
+    conversations = list;
+    for (final c in list) {
+      if (c.messages.isNotEmpty) _messages[c.id] = c.messages;
+    }
+    notifyListeners();
+  }
+
   Conversation? findByListing(String listingId) {
     for (final c in conversations) {
       if (c.listingId == listingId) return c;
