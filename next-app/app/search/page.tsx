@@ -7,6 +7,7 @@ import { ListingCard } from '../../components/listing-card';
 import { ShellGate } from '@/components/shell-gate';
 import { SearchShellPage } from '@/components/shell-pages';
 import { cookies } from 'next/headers';
+import { getServerViewerId } from '../../lib/viewer';
 
 export const dynamic = 'force-dynamic';
 
@@ -39,7 +40,9 @@ async function SearchPageSsr({ searchParams }: { searchParams: SearchParams }) {
   let pagination: Awaited<ReturnType<typeof getMarketplaceData>>['pagination'] | null = null;
   let dbUnavailable = false;
   try {
+    const viewerId = await getServerViewerId();
     const data = await getMarketplaceData({
+      excludeOwnerId: viewerId ?? undefined,
       q: sp.q?.trim() || undefined,
       category: sp.cat && sp.cat !== 'all' ? sp.cat : undefined,
       city: sp.city && sp.city !== 'همه شهرها' ? sp.city : undefined,

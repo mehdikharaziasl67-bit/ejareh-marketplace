@@ -1,11 +1,12 @@
 import { randomBytes } from 'crypto';
-import { and, asc, count, desc, eq, gt, ilike, inArray, isNotNull, isNull, lt, lte, ne, or, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gt, gte, ilike, inArray, isNotNull, isNull, lt, lte, ne, or, sql } from 'drizzle-orm';
 import { db } from './index.ts';
 import {
   categories,
   conversations,
   favorites,
   listingMonthlyRentalStats,
+  listingViews,
   listings,
   listingSpecs,
   messages,
@@ -38,7 +39,15 @@ import {
   isIdentityBlacklisted,
   makeOrderCode,
 } from './trustAndRevenueRepo.ts';
-import { getBlacklistRejectionMessage } from '../lib/session.ts';
+import { getBlacklistRejectionMessage, hashSessionToken } from '../lib/session.ts';
+import {
+  LISTING_STATS_TREND_DAYS,
+  buildDailySeries,
+  buildUserViewerKey,
+  computeConversionRate,
+  getLastNDayKeys,
+  getUtcDayKey,
+} from '../lib/listingStats.ts';
 
 /** Thrown when an owner tries to edit a listing beyond the per-listing edit cap. */
 export class ListingEditLimitError extends Error {
@@ -434,6 +443,8 @@ export interface MarketplaceQueryParams {
   ids?: number[];
   ownerId?: number;
   excludeId?: number;
+  /** Signed-in viewer's own listings are hidden from public browse/search. */
+  excludeOwnerId?: number;
   includeShowcase?: boolean;
 }
 
@@ -663,6 +674,16 @@ function buildMarketplaceConditions(params: MarketplaceQueryParams) {
   }
   if (params.ownerId !== undefined) {
     conditions.push(eq(listings.ownerId, params.ownerId));
+  }
+  // Signed-in owners browse the public marketplace without their own ads
+  // (like Divar). Explicit id fetches (favorites/own merges, detail) and
+  // owner-profile fetches (ownerId set) are unaffected.
+  if (
+    params.excludeOwnerId !== undefined &&
+    params.ownerId === undefined &&
+    !(params.ids && params.ids.length > 0)
+  ) {
+    conditions.push(ne(listings.ownerId, params.excludeOwnerId));
   }
   if (params.excludeId !== undefined) {
     conditions.push(ne(listings.id, params.excludeId));
@@ -2768,6 +2789,178 @@ export async function createUserSession(
     return created;
   } catch (error) {
     handleDbError('createUserSession', error);
+  }
+}
+
+/** Numeric user id for a uid without creating a row (optional-auth paths). */
+export async function findUserIdByUid(uid: string): Promise<number | null> {
+  try {
+    const [row] = await db
+      .select({ id: users.id })
+      .from(users)
+      .where(eq(users.uid, uid))
+      .limit(1);
+    return row?.id ?? null;
+  } catch (error) {
+    handleDbError('findUserIdByUid', error);
+  }
+}
+
+/** Resolve a numeric user id from a raw session cookie token (SSR viewer). */
+export async function resolveSessionUserId(
+  rawToken: string | undefined | null
+): Promise<number | null> {
+  if (!rawToken) return null;
+  try {
+    const session = await findValidUserSession(hashSessionToken(rawToken));
+    if (!session || session.user.isBlacklisted) return null;
+    return session.user.id;
+  } catch {
+    return null;
+  }
+}
+
+export interface RecordListingViewInput {
+  listingId: number;
+  userId?: number | null;
+  /** Required for guests: buildAnonViewerKey(ip, userAgent). */
+  anonKey?: string;
+}
+
+/**
+ * Record a listing view with per-viewer-per-day dedup (unique index on
+ * listing/views/viewer/day). Owner views and deleted listings never count.
+ */
+export async function recordListingView(input: RecordListingViewInput) {
+  try {
+    const [listing] = await db
+      .select({ ownerId: listings.ownerId, status: listings.status })
+      .from(listings)
+      .where(eq(listings.id, input.listingId))
+      .limit(1);
+    if (!listing || listing.status === 'deleted') {
+      return { counted: false, reason: 'not_found' as const };
+    }
+    if (input.userId && listing.ownerId === input.userId) {
+      return { counted: false, reason: 'owner' as const };
+    }
+    const viewerKey = input.userId ? buildUserViewerKey(input.userId) : input.anonKey ?? 'a:unknown';
+    const inserted = await db
+      .insert(listingViews)
+      .values({ listingId: input.listingId, viewerKey, viewDate: getUtcDayKey() })
+      .onConflictDoNothing({
+        target: [listingViews.listingId, listingViews.viewerKey, listingViews.viewDate],
+      })
+      .returning({ id: listingViews.id });
+    return inserted.length > 0
+      ? { counted: true, reason: 'counted' as const }
+      : { counted: false, reason: 'duplicate' as const };
+  } catch (error) {
+    handleDbError('recordListingView', error);
+  }
+}
+
+/** Per-listing statistics for the owner's dashboard stats tab. */
+export async function getMyListingStats(userId: number) {
+  try {
+    const myListings = await db
+      .select({
+        id: listings.id,
+        title: listings.title,
+        status: listings.status,
+        images: listings.images,
+        expiresAt: listings.expiresAt,
+        createdAt: listings.createdAt,
+      })
+      .from(listings)
+      .where(and(eq(listings.ownerId, userId), ne(listings.status, 'deleted')))
+      .orderBy(desc(listings.createdAt));
+    if (myListings.length === 0) return { listings: [] as ReturnType<typeof buildStats>[] };
+
+    const listingIds = myListings.map((l) => l.id);
+    const sinceKey = getLastNDayKeys(LISTING_STATS_TREND_DAYS)[0];
+    const [viewsTotalRows, viewsDailyRows, requestsRows, favoritesRows, reviewsRows] =
+      await Promise.all([
+        db
+          .select({ listingId: listingViews.listingId, value: count() })
+          .from(listingViews)
+          .where(inArray(listingViews.listingId, listingIds))
+          .groupBy(listingViews.listingId),
+        db
+          .select({
+            listingId: listingViews.listingId,
+            viewDate: listingViews.viewDate,
+            value: count(),
+          })
+          .from(listingViews)
+          .where(
+            and(inArray(listingViews.listingId, listingIds), gte(listingViews.viewDate, sinceKey))
+          )
+          .groupBy(listingViews.listingId, listingViews.viewDate),
+        db
+          .select({ listingId: rentalRequests.listingId, value: count() })
+          .from(rentalRequests)
+          .where(
+            and(eq(rentalRequests.ownerId, userId), inArray(rentalRequests.listingId, listingIds))
+          )
+          .groupBy(rentalRequests.listingId),
+        db
+          .select({ listingId: favorites.listingId, value: count() })
+          .from(favorites)
+          .where(inArray(favorites.listingId, listingIds))
+          .groupBy(favorites.listingId),
+        db
+          .select({
+            listingId: reviews.listingId,
+            avgRating: sql<number>`COALESCE(AVG(${reviews.rating}), 0)`,
+            value: count(),
+          })
+          .from(reviews)
+          .where(inArray(reviews.listingId, listingIds))
+          .groupBy(reviews.listingId),
+      ]);
+
+    const viewsTotalMap = new Map(viewsTotalRows.map((r) => [r.listingId, Number(r.value)]));
+    const dailyMap = new Map<number, Map<string, number>>();
+    for (const r of viewsDailyRows) {
+      const perDay = dailyMap.get(r.listingId) ?? new Map<string, number>();
+      perDay.set(r.viewDate, Number(r.value));
+      dailyMap.set(r.listingId, perDay);
+    }
+    const requestsMap = new Map(requestsRows.map((r) => [r.listingId, Number(r.value)]));
+    const favoritesMap = new Map(favoritesRows.map((r) => [r.listingId, Number(r.value)]));
+    const reviewsMap = new Map(
+      reviewsRows.map((r) => [
+        r.listingId,
+        { avgRating: Number(r.avgRating ?? 0), value: Number(r.value) },
+      ])
+    );
+
+    function buildStats(l: (typeof myListings)[number]) {
+      const viewsTotal = viewsTotalMap.get(l.id) ?? 0;
+      const requestsCount = requestsMap.get(l.id) ?? 0;
+      const dailySeries = buildDailySeries(dailyMap.get(l.id) ?? new Map<string, number>());
+      const reviewStats = reviewsMap.get(l.id);
+      return {
+        id: String(l.id),
+        title: l.title,
+        status: l.status,
+        image: Array.isArray(l.images) ? l.images[0] ?? '' : '',
+        viewsTotal,
+        viewsLast7Days: dailySeries.reduce((sum, d) => sum + d.count, 0),
+        dailySeries,
+        requestsCount,
+        favoritesCount: favoritesMap.get(l.id) ?? 0,
+        avgRating: reviewStats ? Math.round(reviewStats.avgRating * 10) / 10 : 0,
+        reviewCount: reviewStats?.value ?? 0,
+        conversionRate: computeConversionRate(requestsCount, viewsTotal),
+        expiresAt: l.expiresAt ? l.expiresAt.toISOString() : undefined,
+      };
+    }
+
+    return { listings: myListings.map(buildStats) };
+  } catch (error) {
+    handleDbError('getMyListingStats', error);
   }
 }
 

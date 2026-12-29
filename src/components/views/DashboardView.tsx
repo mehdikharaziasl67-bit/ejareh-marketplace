@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
+  BarChart3,
   ArrowUpCircle,
   Bell,
   CalendarPlus,
@@ -9,12 +10,14 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
+  Eye,
   FileCheck2,
   Flame,
   Heart,
   Layers,
   Package,
   Pencil,
+  Percent,
   Plus,
   RefreshCw,
   Settings,
@@ -25,7 +28,13 @@ import {
   Wallet,
 } from 'lucide-react';
 import { CITIES } from '../../constants/marketplace';
-import { apiCreateOrder, apiFetchMyBilling, apiSubmitKyc, type UserBillingPayload } from '../../lib/api';
+import {
+  apiCreateOrder,
+  apiFetchMyBilling,
+  apiFetchMyListingStats,
+  apiSubmitKyc,
+  type UserBillingPayload,
+} from '../../lib/api';
 import { MAX_LISTING_OWNER_EDITS, getListingEditsRemaining } from '../../lib/billingPolicy';
 import {
   extractOrderCodeFromNotification,
@@ -35,6 +44,7 @@ import type {
   DesignConcept,
   Listing,
   MonetizationSettings,
+  MyListingStatsItem,
   NotificationItem,
   OwnerProfile,
   PaymentOrder,
@@ -113,6 +123,7 @@ interface DashboardViewProps {
 export type DashTab =
   | 'overview'
   | 'listings'
+  | 'stats'
   | 'requests'
   | 'history'
   | 'billing'
@@ -121,6 +132,16 @@ export type DashTab =
   | 'settings';
 
 type OverviewCardId = 'primary' | 'requests' | 'rating' | 'favorites';
+
+const LISTING_STATUS_META: Record<string, { label: string; cls: string }> = {
+  active: { label: 'فعال', cls: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300' },
+  paused: { label: 'متوقف شده', cls: 'bg-slate-200 text-slate-600 dark:bg-slate-800 dark:text-slate-300' },
+  pending_payment: { label: 'در انتظار پرداخت', cls: 'bg-amber-100 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300' },
+  pending_review: { label: 'در انتظار بررسی', cls: 'bg-amber-100 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300' },
+  rejected: { label: 'رد شده', cls: 'bg-rose-100 text-rose-700 dark:bg-rose-950/40 dark:text-rose-300' },
+  expired: { label: 'منقضی شده', cls: 'bg-slate-200 text-slate-600 dark:bg-slate-800 dark:text-slate-300' },
+  draft: { label: 'پیش‌نویس', cls: 'bg-slate-200 text-slate-600 dark:bg-slate-800 dark:text-slate-300' },
+};
 
 export const DashboardView: React.FC<DashboardViewProps> = ({
   role,
@@ -165,6 +186,28 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     onTabChange?.(next);
   };
   const [activeCard, setActiveCard] = useState<OverviewCardId | null>(null);
+  const [listingStats, setListingStats] = useState<MyListingStatsItem[] | null>(null);
+  const [statsLoading, setStatsLoading] = useState(false);
+  const [statsError, setStatsError] = useState('');
+
+  const loadListingStats = useCallback(async () => {
+    setStatsLoading(true);
+    setStatsError('');
+    try {
+      const data = await apiFetchMyListingStats();
+      setListingStats(data.listings);
+    } catch (err) {
+      setStatsError(err instanceof Error ? err.message : 'دریافت آمار آگهی‌ها ناموفق بود.');
+    } finally {
+      setStatsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (tab === 'stats' && listingStats === null && !statsLoading) {
+      void loadListingStats();
+    }
+  }, [tab, listingStats, statsLoading, loadListingStats]);
   const [openNotificationId, setOpenNotificationId] = useState<string | null>(null);
   const [profileName, setProfileName] = useState(authUser?.fullName || 'کاربر نمونه اجاره');
   const [profileCity, setProfileCity] = useState(authUser?.city || 'تهران');
@@ -377,6 +420,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const tabs: { id: DashTab; label: string }[] = [
     { id: 'overview', label: 'خلاصه' },
     { id: 'listings', label: 'آگهی‌های من' },
+    { id: 'stats', label: 'آمار آگهی‌ها' },
     { id: 'requests', label: role === 'owner' ? 'درخواست‌های دریافتی' : 'درخواست‌های ارسالی' },
     { id: 'history', label: 'اجاره‌های جاری و تاریخچه' },
     { id: 'billing', label: 'مالی و ارتقا' },
@@ -1525,6 +1569,218 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </div>
             </div>
           ) : null}
+        </div>
+      )}
+
+      {/* LISTING STATISTICS TAB */}
+      {tab === 'stats' && (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="inline-flex items-center gap-2 text-base font-bold">
+                <BarChart3 className="w-5 h-5 text-[#0F766E] dark:text-[#2DD4BF]" />
+                آمار آگهی‌های شما
+              </h3>
+              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                بازدید، درخواست‌های اجاره، نشان‌شده‌ها و امتیاز هر آگهی فقط به شما نمایش داده می‌شود.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => void loadListingStats()}
+              disabled={statsLoading}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#E2E8F0] dark:border-slate-700 bg-white dark:bg-[#111827] px-3 py-1.5 text-xs font-semibold hover:border-[#14B8A6] disabled:opacity-60 cursor-pointer"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${statsLoading ? 'animate-spin' : ''}`} />
+              به‌روزرسانی
+            </button>
+          </div>
+
+          {statsLoading && (
+            <div className="rounded-2xl border border-[#E2E8F0] dark:border-slate-800 bg-white dark:bg-[#111827] p-8 text-center text-sm text-slate-500 dark:text-slate-400">
+              در حال دریافت آمار آگهی‌ها…
+            </div>
+          )}
+
+          {!statsLoading && statsError && (
+            <div className="rounded-2xl border border-rose-200 bg-rose-50 dark:border-rose-900/50 dark:bg-rose-950/30 p-4 text-sm text-rose-700 dark:text-rose-300 flex flex-wrap items-center justify-between gap-3">
+              <span>{statsError}</span>
+              <button
+                type="button"
+                onClick={() => void loadListingStats()}
+                className="rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-rose-700 cursor-pointer"
+              >
+                تلاش دوباره
+              </button>
+            </div>
+          )}
+
+          {!statsLoading && !statsError && listingStats?.length === 0 && (
+            <div className="rounded-2xl border border-dashed border-[#CBD5E1] dark:border-slate-700 bg-white dark:bg-[#111827] p-10 text-center">
+              <BarChart3 className="w-10 h-10 mx-auto text-slate-300 dark:text-slate-600" />
+              <p className="mt-3 text-sm font-semibold text-slate-700 dark:text-slate-200">هنوز آگهی‌ای ثبت نکرده‌اید</p>
+              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                پس از انتشار اولین آگهی، آمار بازدید و درخواست‌های آن اینجا نمایش داده می‌شود.
+              </p>
+            </div>
+          )}
+
+          {!statsLoading && !statsError && listingStats && listingStats.length > 0 && (
+            <>
+              <div className="grid grid-cols-3 gap-3">
+                <div className="rounded-2xl border border-[#E2E8F0] dark:border-slate-800 bg-white dark:bg-[#111827] p-4 text-center">
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400">مجموع بازدیدها</div>
+                  <div className="mt-1 text-lg font-extrabold tabular-nums">
+                    {toPersianDigits(listingStats.reduce((s, i) => s + i.viewsTotal, 0))}
+                  </div>
+                </div>
+                <div className="rounded-2xl border border-[#E2E8F0] dark:border-slate-800 bg-white dark:bg-[#111827] p-4 text-center">
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400">مجموع درخواست‌ها</div>
+                  <div className="mt-1 text-lg font-extrabold tabular-nums">
+                    {toPersianDigits(listingStats.reduce((s, i) => s + i.requestsCount, 0))}
+                  </div>
+                </div>
+                <div className="rounded-2xl border border-[#E2E8F0] dark:border-slate-800 bg-white dark:bg-[#111827] p-4 text-center">
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400">مجموع نشان‌شده‌ها</div>
+                  <div className="mt-1 text-lg font-extrabold tabular-nums">
+                    {toPersianDigits(listingStats.reduce((s, i) => s + i.favoritesCount, 0))}
+                  </div>
+                </div>
+              </div>
+
+              <div className="space-y-3">
+                {listingStats.map((item) => {
+                  const statusMeta =
+                    LISTING_STATUS_META[item.status] ?? {
+                      label: item.status,
+                      cls: 'bg-slate-200 text-slate-600 dark:bg-slate-800 dark:text-slate-300',
+                    };
+                  const maxDaily = Math.max(1, ...item.dailySeries.map((d) => d.count));
+                  const tiles: { label: string; icon: React.ReactNode; value: string; hint?: string }[] = [
+                    { label: 'بازدید کل', icon: <Eye className="w-4 h-4" />, value: toPersianDigits(item.viewsTotal) },
+                    {
+                      label: 'بازدید ۷ روز اخیر',
+                      icon: <BarChart3 className="w-4 h-4" />,
+                      value: toPersianDigits(item.viewsLast7Days),
+                    },
+                    {
+                      label: 'درخواست دریافتی',
+                      icon: <FileCheck2 className="w-4 h-4" />,
+                      value: toPersianDigits(item.requestsCount),
+                    },
+                    {
+                      label: 'نشان‌شده‌ها',
+                      icon: <Heart className="w-4 h-4" />,
+                      value: toPersianDigits(item.favoritesCount),
+                    },
+                    {
+                      label: 'امتیاز آگهی',
+                      icon: <Star className="w-4 h-4 fill-amber-400 text-amber-400" />,
+                      value:
+                        item.reviewCount > 0
+                          ? toPersianDigits(item.avgRating.toFixed(1))
+                          : '—',
+                      hint: item.reviewCount > 0 ? `${toPersianDigits(item.reviewCount)} نظر` : 'بدون نظر',
+                    },
+                    {
+                      label: 'نرخ تبدیل',
+                      icon: <Percent className="w-4 h-4" />,
+                      value: `${toPersianDigits(item.conversionRate)}٪`,
+                      hint: 'درخواست از هر بازدید',
+                    },
+                  ];
+                  return (
+                    <article
+                      key={item.id}
+                      className="rounded-2xl border border-[#E2E8F0] dark:border-slate-800 bg-white dark:bg-[#111827] p-4 space-y-3"
+                    >
+                      <div className="flex items-center gap-3">
+                        {item.image ? (
+                          <img
+                            src={item.image}
+                            alt={item.title}
+                            className="w-14 h-14 rounded-xl object-cover shrink-0 border border-[#E2E8F0] dark:border-slate-700"
+                            loading="lazy"
+                          />
+                        ) : (
+                          <span className="w-14 h-14 rounded-xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center shrink-0">
+                            <Package className="w-6 h-6 text-slate-400" />
+                          </span>
+                        )}
+                        <div className="min-w-0 flex-1">
+                          <h4 className="font-bold text-sm truncate">{item.title}</h4>
+                          <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px]">
+                            <span className={`px-2 py-0.5 rounded-full font-semibold ${statusMeta.cls}`}>
+                              {statusMeta.label}
+                            </span>
+                            {item.expiresAt && (
+                              <span className="text-slate-500 dark:text-slate-400 tabular-nums">
+                                انقضا:{' '}
+                                {new Date(item.expiresAt).toLocaleDateString('fa-IR')}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-3 lg:grid-cols-6 gap-2">
+                        {tiles.map((tile) => (
+                          <div
+                            key={tile.label}
+                            className="rounded-xl bg-slate-50 dark:bg-slate-900 px-2.5 py-2 text-center"
+                          >
+                            <div className="inline-flex items-center gap-1 text-[10px] text-slate-500 dark:text-slate-400">
+                              <span className="text-[#0F766E] dark:text-[#2DD4BF]">{tile.icon}</span>
+                              {tile.label}
+                            </div>
+                            <div className="mt-0.5 text-base font-extrabold tabular-nums">{tile.value}</div>
+                            {tile.hint && (
+                              <div className="text-[10px] tabular-nums text-slate-400">{tile.hint}</div>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+
+                      <div>
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400 mb-1.5">
+                          روند بازدید ۷ روز اخیر
+                        </div>
+                        <div className="flex items-end gap-1.5 h-20" dir="rtl">
+                          {item.dailySeries.map((d) => {
+                            const dayDate = new Date(`${d.date}T12:00:00Z`);
+                            return (
+                              <div
+                                key={d.date}
+                                className="flex-1 flex flex-col items-center justify-end h-full gap-1"
+                                title={`${dayDate.toLocaleDateString('fa-IR')} — ${toPersianDigits(d.count)} بازدید`}
+                              >
+                                {d.count > 0 && (
+                                  <span className="text-[10px] font-bold tabular-nums text-[#0F766E] dark:text-[#2DD4BF]">
+                                    {toPersianDigits(d.count)}
+                                  </span>
+                                )}
+                                <div
+                                  className={`w-full max-w-10 rounded-t-md ${
+                                    d.count > 0
+                                      ? 'bg-[#14B8A6]'
+                                      : 'bg-slate-200 dark:bg-slate-700'
+                                  }`}
+                                  style={{ height: `${Math.max(10, (d.count / maxDaily) * 100)}%` }}
+                                />
+                                <span className="text-[10px] tabular-nums text-slate-400">
+                                  {dayDate.toLocaleDateString('fa-IR', { day: 'numeric' })}
+                                </span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            </>
+          )}
         </div>
       )}
 

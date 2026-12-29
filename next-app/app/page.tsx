@@ -3,6 +3,7 @@ import { ListingCard } from '../components/listing-card';
 import { ShellGate } from '@/components/shell-gate';
 import { HomeShellPage } from '@/components/shell-pages';
 import { cookies } from 'next/headers';
+import { getServerViewerId } from '../lib/viewer';
 
 // Always fetch fresh marketplace data on the server (never prerendered
 // against a build-time database).
@@ -13,7 +14,10 @@ async function HomePageSsr() {
   let listings: Awaited<ReturnType<typeof getMarketplaceData>>['listings'] = [];
   let dbUnavailable = false;
   try {
-    const data = await getMarketplaceData();
+    const viewerId = await getServerViewerId();
+    const data = await getMarketplaceData({
+      excludeOwnerId: viewerId ?? undefined,
+    });
     categories = data.categories;
     listings = data.listings;
   } catch {

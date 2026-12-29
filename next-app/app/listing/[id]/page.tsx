@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
-import { getListingDetailData } from '@shared/db/repository.ts';
+import { getListingDetailData, recordListingView } from '@shared/db/repository.ts';
+import { getServerAnonViewerKey, getServerViewerId } from '../../../lib/viewer';
 import { formatToman } from '@shared/utils/format.ts';
 import { getSiteBaseUrl } from '../../../lib/site';
 import { ListingCard } from '../../../components/listing-card';
@@ -82,6 +83,20 @@ async function ListingDetailPageSsr({ params }: { params: Params }) {
   }
 
   const { listing, similarListings, owners } = data;
+
+  // View tracking + owner banner: the owner's own visit is never counted.
+  const viewerId = await getServerViewerId();
+  const isOwnerViewer = viewerId !== null && viewerId === Number(listing.ownerId);
+  try {
+    await recordListingView({
+      listingId: num,
+      userId: viewerId,
+      anonKey: viewerId ? undefined : await getServerAnonViewerKey(),
+    });
+  } catch {
+    // View tracking must never break the public listing page.
+  }
+
   const owner = owners[listing.ownerId];
   const images = Array.isArray(listing.images) ? listing.images : [];
   const baseUrl = getSiteBaseUrl();
@@ -115,6 +130,19 @@ async function ListingDetailPageSsr({ params }: { params: Params }) {
 
   return (
     <main className="mx-auto w-full max-w-7xl px-4 py-10 sm:px-6 lg:px-8">
+      {isOwnerViewer && (
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-teal-300 bg-teal-50 px-4 py-3 dark:border-teal-800 dark:bg-teal-950/40">
+          <p className="text-sm font-bold text-teal-800 dark:text-teal-200">
+            این آگهی شماست — آمار بازدید و درخواست‌ها در پنل کاربری قابل مشاهده است.
+          </p>
+          <a
+            href="/dashboard"
+            className="rounded-xl bg-[#0F766E] px-3.5 py-1.5 text-xs font-bold text-white transition hover:bg-[#0D625B]"
+          >
+            مشاهده آمار و مدیریت آگهی
+          </a>
+        </div>
+      )}
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{

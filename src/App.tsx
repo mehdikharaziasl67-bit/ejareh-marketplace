@@ -1520,6 +1520,10 @@ export default function App() {
             }}
             authUser={authUser}
             onRequestLogin={() => setAuthModalOpen(true)}
+            onOpenListingStats={() => {
+              setDashboardTab('stats');
+              navigate('dashboard');
+            }}
             concept={concept}
             compactMobile={compactMobile}
           />

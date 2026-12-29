@@ -168,6 +168,10 @@ export function ListingShellPage({ id }: { id: string }) {
       }}
       authUser={shell.authUser}
       onRequestLogin={() => shell.setAuthModalOpen(true)}
+      onOpenListingStats={() => {
+        shell.setDashboardTab('stats');
+        shell.navigate('dashboard');
+      }}
       concept={shell.concept}
       compactMobile={false}
     />

@@ -2,10 +2,12 @@ import type { Express } from 'express';
 import { sql } from 'drizzle-orm';
 import { db } from '../../db/index.ts';
 import {
+  findUserIdByUid,
   getListingDetailData,
   getMarketplaceData,
   getSitemapRefs,
 } from '../../db/repository.ts';
+import { optionalAuth, type AuthRequest } from '../../middleware/auth.ts';
 import { getPublicCmsPayload } from '../../db/cmsRepo.ts';
 import { getPublicPromoCodes } from '../../db/promoAndSmsRepo.ts';
 import { getMonetizationSettingsRow } from '../../db/trustAndRevenueRepo.ts';
@@ -134,7 +136,7 @@ export function registerPublicRoutes(app: Express): void {
     }
   });
 
-  app.get('/api/marketplace', async (req, res) => {
+  app.get('/api/marketplace', optionalAuth, async (req: AuthRequest, res) => {
     try {
       const parseIntParam = (value: unknown): number | undefined => {
         if (typeof value !== 'string' || value.trim() === '') return undefined;
@@ -169,7 +171,14 @@ export function registerPublicRoutes(app: Express): void {
             .slice(0, 100)
         : undefined;
 
+      // Signed-in owners don't see their own ads in public browse/search.
+      const viewerId =
+        req.user?.userId ??
+        (req.user?.uid ? await findUserIdByUid(req.user.uid) : null) ??
+        undefined;
+
       const data = await getMarketplaceData({
+        excludeOwnerId: viewerId,
         q: strParam(req.query['q']),
         category: strParam(req.query['category']),
         city: strParam(req.query['city']),

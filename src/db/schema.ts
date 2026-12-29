@@ -156,6 +156,30 @@ export const favorites = pgTable(
   ]
 );
 
+/**
+ * One row per (listing, viewer, UTC day) — the unique index is the dedup
+ * mechanism for view counting: repeat views by the same viewer on the
+ * same day do not inflate the owner's statistics. viewerKey is either
+ * `u:<userId>` for signed-in viewers or `a:<sha256(ip|ua)[:32]>` for
+ * guests (raw IPs are never stored). Owner views are never recorded.
+ */
+export const listingViews = pgTable(
+  'listing_views',
+  {
+    id: serial('id').primaryKey(),
+    listingId: integer('listing_id')
+      .references(() => listings.id, { onDelete: 'cascade' })
+      .notNull(),
+    viewerKey: text('viewer_key').notNull(),
+    viewDate: text('view_date').notNull(), // YYYY-MM-DD (UTC)
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('listing_views_dedup_idx').on(table.listingId, table.viewerKey, table.viewDate),
+    index('listing_views_listing_date_idx').on(table.listingId, table.viewDate),
+  ]
+);
+
 export const rentalRequests = pgTable('rental_requests', {
   id: serial('id').primaryKey(),
   listingId: integer('listing_id')

@@ -6,6 +6,7 @@ import type {
   Listing,
   MessageThread,
   MonetizationSettings,
+  MyListingStatsPayload,
   NotificationItem,
   OwnerProfile,
   PaymentOrder,
@@ -660,6 +661,21 @@ export async function apiFetchMyBilling(): Promise<UserBillingPayload> {
   const res = await smartAuthFetch('/api/me/billing');
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || 'دریافت سوابق مالی ناموفق بود.');
+  return data;
+}
+
+/** Record a listing view (deduped server-side per viewer/day). Fire-and-forget. */
+export async function apiRecordListingView(listingId: string | number): Promise<boolean> {
+  const res = await smartAuthFetch(`/api/listings/${listingId}/view`, { method: 'POST' });
+  if (!res.ok) return false;
+  const data = await res.json().catch(() => null);
+  return data?.counted === true;
+}
+
+export async function apiFetchMyListingStats(): Promise<MyListingStatsPayload> {
+  const res = await smartAuthFetch('/api/me/listing-stats');
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'دریافت آمار آگهی‌ها ناموفق بود.');
   return data;
 }
 

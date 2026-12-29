@@ -411,6 +411,27 @@ export interface MonetizationSettings {
   configuredGateways?: { zarinpal: boolean; zibal: boolean };
 }
 
+/** Per-listing owner statistics (dashboard «آمار آگهی‌ها» tab). */
+export interface MyListingStatsItem {
+  id: string;
+  title: string;
+  status: string;
+  image: string;
+  viewsTotal: number;
+  viewsLast7Days: number;
+  dailySeries: { date: string; count: number }[];
+  requestsCount: number;
+  favoritesCount: number;
+  avgRating: number;
+  reviewCount: number;
+  conversionRate: number;
+  expiresAt?: string;
+}
+
+export interface MyListingStatsPayload {
+  listings: MyListingStatsItem[];
+}
+
 export interface PaymentOrder {
   id: string;
   orderCode: string;

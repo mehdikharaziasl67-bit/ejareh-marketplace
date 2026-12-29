@@ -9,6 +9,7 @@ import {
   deleteOtpChallenge,
   getFavoriteListingIds,
   getLatestOtpForPhone,
+  getMyListingStats,
   getOrCreateUser,
   getUserByUid,
   getUserConversations,
@@ -335,6 +336,23 @@ export function registerAuthRoutes(app: Express): void {
     } catch (error) {
       res.status(500).json({
         error: getSafeClientErrorMessage(error, 'خطا در همگام‌سازی حساب کاربری'),
+      });
+    }
+  });
+
+  app.get('/api/me/listing-stats', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const user = await getOrCreateUser(
+        req.user!.uid,
+        req.user!.email ?? '',
+        req.user!.name,
+        req.user!.phone
+      );
+      const stats = await getMyListingStats(user.id);
+      res.json(stats);
+    } catch (error) {
+      res.status(500).json({
+        error: getSafeClientErrorMessage(error, 'خطا در دریافت آمار آگهی‌ها'),
       });
     }
   });
