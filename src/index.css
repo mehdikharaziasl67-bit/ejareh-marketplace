@@ -8,6 +8,15 @@
 
 @theme {
   --font-sans: "Vazirmatn", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  /* Site-wide Vazirmatn weights, one step lighter than the Tailwind defaults.
+     Tailwind's font-bold etc. read these variables, so every class follows. */
+  --font-weight-light: 200;
+  --font-weight-normal: 300;
+  --font-weight-medium: 400;
+  --font-weight-semibold: 500;
+  --font-weight-bold: 600;
+  --font-weight-extrabold: 700;
+  --font-weight-black: 800;
   --color-brand: #14B8A6;
   --color-brand-dark: #0F766E;
   --color-navy: #111827;
@@ -56,6 +65,7 @@
 html,
 body {
   font-family: "Vazirmatn", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-weight: 300;
   direction: rtl;
   background-color: var(--app-bg);
   color: var(--app-text);
