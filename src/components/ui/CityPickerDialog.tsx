@@ -76,25 +76,20 @@ export const CityPickerDialog: React.FC<CityPickerDialogProps> = ({
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
 
-  // An empty draft means "all cities": every city is shown as selected.
-  const effectiveSelected = useMemo(
-    () => (draft.length === 0 ? new Set(ALL_NAMES) : new Set(draft)),
-    [draft]
-  );
+  // Ticks show exactly what is selected (nothing ticked = nothing chosen yet).
+  const selected = useMemo(() => new Set(draft), [draft]);
 
   const setSelection = (names: string[], on: boolean) => {
     setDraft((prev) => {
-      const base = prev.length === 0 ? new Set(ALL_NAMES) : new Set(prev);
+      const base = new Set(prev);
       names.forEach((n) => (on ? base.add(n) : base.delete(n)));
-      return normalize([...base]);
+      return ALL_NAMES.filter((n) => base.has(n));
     });
   };
 
+  /** Ticks the given cities if not all are ticked yet, otherwise unticks them. */
   const toggleNames = (names: string[]) => {
-    const state = checkStateOf(names, effectiveSelected);
-    // "Every city" is the empty selection: unticking it would just reset to all cities.
-    if (state === 'all' && names.length === ALL_NAMES.length) return;
-    setSelection(names, state !== 'all');
+    setSelection(names, checkStateOf(names, selected) !== 'all');
   };
 
   const q = query.trim();
@@ -103,7 +98,8 @@ export const CityPickerDialog: React.FC<CityPickerDialogProps> = ({
     IRAN_CITIES.filter((c) => c.province === prov).map((c) => c.name);
   const visibleRecent = recentCities.filter((c) => ALL_NAMES.includes(c));
 
-  const applyDisabled = sameSelection(draft, appliedCities);
+  // Nothing ticked cannot be applied; use "کل ایران" to choose every city.
+  const applyDisabled = draft.length === 0 || sameSelection(draft, appliedCities);
 
   return (
     <div
@@ -188,7 +184,7 @@ export const CityPickerDialog: React.FC<CityPickerDialogProps> = ({
                 <CityRow
                   key={c.name}
                   name={c.name}
-                  checked={effectiveSelected.has(c.name)}
+                  checked={selected.has(c.name)}
                   onToggle={() => toggleNames([c.name])}
                 />
               ))
@@ -202,7 +198,7 @@ export const CityPickerDialog: React.FC<CityPickerDialogProps> = ({
                     <CityRow
                       key={`recent-${c}`}
                       name={c}
-                      checked={effectiveSelected.has(c)}
+                      checked={selected.has(c)}
                       onToggle={() => toggleNames([c])}
                     />
                   ))}
@@ -212,7 +208,7 @@ export const CityPickerDialog: React.FC<CityPickerDialogProps> = ({
               <h3 className="text-sm font-bold pt-2 pb-1">همه شهرها</h3>
               <div className="flex items-center gap-3 py-2.5 border-b border-slate-200 dark:border-slate-800">
                 <TriCheck
-                  state={checkStateOf(ALL_NAMES, effectiveSelected)}
+                  state={checkStateOf(ALL_NAMES, selected)}
                   label="کل ایران"
                   onToggle={() => toggleNames(ALL_NAMES)}
                 />
@@ -226,7 +222,7 @@ export const CityPickerDialog: React.FC<CityPickerDialogProps> = ({
                   <div key={prov} className="border-b border-slate-100 dark:border-slate-800">
                     <div className="flex items-center gap-3 py-2.5">
                       <TriCheck
-                        state={checkStateOf(names, effectiveSelected)}
+                        state={checkStateOf(names, selected)}
                         label={`همه شهرهای ${prov}`}
                         onToggle={() => toggleNames(names)}
                       />
@@ -250,7 +246,7 @@ export const CityPickerDialog: React.FC<CityPickerDialogProps> = ({
                           <CityRow
                             key={n}
                             name={n}
-                            checked={effectiveSelected.has(n)}
+                            checked={selected.has(n)}
                             onToggle={() => toggleNames([n])}
                           />
                         ))}
