@@ -23,6 +23,7 @@ import {
 import { requireAuth, type AuthRequest } from '../../middleware/auth.ts';
 import { isValidIranianNationalCode, normalizeDigits } from '../../utils/nationalCode.ts';
 import { getSafeClientErrorMessage } from '../../lib/httpErrors.ts';
+import { PROFILE_INCOMPLETE_ERROR, PROFILE_INCOMPLETE_MESSAGE } from '../../lib/profileCompleteness.ts';
 
 const createRequestSchema = z.object({
   listingId: z.coerce.number().int().positive(),
@@ -301,6 +302,10 @@ export function registerRequestsRoutes(app: Express): void {
         res.status(403).json({ error: 'دسترسی به این صورت‌جلسه ندارید.' });
         return;
       }
+      if (error instanceof Error && error.message === PROFILE_INCOMPLETE_ERROR) {
+        res.status(422).json({ error: PROFILE_INCOMPLETE_MESSAGE });
+        return;
+      }
       res.status(500).json({ error: getSafeClientErrorMessage(error, 'خطا در ثبت صورت‌جلسه تحویل') });
     }
   });
@@ -323,6 +328,10 @@ export function registerRequestsRoutes(app: Express): void {
     } catch (error) {
       if (error instanceof Error && error.message === 'FORBIDDEN') {
         res.status(403).json({ error: 'دسترسی به این صورت‌جلسه ندارید.' });
+        return;
+      }
+      if (error instanceof Error && error.message === PROFILE_INCOMPLETE_ERROR) {
+        res.status(422).json({ error: PROFILE_INCOMPLETE_MESSAGE });
         return;
       }
       res.status(500).json({ error: getSafeClientErrorMessage(error, 'خطا در ثبت صورت‌جلسه بازگشت') });

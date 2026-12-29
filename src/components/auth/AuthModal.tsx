@@ -7,7 +7,6 @@ interface AuthModalProps {
   open: boolean;
   onClose: () => void;
   onOtpSuccess: (result: OtpVerifyResponse) => Promise<void> | void;
-  onGoogleSignIn: () => Promise<void>;
 }
 
 const PERSIAN_DIGITS = '۰۱۲۳۴۵۶۷۸۹';
@@ -23,7 +22,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   open,
   onClose,
   onOtpSuccess,
-  onGoogleSignIn,
 }) => {
   const [step, setStep] = useState<'phone' | 'code'>('phone');
   const [phoneInput, setPhoneInput] = useState('');
@@ -31,14 +29,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [codeInput, setCodeInput] = useState('');
   const [countdown, setCountdown] = useState(0);
   const [submitting, setSubmitting] = useState(false);
-  const [googleLoading, setGoogleLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) {
       setError(null);
       setSubmitting(false);
-      setGoogleLoading(false);
     }
   }, [open]);
 
@@ -97,41 +93,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       setError(err instanceof Error ? err.message : 'تایید کد ورود ناموفق بود.');
     } finally {
       setSubmitting(false);
-    }
-  };
-
-  const handleGoogleClick = async () => {
-    setError(null);
-    setGoogleLoading(true);
-    try {
-      await onGoogleSignIn();
-      onClose();
-    } catch (err: unknown) {
-      const code =
-        typeof err === 'object' && err !== null && 'code' in err
-          ? String((err as { code?: unknown }).code || '')
-          : '';
-      if (code === 'auth/unauthorized-domain') {
-        setError(
-          'دامنه فعلی در تنظیمات Firebase (بخش Authorized Domains) ثبت نشده است. لطفاً از ورود با پیامک استفاده کنید یا دامنه را در Firebase مجاز کنید.'
-        );
-      } else if (code === 'auth/network-request-failed') {
-        setError(
-          'اتصال به سرویس گوگل/فایربیس برقرار نشد (احتمالاً محدودیت شبکه). لطفاً از ورود با شماره موبایل استفاده کنید.'
-        );
-      } else if (code === 'auth/popup-blocked') {
-        setError('مرورگر پنجره بازشو (Popup) گوگل را مسدود کرده است. لطفاً Popup را برای این سایت مجاز کنید.');
-      } else if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
-        setError('پنجره ورود گوگل قبل از تکمیل ورود بسته شد.');
-      } else {
-        setError(
-          code
-            ? `ورود با حساب گوگل انجام نشد (${code}). لطفاً از ورود با پیامک استفاده کنید.`
-            : 'ورود با حساب گوگل انجام نشد. لطفاً دوباره تلاش کنید.'
-        );
-      }
-    } finally {
-      setGoogleLoading(false);
     }
   };
 
@@ -281,25 +242,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             </form>
           )}
 
-          {step === 'phone' && (
-            <>
-              <div className="relative flex items-center py-1">
-                <div className="flex-1 border-t border-slate-200 dark:border-slate-800" />
-                <span className="px-3 text-[11px] text-slate-400">یا</span>
-                <div className="flex-1 border-t border-slate-200 dark:border-slate-800" />
-              </div>
-
-              <button
-                type="button"
-                disabled={googleLoading}
-                onClick={handleGoogleClick}
-                className="w-full h-11 rounded-xl border border-[#E2E8F0] dark:border-[#334155] bg-white dark:bg-[#0F172A] hover:bg-slate-50 dark:hover:bg-slate-800 text-[#111827] dark:text-white text-sm font-medium inline-flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-60"
-              >
-                {googleLoading && <Loader2 className="w-4 h-4 animate-spin" />}
-                <span>ورود با حساب گوگل</span>
-              </button>
-            </>
-          )}
 
           <div className="flex items-center justify-center gap-1.5 text-[11px] text-slate-400 pt-1">
             <ShieldCheck className="w-3.5 h-3.5 text-[#14B8A6]" />

@@ -1,4 +1,3 @@
-import { auth, authFetch } from './firebase.ts';
 import type {
   BlacklistEntry,
   Category,
@@ -82,22 +81,7 @@ async function smartAuthFetch(url: string, options: RequestInit = {}): Promise<R
     headers.set('Content-Type', 'application/json');
   }
 
-  // If signed in with Firebase Auth (Google), use its verified Bearer ID token
-  if (auth.currentUser) {
-    const timeout = createTimeoutSignal(options.signal);
-    try {
-      return await authFetch(url, { ...options, headers, signal: timeout.signal });
-    } catch (err) {
-      if (timeout.timedOut) {
-        throw new Error('اتصال به سرور کند است؛ لطفاً دوباره تلاش کنید.');
-      }
-      throw err;
-    } finally {
-      timeout.cleanup();
-    }
-  }
-
-  // Otherwise rely on the 14-day HttpOnly session cookie
+  // Session is carried by the 14-day HttpOnly OTP cookie (phone login only).
   return fetchWithTimeout(url, { ...options, credentials: 'include', headers });
 }
 

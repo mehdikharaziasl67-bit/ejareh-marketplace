@@ -12,20 +12,11 @@ import React, {
   type ReactNode,
 } from 'react';
 import { usePathname } from 'next/navigation';
-import { onAuthStateChanged } from 'firebase/auth';
 import {
   extractOrderCodeFromNotification,
   isPaymentActionNotification,
 } from '@shared/lib/paymentReminderPolicy.ts';
 import { ArrowRight, Bell, Check, ChevronLeft, X } from 'lucide-react';
-import {
-  auth,
-  consumeGoogleRedirectResult,
-  isGooglePopupBlocked,
-  logOut,
-  signInWithGoogle,
-  signInWithGoogleRedirect,
-} from '@shared/lib/firebase.ts';
 import {
   apiCreateListing,
   apiCreateRentalRequest,
@@ -401,7 +392,7 @@ function useAppShellState() {
         // effect fetches it if it is not on this page.
         setSelectedListingId((prev) => (prev ? prev : data.listings[0].id));
       }
-      if (hydrateShowcase && !auth.currentUser && !hasCookieSessionRef.current && data.showcase) {
+      if (hydrateShowcase && !hasCookieSessionRef.current && data.showcase) {
         setFavorites(data.showcase.favorites);
         setRequests(data.showcase.requests);
         setNotifications(data.showcase.notifications);
@@ -489,40 +480,25 @@ function useAppShellState() {
 
   const refreshUserData = async () => {
     await reloadMarketplace(false);
-    if (auth.currentUser || hasCookieSessionRef.current) {
+    if (hasCookieSessionRef.current) {
       const refreshed = await fetchCurrentUserData().catch(() => null);
       if (refreshed) hydrateUserFromPayload(refreshed);
     }
   };
 
-  // Restore either Firebase Google session or 14-day HttpOnly OTP cookie session
+  // Session restore: HttpOnly OTP cookie (phone login is the only login method).
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, async (fbUser) => {
-      if (!fbUser) {
-        const cookieSession = await fetchExistingCookieSession();
-        if (cookieSession) {
-          hasCookieSessionRef.current = true;
-          hydrateUserFromPayload(cookieSession);
-          return;
-        }
-        hasCookieSessionRef.current = false;
-        setAuthUser(null);
-        void reloadMarketplace(true);
+    void (async () => {
+      const cookieSession = await fetchExistingCookieSession();
+      if (cookieSession) {
+        hasCookieSessionRef.current = true;
+        hydrateUserFromPayload(cookieSession);
         return;
       }
       hasCookieSessionRef.current = false;
-      try {
-        const data = await fetchCurrentUserData();
-        hydrateUserFromPayload(data);
-      } catch (err) {
-        console.error('Failed to sync user profile:', err);
-        setAuthUser({
-          fullName: fbUser.displayName || fbUser.email?.split('@')[0] || 'کاربر',
-          email: fbUser.email || '',
-        });
-      }
-    });
-    return () => unsubscribe();
+      setAuthUser(null);
+      void reloadMarketplace(true);
+    })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -540,36 +516,6 @@ function useAppShellState() {
   const handleSignIn = () => {
     setAuthModalOpen(true);
   };
-
-  const handleGoogleSignIn = async () => {
-    hasCookieSessionRef.current = false;
-    await apiLogout().catch(() => undefined);
-    try {
-      await signInWithGoogle();
-      showToast('با موفقیت وارد حساب کاربری شدید.');
-    } catch (err) {
-      if (isGooglePopupBlocked(err)) {
-        // Popup blockers (common on localhost/in-app webviews): fall back to
-        // a full-page redirect; the auth listener picks the user up on return.
-        showToast('در حال انتقال به صفحه ورود گوگل…');
-        await signInWithGoogleRedirect().catch(() => undefined);
-        return;
-      }
-      console.error('Google Sign-In failed:', err);
-      showToast('ورود به حساب کاربری انجام نشد.');
-      throw err;
-    }
-  };
-
-  // Returning from a Google redirect sign-in: acknowledge once (the auth
-  // listener above hydrates the user session).
-  useEffect(() => {
-    void consumeGoogleRedirectResult()
-      .then((result) => {
-        if (result?.user) showToast('با موفقیت وارد حساب کاربری شدید.');
-      })
-      .catch(() => undefined);
-  }, []);
 
   const handleOtpSuccess = async (result: OtpVerifyResponse) => {
     hasCookieSessionRef.current = true;
@@ -678,7 +624,6 @@ function useAppShellState() {
   const handleSignOut = async () => {
     hasCookieSessionRef.current = false;
     await apiLogout().catch(() => undefined);
-    await logOut().catch(() => undefined);
     setAuthUser(null);
     void reloadMarketplace(true);
     showToast('از حساب کاربری خارج شدید.');
@@ -687,7 +632,6 @@ function useAppShellState() {
   const handleLogoutAll = async () => {
     hasCookieSessionRef.current = false;
     await apiLogoutAll().catch(() => undefined);
-    await logOut().catch(() => undefined);
     setAuthUser(null);
     void reloadMarketplace(true);
     showToast('از همه دستگاه‌ها با موفقیت خارج شدید.');
@@ -807,6 +751,11 @@ function useAppShellState() {
   }, [pathname, applyExternalSearchFilters]);
 
   const navigate = (view: AppView) => {
+    if (view === 'wizard' && !authUser) {
+      setAuthModalOpen(true);
+      showToast('برای ثبت آگهی ابتدا وارد حساب کاربری شوید.');
+      return;
+    }
     if (view === 'guides') {
       setActiveGuideSlug(null);
     }
@@ -998,6 +947,11 @@ function useAppShellState() {
   };
 
   const handleCreateRequest = async (req: RentalRequest) => {
+    if (!authUser) {
+      setAuthModalOpen(true);
+      showToast('برای ثبت درخواست اجاره ابتدا وارد حساب کاربری شوید.');
+      return;
+    }
     if (authUser && /^\d+$/.test(req.listingId)) {
       try {
         await apiCreateRentalRequest({
@@ -1536,7 +1490,6 @@ function useAppShellState() {
     unreadNotifications,
     unreadMessages,
     handleSignIn,
-    handleGoogleSignIn,
     handleOtpSuccess,
     handleUpdateProfile,
     handleToggleRole,
@@ -1636,7 +1589,6 @@ export function AppFrame({ children }: { children: ReactNode }) {
     unreadNotifications,
     unreadMessages,
     handleSignIn,
-    handleGoogleSignIn,
     handleOtpSuccess,
     handleUpdateProfile,
     handleToggleRole,
@@ -1935,12 +1887,11 @@ export function AppFrame({ children }: { children: ReactNode }) {
         </div>
       )}
 
-      {/* Mobile OTP & Google Login Modal */}
+      {/* Phone OTP login modal */}
       <AuthModal
         open={authModalOpen}
         onClose={() => setAuthModalOpen(false)}
         onOtpSuccess={handleOtpSuccess}
-        onGoogleSignIn={handleGoogleSignIn}
       />
 
       {/* Subtle Toast */}

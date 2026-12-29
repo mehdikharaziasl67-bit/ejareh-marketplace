@@ -32,29 +32,17 @@ export function getAdminPhoneAllowlist(): Set<string> {
 
 export async function isUserAdmin(user: {
   uid: string;
-  email?: string;
-  phone?: string;
-  provider?: 'firebase' | 'otp';
+  provider?: 'otp';
 }): Promise<boolean> {
-  const allowlist = getAdminEmailAllowlist();
-  // Grant via allowlist only for verified Firebase/Google emails (never unverified client input)
-  if (user.provider === 'firebase' && user.email && allowlist.has(user.email.toLowerCase())) {
-    return true;
-  }
-  // Grant via ADMIN_PHONES only for SMS-verified OTP accounts (uid = "phone:09...")
-  if (user.provider === 'otp' && user.uid.startsWith('phone:')) {
+  // Grant via ADMIN_PHONES only for SMS-verified accounts (uid = "phone:09...")
+  if (user.uid.startsWith('phone:')) {
     const verifiedPhone = normalizeIranPhone(user.uid.slice('phone:'.length));
     if (verifiedPhone && getAdminPhoneAllowlist().has(verifiedPhone)) {
       return true;
     }
   }
   const dbUser = await getUserByUid(user.uid);
-  if (!dbUser) return false;
-  if (dbUser.isAdmin) return true;
-  if (dbUser.email && allowlist.has(dbUser.email.toLowerCase()) && user.provider === 'firebase') {
-    return true;
-  }
-  return false;
+  return Boolean(dbUser?.isAdmin);
 }
 
 export const requireAdmin = async (

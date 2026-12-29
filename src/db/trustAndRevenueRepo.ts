@@ -1,4 +1,5 @@
 import { createHash, randomInt } from 'crypto';
+import { PROFILE_INCOMPLETE_ERROR, isHandoverProfileComplete } from '../lib/profileCompleteness.ts';
 import { and, asc, count, desc, eq, inArray, isNull, like, lt, max, ne, or, sql } from 'drizzle-orm';
 import { db } from './index.ts';
 import {
@@ -493,6 +494,21 @@ export async function saveRequestHandover(
   const isRenter = reqRow.renterId === userId;
   if (!isOwner && !isRenter) {
     throw new Error('FORBIDDEN');
+  }
+
+  // Handover/return requires a completed profile (name, mobile, national code, card digits).
+  const [profile] = await db
+    .select({
+      fullName: users.fullName,
+      phone: users.phone,
+      nationalCode: users.nationalCode,
+      bankCardLast4: users.bankCardLast4,
+    })
+    .from(users)
+    .where(eq(users.id, userId))
+    .limit(1);
+  if (!profile || !isHandoverProfileComplete(profile)) {
+    throw new Error(PROFILE_INCOMPLETE_ERROR);
   }
 
   const safePhotos = input.photos.filter(isSafeImageUrl).slice(0, 6);

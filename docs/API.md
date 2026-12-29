@@ -7,7 +7,7 @@ API روی همان دامنه‌ای که فرانت‌اند را سرو می�
 سه روش پشتیبانی می‌شود:
 
 1. **Bearer موبایل:** پس از تأیید OTP با `clientPlatform: "mobile"`، پاسخ verify یک توکن خام برمی‌گرداند؛ در هدر `Authorization: Bearer <token>` ارسال شود.
-2. **Bearer فایربیس:** توکن JWT حساب گوگل/Firebase در هدر `Authorization: Bearer <idToken>`.
+2. **Bearer نشست موبایل:** توکن نشست OTP در هدر `Authorization: Bearer <sessionToken>` (ورود گوگل/Firebase حذف شده است).
 3. **کوکی نشست وب:** کوکی `HttpOnly; Secure; SameSite=None; Partitioned` با نام `ejareh_session` (پس از OTP وب نشست ساخته می‌شود). درخواست‌های mutating از مرورگر باید هدر `X-Requested-With: Ejareh-Web` را داشته باشند (حفاظت CSRF).
 
 مسیرهای «ادمین» علاوه بر احراز هویت، عضویت در `ADMIN_EMAILS`/`ADMIN_PHONES` یا فلگ `is_admin` کاربر در دیتابیس را می‌طلبند.
@@ -64,7 +64,7 @@ API روی همان دامنه‌ای که فرانت‌اند را سرو می�
 |---|---|---|---|
 | POST | `/api/auth/otp/request` | — | درخواست کد تأیید پیامکی (محدودیت نرخ + cooldown شصت‌ثانیه‌ای) |
 | POST | `/api/auth/otp/verify` | — | تأیید کد؛ پاسخ شامل نشست وب یا توکن Bearer موبایل |
-| POST | `/api/auth/logout` | کوکی/Firebase | خروج از نشست جاری |
+| POST | `/api/auth/logout` | کوکی/Bearer | خروج از نشست جاری |
 | POST | `/api/auth/logout-all` | لازم | باطل‌کردن همه نشست‌های کاربر |
 | GET | `/api/me` | لازم | پروفایل + درخواست‌ها/اعلان‌ها/گفتگوها/علاقه‌مندی‌های کاربر جاری |
 | PATCH | `/api/me` | لازم | به‌روزرسانی پروفایل (نام، شهر، نقش، opt-in پیامک) |
