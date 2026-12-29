@@ -52,10 +52,10 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
         priority: 0.8,
       });
     }
-    for (const listingId of refs.listingIds) {
+    for (const ref of refs.listings) {
       entries.push({
-        url: `${baseUrl}/listing/${encodeURIComponent(listingId)}`,
-        lastModified: now,
+        url: `${baseUrl}/listing/${encodeURIComponent(ref.id)}`,
+        lastModified: ref.updatedAt,
         changeFrequency: 'weekly',
         priority: 0.9,
       });

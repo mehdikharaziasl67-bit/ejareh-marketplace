@@ -126,6 +126,10 @@ export const listings = pgTable('listings', {
   index('listings_status_expires_idx').on(table.status, table.expiresAt),
   index('listings_owner_idx').on(table.ownerId),
   index('listings_status_category_idx').on(table.status, table.categoryId),
+  index('listings_status_created_idx').on(table.status, table.createdAt),
+  index('listings_status_ladder_idx').on(table.status, table.ladderedAt),
+  index('listings_status_price_idx').on(table.status, table.priceDaily),
+  index('listings_status_city_idx').on(table.status, table.city),
 ]);
 
 export const listingSpecs = pgTable('listing_specs', {
@@ -237,6 +241,11 @@ export const rentalRequests = pgTable('rental_requests', {
   index('rental_requests_renter_idx').on(table.renterId),
   index('rental_requests_owner_idx').on(table.ownerId),
   index('rental_requests_status_created_idx').on(table.status, table.createdAt),
+  index('rental_requests_owner_status_approved_idx').on(
+    table.ownerId,
+    table.status,
+    table.approvedAt
+  ),
 ]);
 
 // Persisted monthly approved rental counter per listing (Jalali period key e.g. '1405-10')

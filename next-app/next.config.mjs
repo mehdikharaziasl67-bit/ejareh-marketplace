@@ -29,6 +29,26 @@ const nextConfig = {
         source: '/:path*',
         headers,
       },
+      // Public, cookie-independent reference data: safe to cache briefly at
+      // shared caches/CDNs (s-maxage); browsers revalidate (no max-age).
+      {
+        source: '/api/monetization/settings',
+        headers: [
+          { key: 'Cache-Control', value: 'public, s-maxage=60, stale-while-revalidate=300' },
+        ],
+      },
+      {
+        source: '/api/cms',
+        headers: [
+          { key: 'Cache-Control', value: 'public, s-maxage=60, stale-while-revalidate=300' },
+        ],
+      },
+      {
+        source: '/api/promos/active',
+        headers: [
+          { key: 'Cache-Control', value: 'public, s-maxage=60, stale-while-revalidate=300' },
+        ],
+      },
     ];
   },
 };

@@ -71,6 +71,13 @@
       "when": 1798542978516,
       "tag": "0009_user_session_ip",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1798543856758,
+      "tag": "0010_perf_indexes",
+      "breakpoints": true
     }
   ]
 }

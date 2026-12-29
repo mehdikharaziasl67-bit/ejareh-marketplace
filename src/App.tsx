@@ -1271,10 +1271,13 @@ export default function App() {
     };
   }, [authUserNumericId]);
 
-  // Detail view for a listing that is not in the cache (deep link / refresh /
-  // direct URL): fetch it (plus similar listings) from the detail endpoint.
+  // Detail view: fetch the full record when the cache entry is missing
+  // (deep link / refresh) or light (list payloads carry only the cover
+  // image and no reviews). The merged full listing clears `light`, so this
+  // runs once per listing open.
   useEffect(() => {
-    if (currentView !== 'detail' || !selectedListingId || selectedListing) return;
+    if (currentView !== 'detail' || !selectedListingId) return;
+    if (selectedListing && !selectedListing.light) return;
     if (!/^\d+$/.test(selectedListingId)) return;
     let cancelled = false;
     fetchListingDetail(selectedListingId)

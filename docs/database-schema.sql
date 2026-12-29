@@ -485,7 +485,18 @@ CREATE INDEX "listing_monthly_rental_stats_period_idx" ON "listing_monthly_renta
 CREATE INDEX "listing_specs_listing_idx" ON "listing_specs" USING btree ("listing_id");--> statement-breakpoint
 CREATE INDEX "listings_status_expires_idx" ON "listings" USING btree ("status","expires_at");--> statement-breakpoint
 CREATE INDEX "listings_owner_idx" ON "listings" USING btree ("owner_id");--> statement-breakpoint
-CREATE INDEX "listings_status_category_idx" ON "listings" USING btree ("status","category_id");--> statement-breakpoint
+CREATE INDEX "listings_status_category_idx" ON "listings" USING btree ("status","category_id");
+--> statement-breakpoint
+CREATE INDEX "listings_status_created_idx" ON "listings" USING btree ("status","created_at");--> statement-breakpoint
+CREATE INDEX "listings_status_ladder_idx" ON "listings" USING btree ("status","laddered_at");--> statement-breakpoint
+CREATE INDEX "listings_status_price_idx" ON "listings" USING btree ("status","price_daily");--> statement-breakpoint
+CREATE INDEX "listings_status_city_idx" ON "listings" USING btree ("status","city");--> statement-breakpoint
+CREATE EXTENSION IF NOT EXISTS pg_trgm;--> statement-breakpoint
+CREATE INDEX "listings_title_trgm_idx" ON "listings" USING gin ("title" gin_trgm_ops);--> statement-breakpoint
+CREATE INDEX "listings_description_trgm_idx" ON "listings" USING gin ("description" gin_trgm_ops);--> statement-breakpoint
+CREATE INDEX "listings_city_trgm_idx" ON "listings" USING gin ("city" gin_trgm_ops);--> statement-breakpoint
+CREATE INDEX "listings_neighborhood_trgm_idx" ON "listings" USING gin ("neighborhood" gin_trgm_ops);--> statement-breakpoint
+CREATE INDEX "listings_brand_trgm_idx" ON "listings" USING gin ("brand" gin_trgm_ops);--> statement-breakpoint
 CREATE INDEX "messages_conversation_created_idx" ON "messages" USING btree ("conversation_id","created_at");--> statement-breakpoint
 CREATE INDEX "messages_conversation_read_idx" ON "messages" USING btree ("conversation_id","read_at");--> statement-breakpoint
 CREATE INDEX "notifications_user_read_idx" ON "notifications" USING btree ("user_id","read");--> statement-breakpoint
@@ -501,7 +512,8 @@ CREATE INDEX "rate_limit_hits_reset_at_idx" ON "rate_limit_hits" USING btree ("r
 CREATE INDEX "rental_requests_listing_idx" ON "rental_requests" USING btree ("listing_id");--> statement-breakpoint
 CREATE INDEX "rental_requests_renter_idx" ON "rental_requests" USING btree ("renter_id");--> statement-breakpoint
 CREATE INDEX "rental_requests_owner_idx" ON "rental_requests" USING btree ("owner_id");--> statement-breakpoint
-CREATE INDEX "rental_requests_status_created_idx" ON "rental_requests" USING btree ("status","created_at");--> statement-breakpoint
+CREATE INDEX "rental_requests_status_created_idx" ON "rental_requests" USING btree ("status","created_at");
+CREATE INDEX "rental_requests_owner_status_approved_idx" ON "rental_requests" USING btree ("owner_id","status","approved_at");--> statement-breakpoint
 CREATE UNIQUE INDEX "renter_reviews_request_idx" ON "renter_reviews" USING btree ("request_id");--> statement-breakpoint
 CREATE INDEX "renter_reviews_renter_idx" ON "renter_reviews" USING btree ("renter_id");--> statement-breakpoint
 CREATE INDEX "renter_reviews_owner_idx" ON "renter_reviews" USING btree ("owner_id");--> statement-breakpoint

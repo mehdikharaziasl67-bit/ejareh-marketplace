@@ -249,6 +249,10 @@ export async function fetchMarketplace(params: MarketplaceQuery = {}): Promise<M
   setIfPresent('sort', params.sort);
   setIfPresent('page', params.page);
   setIfPresent('limit', params.limit);
+  // Web lists only ever render card covers: ask for light payloads (first
+  // image only). The detail view upgrades light cache entries via
+  // fetchListingDetail (see App.tsx).
+  query.set('light', '1');
   setIfPresent('ids', params.ids);
   setIfPresent('ownerId', params.ownerId);
   setIfPresent('excludeId', params.excludeId);

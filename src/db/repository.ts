@@ -450,6 +450,13 @@ export interface MarketplaceQueryParams {
   excludeId?: number;
   /** Signed-in viewer's own listings are hidden from public browse/search. */
   excludeOwnerId?: number;
+  /**
+   * Light list payloads for web clients: only the first image per listing
+   * (cards never show more) plus `light: true` so the detail view knows to
+   * fetch the full record. Opt-in only — the mobile app opens details
+   * straight from list payloads and must keep receiving every image.
+   */
+  light?: boolean;
   includeShowcase?: boolean;
 }
 
@@ -466,7 +473,7 @@ type MappedReview = {
   verifiedRental: boolean;
 };
 
-async function fetchSpecsAndReviewsByListing(listingIds: number[]) {
+async function fetchSpecsAndReviewsByListing(listingIds: number[], includeReviews = true) {
   const specsByListing = new Map<number, { label: string; value: string }[]>();
   const reviewsByListing = new Map<number, MappedReview[]>();
   if (listingIds.length === 0) return { specsByListing, reviewsByListing };
@@ -477,11 +484,13 @@ async function fetchSpecsAndReviewsByListing(listingIds: number[]) {
       .from(listingSpecs)
       .where(inArray(listingSpecs.listingId, listingIds))
       .orderBy(asc(listingSpecs.sortOrder)),
-    db
-      .select()
-      .from(reviews)
-      .where(inArray(reviews.listingId, listingIds))
-      .orderBy(desc(reviews.createdAt)),
+    includeReviews
+      ? db
+          .select()
+          .from(reviews)
+          .where(inArray(reviews.listingId, listingIds))
+          .orderBy(desc(reviews.createdAt))
+      : Promise.resolve([] as (typeof reviews.$inferSelect)[]),
   ]);
 
   for (const s of specRows) {
@@ -510,7 +519,8 @@ async function fetchSpecsAndReviewsByListing(listingIds: number[]) {
 function mapListingRow(
   l: ListingRow,
   specsByListing: Map<number, { label: string; value: string }[]>,
-  reviewsByListing: Map<number, MappedReview[]>
+  reviewsByListing: Map<number, MappedReview[]>,
+  options?: { light?: boolean; trimReviews?: boolean }
 ) {
   return {
     id: String(l.id),
@@ -534,7 +544,11 @@ function mapListingRow(
     rules: Array.isArray(l.rules) ? l.rules : [],
     deliveryAvailable: l.deliveryAvailable,
     pickupAvailable: l.pickupAvailable,
-    images: Array.isArray(l.images) ? l.images : [],
+    images: Array.isArray(l.images)
+      ? options?.light
+        ? l.images.slice(0, 1)
+        : l.images
+      : [],
     hasVideo: l.hasVideo,
     artType: l.artType,
     ownerId: String(l.ownerId),
@@ -545,8 +559,12 @@ function mapListingRow(
     recommended: l.recommended,
     isNew: l.isNew,
     unavailableDays: Array.isArray(l.unavailableDays) ? l.unavailableDays : [],
-    reviews: reviewsByListing.get(l.id) ?? [],
+    // List payloads never embed review bodies (cards only show the rating
+    // scalars; detail screens fetch the detail record). This keeps the
+    // heaviest field out of every browse/search/home response.
+    reviews: options?.light || options?.trimReviews ? [] : reviewsByListing.get(l.id) ?? [],
     photoCount: Math.max(1, Array.isArray(l.images) ? l.images.length : 1),
+    light: options?.light ? true : undefined,
     cancellationPolicy: l.cancellationPolicy,
     requiredDocs: l.requiredDocs,
     guaranteeType: l.guaranteeType,
@@ -636,6 +654,31 @@ function buildMarketplaceOwnersMap(
   }
 
   return ownersMap;
+}
+
+// Categories and their active counts change rarely but are read on every
+// public request; a short in-process TTL keeps browse/search snappy.
+const CATEGORIES_CACHE_TTL_MS = 60_000;
+let categoriesCache: {
+  expiresAt: number;
+  rows: (typeof categories.$inferSelect)[];
+  countsByCat: Map<string, number>;
+} | null = null;
+
+async function getCategoriesWithCounts(): Promise<{
+  rows: (typeof categories.$inferSelect)[];
+  countsByCat: Map<string, number>;
+}> {
+  const now = Date.now();
+  if (categoriesCache && categoriesCache.expiresAt > now) {
+    return { rows: categoriesCache.rows, countsByCat: categoriesCache.countsByCat };
+  }
+  const [rows, countsByCat] = await Promise.all([
+    db.select().from(categories).orderBy(asc(categories.sortOrder)),
+    fetchActiveCountsByCategory(),
+  ]);
+  categoriesCache = { expiresAt: now + CATEGORIES_CACHE_TTL_MS, rows, countsByCat };
+  return { rows, countsByCat };
 }
 
 async function fetchActiveCountsByCategory(): Promise<Map<string, number>> {
@@ -831,11 +874,11 @@ export async function getMarketplaceData(params: MarketplaceQueryParams = {}) {
     const limit = paginated ? Math.min(100, Math.max(1, params.limit ?? 24)) : undefined;
     const page = Math.max(1, params.page ?? 1);
 
-    const [catRows, countRows, countByCat] = await Promise.all([
-      db.select().from(categories).orderBy(asc(categories.sortOrder)),
+    const [categoriesData, countRows] = await Promise.all([
+      getCategoriesWithCounts(),
       db.select({ value: count() }).from(listings).where(whereClause),
-      fetchActiveCountsByCategory(),
     ]);
+    const { rows: catRows, countsByCat: countByCat } = categoriesData;
     const total = Number(countRows[0]?.value ?? 0);
 
     const listingRows =
@@ -864,7 +907,7 @@ export async function getMarketplaceData(params: MarketplaceQueryParams = {}) {
             ? or(inArray(users.id, ownerIds), eq(users.uid, 'seed-demo-user'))
             : eq(users.uid, 'seed-demo-user')
         ),
-      fetchSpecsAndReviewsByListing(listingIds),
+      fetchSpecsAndReviewsByListing(listingIds, false),
       fetchActiveCountsByOwner(ownerIds),
     ]);
     const { specsByListing, reviewsByListing } = specsAndReviews;
@@ -876,7 +919,12 @@ export async function getMarketplaceData(params: MarketplaceQueryParams = {}) {
       activeCountsByOwner
     );
 
-    const mappedListings = listingRows.map((l) => mapListingRow(l, specsByListing, reviewsByListing));
+    const mappedListings = listingRows.map((l) =>
+      mapListingRow(l, specsByListing, reviewsByListing, {
+        light: params.light === true,
+        trimReviews: true,
+      })
+    );
 
     const mappedCategories = catRows.map((c) => ({
       id: c.id,
@@ -930,12 +978,15 @@ export async function getMarketplaceData(params: MarketplaceQueryParams = {}) {
  * loading full listing rows (including base64 images) the way the bare
  * getMarketplaceData() call used to: sitemap.xml only needs URLs.
  */
-export async function getSitemapRefs(): Promise<{ categoryIds: string[]; listingIds: string[] }> {
+export async function getSitemapRefs(): Promise<{
+  categoryIds: string[];
+  listings: { id: string; updatedAt: Date }[];
+}> {
   try {
     const [catRows, listingRows] = await Promise.all([
       db.select({ id: categories.id }).from(categories).orderBy(asc(categories.sortOrder)),
       db
-        .select({ id: listings.id })
+        .select({ id: listings.id, updatedAt: listings.updatedAt })
         .from(listings)
         .where(
           and(
@@ -947,10 +998,26 @@ export async function getSitemapRefs(): Promise<{ categoryIds: string[]; listing
     ]);
     return {
       categoryIds: catRows.map((c) => c.id),
-      listingIds: listingRows.map((l) => String(l.id)),
+      listings: listingRows.map((l) => ({ id: String(l.id), updatedAt: l.updatedAt })),
     };
   } catch (error) {
     handleDbError('getSitemapRefs', error);
+  }
+}
+
+/** Count publicly visible listings (same filters as the marketplace feed). */
+export async function countActivePublicListings(params: {
+  categoryId?: string;
+  city?: string;
+}): Promise<number> {
+  try {
+    const whereClause = and(
+      ...buildMarketplaceConditions({ category: params.categoryId, city: params.city })
+    );
+    const [row] = await db.select({ value: count() }).from(listings).where(whereClause);
+    return Number(row?.value ?? 0);
+  } catch (error) {
+    handleDbError('countActivePublicListings', error);
   }
 }
 
@@ -998,7 +1065,9 @@ export async function getListingDetailData(listingId: number) {
 
     return {
       listing: mapListingRow(row, specsByListing, reviewsByListing),
-      similarListings: similarRows.map((l) => mapListingRow(l, specsByListing, reviewsByListing)),
+      similarListings: similarRows.map((l) =>
+        mapListingRow(l, specsByListing, reviewsByListing, { trimReviews: true })
+      ),
       owners: buildMarketplaceOwnersMap(ownerRows, allRows, reviewsByListing, activeCountsByOwner),
     };
   } catch (error) {

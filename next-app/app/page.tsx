@@ -17,6 +17,7 @@ async function HomePageSsr() {
     const viewerId = await getServerViewerId();
     const data = await getMarketplaceData({
       excludeOwnerId: viewerId ?? undefined,
+      light: true,
     });
     categories = data.categories;
     listings = data.listings;

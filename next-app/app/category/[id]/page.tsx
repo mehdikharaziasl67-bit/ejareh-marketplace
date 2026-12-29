@@ -13,13 +13,21 @@ type Params = Promise<{ id: string }>;
 export async function generateMetadata({ params }: { params: Params }): Promise<Metadata> {
   const { id } = await params;
   try {
-    const data = await getMarketplaceData({ category: id, page: 1, limit: 1 });
+    const data = await getMarketplaceData({ category: id, page: 1, limit: 1, light: true });
     const cat = data.categories.find((c) => c.id === id);
     const name = cat?.name ?? id;
+    const count = cat?.count ?? 0;
+    const title =
+      count > 0 ? `اجاره ${name} — ${count.toLocaleString('fa-IR')} آگهی فعال` : `اجاره ${name}`;
+    const description =
+      count > 0
+        ? `${count.toLocaleString('fa-IR')} آگهی اجاره ${name} در سراسر ایران؛ مشاهده قیمت روزانه و ماهانه، مشخصات و شرایط اجاره بدون واسطه.`
+        : `آگهی‌های اجاره ${name} در سراسر ایران؛ مشاهده قیمت، مشخصات و شرایط اجاره.`;
     return {
-      title: `اجاره ${name}`,
-      description: `آگهی‌های اجاره ${name} در سراسر ایران؛ مشاهده قیمت، مشخصات و شرایط اجاره.`,
+      title,
+      description,
       alternates: { canonical: `/category/${id}` },
+      openGraph: { title, description, type: 'website' },
     };
   } catch {
     return {};
@@ -38,6 +46,7 @@ async function CategoryPageSsr({ params }: { params: Params }) {
       page: 1,
       limit: 24,
       excludeOwnerId: viewerId ?? undefined,
+      light: true,
     });
     listings = data.listings;
     categories = data.categories;

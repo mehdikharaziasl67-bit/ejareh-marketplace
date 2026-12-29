@@ -66,6 +66,7 @@ export async function GET(req: Request) {
       ids: ids && ids.length > 0 ? ids : undefined,
       ownerId: parseIntParam(searchParams.get('ownerId')),
       excludeId: parseIntParam(searchParams.get('excludeId')),
+      light: searchParams.get('light') === '1',
       // Showcase (demo data) is included for the legacy bare call and when
       // explicitly requested, but skipped on paginated/search requests.
       includeShowcase:

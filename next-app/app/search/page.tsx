@@ -14,6 +14,10 @@ export const dynamic = 'force-dynamic';
 export const metadata: Metadata = {
   title: 'جستجوی آگهی‌ها',
   description: 'جستجو و فیلتر آگهی‌های اجاره کالا، تجهیزات و املاک در سراسر ایران.',
+  // Query-string result pages must not compete with category/city pages in
+  // the index; links on them still pass ranking signals.
+  robots: { index: false, follow: true },
+  alternates: { canonical: '/search' },
 };
 
 type SearchParams = Promise<{
@@ -49,6 +53,7 @@ async function SearchPageSsr({ searchParams }: { searchParams: SearchParams }) {
       sort,
       page,
       limit: 24,
+      light: true,
     });
     categories = data.categories;
     listings = data.listings;

@@ -216,6 +216,8 @@ export interface Listing {
   unavailableDays?: number[]; // day indices relative to today (0..30)
   reviews: ReviewItem[];
   photoCount: number;
+  /** Present on light list payloads: fetch the full detail record before showing the gallery. */
+  light?: boolean;
   cancellationPolicy: string;
   requiredDocs: string;
   // 5-Layer Safety terms
