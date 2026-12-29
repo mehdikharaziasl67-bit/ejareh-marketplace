@@ -1,4 +1,4 @@
-import { IRAN_CITIES } from '../constants/iranCities.ts';
+import { IRAN_CITIES, haversineKm } from '../constants/iranCities.ts';
 
 /** Label of the "all cities" option in the search/home city selector. */
 export const ALL_CITIES_LABEL = 'همه شهرها';
@@ -22,4 +22,17 @@ export function resolveDefaultSearchCity(user: {
   if (isSelectableSearchCity(user.lastSearchCity)) return user.lastSearchCity;
   if (user.city && KNOWN_CITIES.has(user.city)) return user.city;
   return ALL_CITIES_LABEL;
+}
+
+/** Listings in neighbouring cities within this straight-line distance are shown too. */
+export const NEARBY_CITY_RADIUS_KM = 100;
+
+/** The selected city plus every known city within `radiusKm` of it (straight-line). */
+export function getCityNamesWithin(city: string, radiusKm = NEARBY_CITY_RADIUS_KM): string[] {
+  const origin = IRAN_CITIES.find((c) => c.name === city);
+  if (!origin) return [city];
+  return IRAN_CITIES.filter(
+    (c) =>
+      c.name === city || haversineKm(origin.lat, origin.lng, c.lat, c.lng) <= radiusKm
+  ).map((c) => c.name);
 }

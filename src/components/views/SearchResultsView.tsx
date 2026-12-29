@@ -214,6 +214,7 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
           q: debouncedQuery.trim() || undefined,
           category: categoryId !== 'all' ? categoryId : undefined,
           city: city !== 'همه شهرها' ? city : undefined,
+          nearby: true,
           maxPrice: maxPrice < MAX_SEARCH_PRICE_SLIDER ? maxPrice : undefined,
           maxDeposit: maxDeposit < MAX_SEARCH_DEPOSIT_SLIDER ? maxDeposit : undefined,
           verifiedOnly: verifiedOnly || undefined,

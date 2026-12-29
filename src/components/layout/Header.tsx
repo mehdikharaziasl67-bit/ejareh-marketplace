@@ -16,6 +16,7 @@ import {
 import type { AppView, DesignConcept, UserRole } from '../../types/marketplace';
 import { toPersianDigits } from '../../utils/format';
 import { BrandLogo } from '../ui/BrandLogo';
+import { CitySelect } from '../ui/CitySelect';
 import { MobileMenuDrawer } from './MobileMenuDrawer';
 
 interface HeaderProps {
@@ -44,6 +45,9 @@ interface HeaderProps {
   } | null;
   onSignIn: () => void;
   onSignOut: () => void;
+  /** City used for listings and search (header selector). */
+  selectedCity: string;
+  onCityChange: (city: string) => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -64,6 +68,8 @@ export const Header: React.FC<HeaderProps> = ({
   authUser,
   onSignIn,
   onSignOut,
+  selectedCity,
+  onCityChange,
 }) => {
   const isAdmin = Boolean(authUser?.isAdmin);
 
@@ -218,6 +224,11 @@ export const Header: React.FC<HeaderProps> = ({
 
           {/* Zone 3: Primary Action */}
           <div className="flex items-center gap-2 shrink-0">
+            <CitySelect
+              value={selectedCity}
+              onChange={onCityChange}
+              className="shrink-0 max-w-[7.5rem] sm:max-w-[10rem]"
+            />
             {/* Compact search button that appears next to "+ ثبت آگهی" once scrolled past Home hero */}
             <button
               type="button"

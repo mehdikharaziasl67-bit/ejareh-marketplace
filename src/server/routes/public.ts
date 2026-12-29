@@ -190,6 +190,7 @@ export function registerPublicRoutes(app: Express): void {
         q: strParam(req.query['q']),
         category: strParam(req.query['category']),
         city: strParam(req.query['city']),
+        nearby: req.query['nearby'] === '1',
         maxPrice: parseIntParam(req.query['maxPrice']),
         maxDeposit: parseIntParam(req.query['maxDeposit']),
         verifiedOnly: req.query['verifiedOnly'] === '1' || req.query['verifiedOnly'] === 'true',

@@ -53,6 +53,7 @@ export async function GET(req: Request) {
       q: strParam(searchParams.get('q')),
       category: strParam(searchParams.get('category')),
       city: strParam(searchParams.get('city')),
+      nearby: searchParams.get('nearby') === '1',
       maxPrice: parseIntParam(searchParams.get('maxPrice')),
       maxDeposit: parseIntParam(searchParams.get('maxDeposit')),
       verifiedOnly:

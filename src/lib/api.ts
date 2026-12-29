@@ -109,6 +109,8 @@ export interface MarketplaceQuery {
   q?: string;
   category?: string;
   city?: string;
+  /** Include neighbouring cities' listings when `city` is set. */
+  nearby?: boolean;
   maxPrice?: number;
   maxDeposit?: number;
   verifiedOnly?: boolean;
@@ -225,6 +227,7 @@ export async function fetchMarketplace(params: MarketplaceQuery = {}): Promise<M
   setIfPresent('q', params.q?.trim() || undefined);
   setIfPresent('category', params.category);
   setIfPresent('city', params.city);
+  if (params.city && params.nearby) query.set('nearby', '1');
   setIfPresent('maxPrice', params.maxPrice);
   setIfPresent('maxDeposit', params.maxDeposit);
   if (params.verifiedOnly) query.set('verifiedOnly', '1');

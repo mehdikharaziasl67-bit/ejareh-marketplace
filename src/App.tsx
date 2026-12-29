@@ -312,8 +312,13 @@ export default function App() {
   // City shown in the home hero selector: starts from the user's last choice
   // (or profile city on first login) and is saved for the next login.
   const [homeCity, setHomeCity] = useState('همه شهرها');
+  // Mirrors homeCity for callbacks that must read the latest value without re-binding.
+  const homeCityRef = useRef('همه شهرها');
   const handleHomeCityChange = (city: string) => {
+    if (city === homeCityRef.current) return;
+    homeCityRef.current = city;
     setHomeCity(city);
+    void reloadMarketplace(false);
     if (hasCookieSessionRef.current) {
       void apiUpdateProfile({ lastSearchCity: city }).catch(() => undefined);
     }
@@ -405,11 +410,14 @@ export default function App() {
   // into the cache on demand.
   const reloadMarketplace = async (hydrateShowcase = true) => {
     try {
+      const selectedCity = homeCityRef.current;
       const data = await fetchMarketplace({
         showcase: hydrateShowcase,
         sort: 'priority',
         page: 1,
         limit: 24,
+        city: selectedCity !== 'همه شهرها' ? selectedCity : undefined,
+        nearby: true,
       });
       setCategories(data.categories);
       setListings(data.listings);
@@ -497,7 +505,12 @@ export default function App() {
       smsOptIn: data.user.smsOptIn,
       role: data.user.role,
     });
-    setHomeCity(resolveDefaultSearchCity(data.user));
+    const defaultCity = resolveDefaultSearchCity(data.user);
+    if (defaultCity !== homeCityRef.current) {
+      homeCityRef.current = defaultCity;
+      setHomeCity(defaultCity);
+      void reloadMarketplace(false);
+    }
     setRole(data.user.role);
     setFavorites(data.favorites);
     setRequests(data.requests);
@@ -655,6 +668,7 @@ export default function App() {
     hasCookieSessionRef.current = false;
     await apiLogout().catch(() => undefined);
     setAuthUser(null);
+    homeCityRef.current = 'همه شهرها';
     setHomeCity('همه شهرها');
     void reloadMarketplace(true);
     showToast('از حساب کاربری خارج شدید.');
@@ -664,6 +678,7 @@ export default function App() {
     hasCookieSessionRef.current = false;
     await apiLogoutAll().catch(() => undefined);
     setAuthUser(null);
+    homeCityRef.current = 'همه شهرها';
     setHomeCity('همه شهرها');
     void reloadMarketplace(true);
     showToast('از همه دستگاه‌ها با موفقیت خارج شدید.');
@@ -1678,8 +1693,7 @@ export default function App() {
             onToggleFavorite={handleToggleFavorite}
             onSelectListing={handleSelectListing}
             onSearchSubmit={handleSearchSubmit}
-            initialCity={homeCity}
-            onCityChange={handleHomeCityChange}
+            city={homeCity}
             onOpenWizard={() => navigate('wizard')}
             onOpenGuides={() => navigate('guides')}
             onOpenSafety={() => navigate('safety')}
@@ -1703,6 +1717,8 @@ export default function App() {
       )}
       <Header
         currentView={currentView}
+        selectedCity={homeCity}
+        onCityChange={handleHomeCityChange}
         onNavigate={navigate}
         concept={concept}
         darkMode={darkMode || concept === 'dark'}

@@ -49,6 +49,7 @@ import {
   getUtcDayKey,
 } from '../lib/listingStats.ts';
 import { buildIncomeTrend } from '../lib/incomeTrend.ts';
+import { ALL_CITIES_LABEL, getCityNamesWithin } from '../lib/searchCity.ts';
 import {
   describeUserAgent,
   shouldAlertNewLogin,
@@ -444,6 +445,8 @@ export interface MarketplaceQueryParams {
   q?: string;
   category?: string;
   city?: string;
+  /** With a city: also include listings from neighbouring cities (see NEARBY_CITY_RADIUS_KM). */
+  nearby?: boolean;
   maxPrice?: number;
   maxDeposit?: number;
   verifiedOnly?: boolean;
@@ -760,8 +763,12 @@ function buildMarketplaceConditions(params: MarketplaceQueryParams) {
   if (params.category && params.category !== 'all') {
     conditions.push(eq(listings.categoryId, params.category));
   }
-  if (params.city && params.city !== 'همه شهرها') {
-    conditions.push(eq(listings.city, params.city));
+  if (params.city && params.city !== ALL_CITIES_LABEL) {
+    conditions.push(
+      params.nearby
+        ? inArray(listings.city, getCityNamesWithin(params.city))
+        : eq(listings.city, params.city)
+    );
   }
   if (params.maxPrice !== undefined) {
     conditions.push(lte(listings.priceDaily, params.maxPrice));
