@@ -136,10 +136,16 @@ export async function verifyGatewayPayment(input: {
     });
 
     const payload = (await response.json().catch(() => null)) as {
-      data?: { code?: number; ref_id?: number | string };
+      data?: { code?: number; ref_id?: number | string; amount?: number | string };
     } | null;
     const code = Number(payload?.data?.code ?? 0);
-    const verified = response.ok && (code === 100 || code === 101);
+    // Defense in depth (mirrors the strict Zibal check): when the gateway
+    // echoes the verified amount, it must match this order exactly. Code
+    // 101 ("already verified") is only accepted with a matching amount.
+    const gatewayAmount = payload?.data?.amount;
+    const amountOk =
+      gatewayAmount === undefined || gatewayAmount === null || Number(gatewayAmount) === amountRials;
+    const verified = response.ok && (code === 100 || code === 101) && amountOk;
     return {
       verified,
       refId: payload?.data?.ref_id ? String(payload.data.ref_id) : input.trackingId,

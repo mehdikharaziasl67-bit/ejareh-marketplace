@@ -26,7 +26,7 @@ import {
 } from 'lucide-react';
 import { CITIES } from '../../constants/marketplace';
 import { apiCreateOrder, apiFetchMyBilling, apiSubmitKyc, type UserBillingPayload } from '../../lib/api';
-import { MAX_LISTING_OWNER_EDITS, getRemainingListingEdits } from '../../lib/billingPolicy';
+import { MAX_LISTING_OWNER_EDITS, getListingEditsRemaining } from '../../lib/billingPolicy';
 import {
   extractOrderCodeFromNotification,
   isPaymentActionNotification,
@@ -188,6 +188,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const [kycSubmitting, setKycSubmitting] = useState(false);
   const [kycMessage, setKycMessage] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [ownerListingsMeta, setOwnerListingsMeta] = useState<UserBillingPayload['listingsMeta']>([]);
+  const [walletBalance, setWalletBalance] = useState(0);
   const [resubmitEditingId, setResubmitEditingId] = useState<string | null>(null);
   const [resubmitTitle, setResubmitTitle] = useState('');
   const [resubmitDesc, setResubmitDesc] = useState('');
@@ -200,11 +201,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const loadOwnerListingsMeta = useCallback(async () => {
     if (!authUser?.id) {
       setOwnerListingsMeta([]);
+      setWalletBalance(0);
       return;
     }
     try {
       const billing = await apiFetchMyBilling();
       setOwnerListingsMeta(Array.isArray(billing.listingsMeta) ? billing.listingsMeta : []);
+      setWalletBalance(Number(billing.walletBalance ?? 0));
     } catch {
       // Keep UI functional even if billing metadata cannot be loaded right now.
     }
@@ -415,16 +418,29 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
         </div>
 
-        {authUser?.isAdmin && onOpenAdmin && (
+        {authUser && (
           <div className="flex flex-wrap items-center gap-2.5">
             <button
               type="button"
-              onClick={onOpenAdmin}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#0F766E] text-[#0F766E] dark:border-[#2DD4BF] dark:text-[#2DD4BF] text-xs font-bold hover:bg-teal-50 dark:hover:bg-teal-950/40 cursor-pointer"
+              onClick={() => setTab('billing')}
+              title="مشاهده کیف پول و سوابق مالی"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#E2E8F0] dark:border-[#1E293B] bg-white dark:bg-[#111827] text-xs font-bold hover:border-[#14B8A6] cursor-pointer"
             >
-              <Wallet className="w-3.5 h-3.5" />
-              <span>پنل مدیر</span>
+              <Wallet className="w-3.5 h-3.5 text-[#0F766E] dark:text-[#2DD4BF]" />
+              <span>
+                کیف پول: <strong className="tabular-nums">{formatToman(walletBalance)}</strong>
+              </span>
             </button>
+            {authUser.isAdmin && onOpenAdmin && (
+              <button
+                type="button"
+                onClick={onOpenAdmin}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#0F766E] text-[#0F766E] dark:border-[#2DD4BF] dark:text-[#2DD4BF] text-xs font-bold hover:bg-teal-50 dark:hover:bg-teal-950/40 cursor-pointer"
+              >
+                <Wallet className="w-3.5 h-3.5" />
+                <span>پنل مدیر</span>
+              </button>
+            )}
           </div>
         )}
       </div>
@@ -789,7 +805,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                                 {toPersianDigits(req.freeMonthlyApprovedLimit ?? 5)}
                                 {(req.monthlyApprovedCount ?? 0) >= (req.freeMonthlyApprovedLimit ?? 5) &&
                                 (req.commissionPercent ?? 0) > 0
-                                  ? ` (کارمزد ${toPersianDigits(req.commissionPercent ?? 3)}٪)`
+                                  ? ` (کارمزد ${toPersianDigits(req.commissionPercent ?? 5)}٪)`
                                   : ' (رایگان)'}
                               </span>
                             )}
@@ -799,7 +815,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                             (req.commissionAmount ?? 0) > 0 && (
                               <div className="mt-1.5 inline-flex flex-wrap items-center gap-2 px-2.5 py-1.5 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300 text-[11px] tabular-nums">
                                 <span>
-                                  کارمزد تأیید اجاره: <strong>{formatToman(req.commissionAmount ?? 0)}</strong> (در انتظار پرداخت)
+                                  کارمزد تأیید اجاره: <strong>{formatToman(req.commissionAmount ?? 0)}</strong> (
+                                  {toPersianDigits(req.appliedCommissionPercent ?? req.commissionPercent ?? 5)}٪ از{' '}
+                                  {formatToman(req.rentalFee)}، در انتظار پرداخت)
+                                </span>
+                                <span className="text-slate-500 dark:text-slate-400">
+                                  سهم اجاره‌گیرنده:{' '}
+                                  {(req.renterCommissionAmount ?? 0) > 0
+                                    ? `${formatToman(req.renterCommissionAmount ?? 0)} (${toPersianDigits(req.renterCommissionPercent ?? 0)}٪)`
+                                    : `${toPersianDigits(req.renterCommissionPercent ?? 0)}٪ (رایگان)`}
                                 </span>
                                 {req.commissionOrderCode && onOpenOrderPayment && (
                                   <button
@@ -810,6 +834,17 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                                     پرداخت کارمزد
                                   </button>
                                 )}
+                              </div>
+                            )}
+                          {role === 'renter' &&
+                            req.status !== 'در انتظار تایید' &&
+                            req.status !== 'لغو شده' && (
+                              <div className="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                                صورت‌حساب اجاره: <strong>{formatToman(req.rentalFee)}</strong> · سهم کارمزد
+                                اجاره‌گیرنده:{' '}
+                                {(req.renterCommissionAmount ?? 0) > 0
+                                  ? `${formatToman(req.renterCommissionAmount ?? 0)} (${toPersianDigits(req.renterCommissionPercent ?? 0)}٪)`
+                                  : `${toPersianDigits(req.renterCommissionPercent ?? 0)}٪ (رایگان)`}
                               </div>
                             )}
                         </div>
@@ -1079,14 +1114,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                             {item.status === 'rejected' && (
                               <button
                                 type="button"
-                                disabled={
-                                  (item.editsRemaining ?? getRemainingListingEdits(item.ownerEditCount ?? 0)) <= 0
-                                }
-                                title={
-                                  (item.editsRemaining ?? getRemainingListingEdits(item.ownerEditCount ?? 0)) <= 0
-                                    ? 'سقف ویرایش این آگهی تکمیل شده است (حداکثر ۳ بار)'
-                                    : undefined
-                                }
                                 onClick={() => {
                                   setResubmitEditingId(item.id);
                                   setResubmitTitle(item.title);
@@ -1095,15 +1122,27 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                                   setResubmitDeposit(item.deposit !== undefined ? String(item.deposit) : '0');
                                   setConfirmDeleteId(null);
                                 }}
-                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0F766E] hover:bg-[#0D625B] text-white font-bold cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0F766E] hover:bg-[#0D625B] text-white font-bold cursor-pointer"
                               >
                                 <Pencil className="w-3.5 h-3.5" />
-                                <span>
-                                  ویرایش و ارسال مجدد برای تأیید
-                                  {(item.editsRemaining ?? getRemainingListingEdits(item.ownerEditCount ?? 0)) <= 0
-                                    ? ' (سقف ویرایش تکمیل است)'
-                                    : ''}
-                                </span>
+                                <span>ویرایش و ارسال مجدد برای تأیید</span>
+                              </button>
+                            )}
+                            {(item.status === 'pending_payment' || item.status === 'pending_review') && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setResubmitEditingId(item.id);
+                                  setResubmitTitle(item.title);
+                                  setResubmitDesc(item.description || '');
+                                  setResubmitPrice(item.priceDaily !== undefined ? String(item.priceDaily) : '');
+                                  setResubmitDeposit(item.deposit !== undefined ? String(item.deposit) : '0');
+                                  setConfirmDeleteId(null);
+                                }}
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#E2E8F0] dark:border-[#1E293B] bg-white dark:bg-[#111827] hover:border-[#14B8A6] text-xs font-semibold cursor-pointer"
+                              >
+                                <Pencil className="w-3.5 h-3.5 text-[#0F766E] dark:text-[#2DD4BF]" />
+                                <span>ویرایش آگهی</span>
                               </button>
                             )}
                             {(item.status === 'pending_payment' || item.status === 'expired') && (
@@ -1170,9 +1209,19 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                               });
                               setResubmitEditingId(null);
                               await loadOwnerListingsMeta();
-                              notify('آگهی اصلاح شد و مجدداً در صف بررسی مدیر قرار گرفت.');
+                              notify(
+                                item.status === 'rejected'
+                                  ? 'آگهی اصلاح شد و مجدداً در صف بررسی مدیر قرار گرفت.'
+                                  : 'تغییرات آگهی ذخیره شد.',
+                              );
                             } catch (err) {
-                              notify(err instanceof Error ? err.message : 'ارسال مجدد آگهی ناموفق بود.');
+                              notify(
+                                err instanceof Error
+                                  ? err.message
+                                  : item.status === 'rejected'
+                                    ? 'ارسال مجدد آگهی ناموفق بود.'
+                                    : 'ذخیره تغییرات ناموفق بود.',
+                              );
                             } finally {
                               setResubmitting(false);
                             }
@@ -1233,7 +1282,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                               disabled={resubmitting}
                               className="px-3.5 py-1.5 rounded-lg bg-[#0F766E] hover:bg-[#0D625B] text-white font-bold cursor-pointer disabled:opacity-60"
                             >
-                              {resubmitting ? 'در حال ارسال...' : 'ذخیره و ارسال مجدد'}
+                              {resubmitting
+                                ? 'در حال ارسال...'
+                                : item.status === 'rejected'
+                                  ? 'ذخیره و ارسال مجدد'
+                                  : 'ذخیره تغییرات'}
                             </button>
                           </div>
                         </form>
@@ -1267,6 +1320,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 const isEditing = editingListingId === item.id;
                 const isConfirmingDelete = confirmDeleteId === item.id;
                 const canManage = Boolean(authUser?.id && item.ownerId === authUser.id);
+                const editsRemaining = getListingEditsRemaining(item.status, item.ownerEditCount ?? 0);
                 return (
                   <div key={item.id} className="space-y-2">
                     <ListingCard
@@ -1333,11 +1387,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         <div className="flex items-center justify-between gap-2">
                           <button
                             type="button"
-                            disabled={
-                              (item.editsRemaining ?? getRemainingListingEdits(item.ownerEditCount ?? 0)) <= 0
-                            }
+                            disabled={editsRemaining === 0}
                             title={
-                              (item.editsRemaining ?? getRemainingListingEdits(item.ownerEditCount ?? 0)) <= 0
+                              editsRemaining === 0
                                 ? 'سقف ویرایش این آگهی تکمیل شده است (حداکثر ۳ بار)'
                                 : undefined
                             }
@@ -1352,12 +1404,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                           >
                             <Pencil className="w-3.5 h-3.5 text-[#0F766E] dark:text-[#2DD4BF]" />
                             <span>ویرایش سریع</span>
-                            {(item.editsRemaining ?? getRemainingListingEdits(item.ownerEditCount ?? 0)) > 0 ? (
+                            {editsRemaining === null ? (
                               <span className="rounded-full bg-teal-50 dark:bg-teal-950/40 px-1.5 py-0.5 text-[10px] font-bold text-[#0F766E] dark:text-[#2DD4BF]">
-                                {toPersianDigits(
-                                  item.editsRemaining ?? getRemainingListingEdits(item.ownerEditCount ?? 0),
-                                )}{' '}
-                                باقی‌مانده
+                                ویرایش نامحدود
+                              </span>
+                            ) : editsRemaining > 0 ? (
+                              <span className="rounded-full bg-teal-50 dark:bg-teal-950/40 px-1.5 py-0.5 text-[10px] font-bold text-[#0F766E] dark:text-[#2DD4BF]">
+                                {toPersianDigits(editsRemaining)} باقی‌مانده
                               </span>
                             ) : (
                               <span>تکمیل شده</span>
@@ -1421,11 +1474,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         className="rounded-xl border border-[#14B8A6]/50 bg-white dark:bg-[#111827] p-3 space-y-2.5 text-xs"
                       >
                         <p className="text-[11px] text-slate-500">
-                          ویرایش‌های باقی‌مانده این آگهی:{' '}
-                          {toPersianDigits(
-                            item.editsRemaining ?? getRemainingListingEdits(item.ownerEditCount ?? 0),
-                          )}{' '}
-                          از {toPersianDigits(MAX_LISTING_OWNER_EDITS)} بار
+                          {editsRemaining === null
+                            ? 'این آگهی هنوز منتشر نشده است؛ ویرایش آن نامحدود است.'
+                            : `ویرایش‌های باقی‌مانده این آگهی: ${toPersianDigits(editsRemaining)} از ${toPersianDigits(MAX_LISTING_OWNER_EDITS)} بار`}
                         </p>
                         <input
                           type="text"
@@ -1545,7 +1596,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                           {toPersianDigits(req.freeMonthlyApprovedLimit ?? 5)}
                           {(req.monthlyApprovedCount ?? 0) >= (req.freeMonthlyApprovedLimit ?? 5) &&
                           (req.commissionPercent ?? 0) > 0
-                            ? ` (کارمزد ${toPersianDigits(req.commissionPercent ?? 3)}٪)`
+                            ? ` (کارمزد ${toPersianDigits(req.commissionPercent ?? 5)}٪)`
                             : ' (رایگان)'}
                         </span>
                       )}
@@ -1556,7 +1607,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         <div className="mt-2 inline-flex flex-wrap items-center gap-2 px-3 py-1.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300 text-xs tabular-nums">
                           <span>
                             برای تأیید این اجاره، کارمزد{' '}
-                            <strong>{formatToman(req.commissionAmount ?? 0)}</strong> را پرداخت کنید.
+                            <strong>{formatToman(req.commissionAmount ?? 0)}</strong> (
+                            {toPersianDigits(req.appliedCommissionPercent ?? req.commissionPercent ?? 5)}٪ از{' '}
+                            {formatToman(req.rentalFee)}) را پرداخت کنید. سهم اجاره‌گیرنده:{' '}
+                            {(req.renterCommissionAmount ?? 0) > 0
+                              ? `${formatToman(req.renterCommissionAmount ?? 0)} (${toPersianDigits(req.renterCommissionPercent ?? 0)}٪)`
+                              : `${toPersianDigits(req.renterCommissionPercent ?? 0)}٪ (رایگان)`}
                           </span>
                           {req.commissionOrderCode && onOpenOrderPayment && (
                             <button
@@ -1574,6 +1630,17 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       (req.commissionAmount ?? 0) > 0 && (
                         <div className="mt-1.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 tabular-nums">
                           کارمزد سایت ({formatToman(req.commissionAmount ?? 0)}) پرداخت شده است.
+                        </div>
+                      )}
+                    {role === 'renter' &&
+                      req.status !== 'در انتظار تایید' &&
+                      req.status !== 'لغو شده' && (
+                        <div className="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                          صورت‌حساب اجاره: <strong>{formatToman(req.rentalFee)}</strong> · سهم کارمزد
+                          اجاره‌گیرنده:{' '}
+                          {(req.renterCommissionAmount ?? 0) > 0
+                            ? `${formatToman(req.renterCommissionAmount ?? 0)} (${toPersianDigits(req.renterCommissionPercent ?? 0)}٪)`
+                            : `${toPersianDigits(req.renterCommissionPercent ?? 0)}٪ (رایگان)`}
                         </div>
                       )}
                   </div>

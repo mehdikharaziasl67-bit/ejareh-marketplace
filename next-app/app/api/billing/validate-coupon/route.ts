@@ -8,6 +8,7 @@ import { getMonetizationSettingsRow } from '@shared/db/trustAndRevenueRepo.ts';
 import { getSafeClientErrorMessage } from '@shared/lib/httpErrors.ts';
 import { requireAuth } from '@/lib/auth';
 import { jsonError, parseJsonBody } from '@/lib/http';
+import { checkDbRateLimit } from '@/lib/rate-limit';
 
 const schema = z.object({
   code: z.string().trim().min(3).max(32),
@@ -18,6 +19,17 @@ const schema = z.object({
 
 /** Port of POST /api/billing/validate-coupon (src/server/routes/billing.ts). */
 export async function POST(req: Request) {
+  // Throttled like the Express stack: without a limit this endpoint is an
+  // oracle for brute-forcing valid discount codes.
+  const limited = await checkDbRateLimit(
+    req,
+    'coupon-validate',
+    10,
+    10 * 60_000,
+    'تعداد تلاش برای بررسی کد تخفیف در ۱۰ دقیقه بیش از حد مجاز است؛ لطفاً کمی صبر کنید.',
+  );
+  if (limited) return limited;
+
   const auth = await requireAuth(req);
   if ('response' in auth) return auth.response;
 

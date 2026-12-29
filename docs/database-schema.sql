@@ -156,9 +156,9 @@ CREATE TABLE "messages" (
 --> statement-breakpoint
 CREATE TABLE "monetization_settings" (
 	"id" integer PRIMARY KEY NOT NULL,
-	"item_listing_fee" bigint DEFAULT 35000 NOT NULL,
-	"short_stay_listing_fee" bigint DEFAULT 90000 NOT NULL,
-	"long_term_listing_fee" bigint DEFAULT 120000 NOT NULL,
+	"item_listing_fee" bigint DEFAULT 30000 NOT NULL,
+	"short_stay_listing_fee" bigint DEFAULT 30000 NOT NULL,
+	"long_term_listing_fee" bigint DEFAULT 50000 NOT NULL,
 	"ladder_fee" bigint DEFAULT 25000 NOT NULL,
 	"pelle_fee" bigint DEFAULT 65000 NOT NULL,
 	"pelle_days" integer DEFAULT 5 NOT NULL,
@@ -166,8 +166,10 @@ CREATE TABLE "monetization_settings" (
 	"renew_fee" bigint DEFAULT 30000 NOT NULL,
 	"pro_package_price" bigint DEFAULT 290000 NOT NULL,
 	"agency_package_price" bigint DEFAULT 690000 NOT NULL,
+	"pro_package_listings" integer DEFAULT 10 NOT NULL,
+	"agency_package_listings" integer DEFAULT 35 NOT NULL,
 	"listing_validity_days" integer DEFAULT 30 NOT NULL,
-	"reminder_days_before_expiry" integer DEFAULT 3 NOT NULL,
+	"reminder_days_before_expiry" integer DEFAULT 4 NOT NULL,
 	"sms_notifications_enabled" boolean DEFAULT false NOT NULL,
 	"welcome_credit_amount" integer DEFAULT 0 NOT NULL,
 	"first_listing_free" boolean DEFAULT false NOT NULL,
@@ -182,7 +184,10 @@ CREATE TABLE "monetization_settings" (
 	"free_renew_days" integer DEFAULT 365 NOT NULL,
 	"free_renew_count" integer DEFAULT 1 NOT NULL,
 	"free_approved_rentals_per_month" integer DEFAULT 5 NOT NULL,
-	"rental_commission_percent" real DEFAULT 3 NOT NULL,
+	"rental_commission_percent" real DEFAULT 5 NOT NULL,
+	"renter_commission_percent" real DEFAULT 0 NOT NULL,
+	"pro_commission_percent" real,
+	"agency_commission_percent" real,
 	"require_payment_before_publish" boolean DEFAULT true NOT NULL,
 	"require_admin_approval" boolean DEFAULT true NOT NULL,
 	"auto_approve_verified_users" boolean DEFAULT false NOT NULL,
@@ -227,9 +232,12 @@ CREATE TABLE "payment_orders" (
 	"status" text DEFAULT 'pending' NOT NULL,
 	"payment_method" text DEFAULT 'manual_card' NOT NULL,
 	"tracking_ref" text,
+	"gateway_authority" text,
+	"gateway_ref_id" text,
 	"payer_card_last4" text,
 	"payer_name" text,
 	"receipt_image_url" text,
+	"receipt_image_hash" text,
 	"tracking_attempts" integer DEFAULT 0 NOT NULL,
 	"admin_note" text,
 	"paid_at" timestamp,
@@ -277,6 +285,10 @@ CREATE TABLE "rental_requests" (
 	"commission_amount" bigint DEFAULT 0 NOT NULL,
 	"commission_status" text DEFAULT 'none' NOT NULL,
 	"commission_order_id" integer,
+	"commission_percent" real DEFAULT 0 NOT NULL,
+	"renter_commission_amount" bigint DEFAULT 0 NOT NULL,
+	"renter_commission_percent" real DEFAULT 0 NOT NULL,
+	"renter_commission_order_id" integer,
 	"created_at" timestamp DEFAULT now() NOT NULL,
 	"updated_at" timestamp DEFAULT now() NOT NULL
 );
@@ -409,6 +421,7 @@ CREATE TABLE "users" (
 	"monetization_plan" text DEFAULT 'free' NOT NULL,
 	"plan_expires_at" timestamp,
 	"ad_credit_balance" integer DEFAULT 0 NOT NULL,
+	"wallet_balance" bigint DEFAULT 0 NOT NULL,
 	"sms_opt_in" boolean DEFAULT true NOT NULL,
 	"created_at" timestamp DEFAULT now() NOT NULL,
 	"updated_at" timestamp DEFAULT now() NOT NULL,
@@ -470,6 +483,8 @@ CREATE INDEX "payment_orders_user_created_idx" ON "payment_orders" USING btree (
 CREATE INDEX "payment_orders_status_created_idx" ON "payment_orders" USING btree ("status","created_at");--> statement-breakpoint
 CREATE INDEX "payment_orders_listing_idx" ON "payment_orders" USING btree ("listing_id");--> statement-breakpoint
 CREATE INDEX "payment_orders_rental_request_idx" ON "payment_orders" USING btree ("rental_request_id");--> statement-breakpoint
+CREATE INDEX "payment_orders_gateway_authority_idx" ON "payment_orders" USING btree ("gateway_authority");--> statement-breakpoint
+CREATE INDEX "payment_orders_receipt_hash_idx" ON "payment_orders" USING btree ("receipt_image_hash");--> statement-breakpoint
 CREATE INDEX "rate_limit_hits_reset_at_idx" ON "rate_limit_hits" USING btree ("reset_at");--> statement-breakpoint
 CREATE INDEX "rental_requests_listing_idx" ON "rental_requests" USING btree ("listing_id");--> statement-breakpoint
 CREATE INDEX "rental_requests_renter_idx" ON "rental_requests" USING btree ("renter_id");--> statement-breakpoint

@@ -6,16 +6,21 @@ import {
   validateAndComputeDiscount,
 } from '../../db/promoAndSmsRepo.ts';
 import {
+  WalletInsufficientBalanceError,
+  WalletOrderNotPayableError,
   attachGatewayAuthority,
   createPromotionOrPackageOrder,
+  createWalletTopupOrder,
   getMonetizationSettingsRow,
   getOrderByIdForUser,
   getOrderForGatewayCallback,
   getUserOrdersAndListings,
   markGatewayOrderFailed,
+  payOrderFromWallet,
   settleGatewayOrderAtomically,
   submitOrderTrackingRef,
 } from '../../db/trustAndRevenueRepo.ts';
+import { WALLET_TOPUP_MAX, WALLET_TOPUP_MIN } from '../../lib/billingPolicy.ts';
 import {
   getConfiguredGateways,
   initiateGatewayPayment,
@@ -45,6 +50,29 @@ export function registerBillingRoutes(app: Express): void {
     10 * 60_000,
     'تعداد درخواست اتصال به درگاه زیاد است؛ لطفاً کمی صبر کنید.'
   );
+  const walletLimiter = createDbRateLimiter(
+    'wallet-actions',
+    20,
+    10 * 60_000,
+    'تعداد درخواست‌های کیف پول در ۱۰ دقیقه بیش از حد مجاز است؛ لطفاً کمی صبر کنید.'
+  );
+  // Coupon validation must be throttled: without a limit it is an oracle
+  // for brute-forcing valid discount codes.
+  const couponValidateLimiter = createDbRateLimiter(
+    'coupon-validate',
+    10,
+    10 * 60_000,
+    'تعداد تلاش برای بررسی کد تخفیف در ۱۰ دقیقه بیش از حد مجاز است؛ لطفاً کمی صبر کنید.'
+  );
+  // The gateway callback is unauthenticated by necessity (it is a browser
+  // redirect back from the bank page); throttle it so forged callbacks
+  // cannot be spammed against the verify endpoint / database.
+  const paymentCallbackLimiter = createDbRateLimiter(
+    'payment-callback',
+    60,
+    10 * 60_000,
+    'تعداد تلاش بازگشت از درگاه بیش از حد مجاز است؛ لطفاً کمی صبر کنید.'
+  );
 
   // User Billing, Promotions (Ladder / Urgent / Renew) & Agency Packages (Gateway-Ready)
   app.get('/api/me/billing', requireAuth, async (req: AuthRequest, res) => {
@@ -57,7 +85,70 @@ export function registerBillingRoutes(app: Express): void {
     }
   });
 
-  app.post('/api/billing/validate-coupon', requireAuth, async (req: AuthRequest, res) => {
+  // Prepaid wallet: top-up orders (settled via online gateway or approved
+  // card-to-card transfer) and paying existing invoices (listing fee,
+  // renewal, promotions) from the wallet balance.
+  app.post('/api/me/wallet/topup', walletLimiter, requireAuth, async (req: AuthRequest, res) => {
+    const schema = z.object({
+      amount: z.coerce.number().int().min(WALLET_TOPUP_MIN).max(WALLET_TOPUP_MAX),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        error: `مبلغ شارژ کیف پول نامعتبر است. حداقل ${WALLET_TOPUP_MIN.toLocaleString('fa-IR')} تومان و حداکثر ${WALLET_TOPUP_MAX.toLocaleString('fa-IR')} تومان می‌توانید شارژ کنید.`,
+      });
+      return;
+    }
+    try {
+      const user = await getOrCreateUser(req.user!.uid, req.user!.email ?? '', req.user!.name, req.user!.phone);
+      const order = await createWalletTopupOrder(user.id, parsed.data.amount);
+      res.status(201).json({ order });
+    } catch (error) {
+      if (error instanceof Error && error.message === 'INVALID_AMOUNT') {
+        res.status(400).json({ error: 'مبلغ شارژ کیف پول نامعتبر است.' });
+        return;
+      }
+      if (error instanceof Error && error.message === 'BLACKLISTED') {
+        res.status(403).json({
+          error: 'حساب کاربری شما غیرفعال شده است و امکان شارژ کیف پول ندارید. برای پیگیری با مدیریت تماس بگیرید.',
+        });
+        return;
+      }
+      res.status(500).json({ error: getSafeClientErrorMessage(error, 'خطا در ثبت سفارش شارژ کیف پول') });
+    }
+  });
+
+  app.post('/api/me/wallet/pay', walletLimiter, requireAuth, async (req: AuthRequest, res) => {
+    const schema = z.object({ orderId: z.coerce.number().int().positive() });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'شناسه سفارش نامعتبر است.' });
+      return;
+    }
+    try {
+      const user = await getOrCreateUser(req.user!.uid, req.user!.email ?? '', req.user!.name, req.user!.phone);
+      const result = await payOrderFromWallet(user.id, parsed.data.orderId);
+      if (!result) {
+        res.status(404).json({ error: 'سفارش یافت نشد یا متعلق به شما نیست.' });
+        return;
+      }
+      res.json(result);
+    } catch (error) {
+      if (error instanceof WalletInsufficientBalanceError) {
+        res.status(402).json({
+          error: `موجودی کیف پول شما کافی نیست. مبلغ سفارش: ${error.requiredAmount.toLocaleString('fa-IR')} تومان، موجودی فعلی: ${error.currentBalance.toLocaleString('fa-IR')} تومان. ابتدا کیف پول را شارژ کنید.`,
+        });
+        return;
+      }
+      if (error instanceof WalletOrderNotPayableError) {
+        res.status(409).json({ error: error.message });
+        return;
+      }
+      res.status(500).json({ error: getSafeClientErrorMessage(error, 'خطا در پرداخت از کیف پول') });
+    }
+  });
+
+  app.post('/api/billing/validate-coupon', couponValidateLimiter, requireAuth, async (req: AuthRequest, res) => {
     const schema = z.object({
       code: z.string().trim().min(3).max(32),
       orderType: z
@@ -116,7 +207,8 @@ export function registerBillingRoutes(app: Express): void {
     const schema = z.object({
       orderType: z.enum(['listing_fee', 'ladder', 'pelle', 'urgent', 'renew', 'package_pro', 'package_agency']),
       listingId: z.coerce.number().int().positive().optional(),
-      trackingRef: z.string().max(80).optional(),
+      // No trackingRef at creation: card-to-card evidence is only accepted
+      // through POST /api/orders/:id/tracking (full validation + receipt).
       couponCode: z.string().trim().max(32).optional(),
     });
     const parsed = schema.safeParse(req.body);
@@ -144,6 +236,12 @@ export function registerBillingRoutes(app: Express): void {
       }
       if (error instanceof Error && error.message === 'LISTING_NOT_FOUND') {
         res.status(404).json({ error: 'آگهی یافت نشد یا متعلق به شما نیست.' });
+        return;
+      }
+      if (error instanceof Error && error.message === 'RENEW_REQUIRES_SETTLED_LISTING') {
+        res.status(400).json({
+          error: 'تمدید فقط برای آگهی‌هایی امکان‌پذیر است که هزینه انتشار آن‌ها تسویه شده و در وضعیت فعال، منقضی یا متوقف‌شده باشند.',
+        });
         return;
       }
       if (error instanceof Error && error.message.startsWith('COUPON:')) {
@@ -200,6 +298,12 @@ export function registerBillingRoutes(app: Express): void {
         });
         return;
       }
+      if (error instanceof Error && error.message === 'DUPLICATE_RECEIPT_IMAGE') {
+        res.status(409).json({
+          error: 'این تصویر رسید قبلاً برای سفارش دیگری ثبت شده است و قابل استفاده مجدد نیست. لطفاً تصویر رسید واقعی و یکتای تراکنش جدید را ارسال کنید.',
+        });
+        return;
+      }
       if (error instanceof Error && error.message === 'MAX_ATTEMPTS_EXCEEDED') {
         res.status(429).json({
           error: 'حداکثر تعداد تلاش مجاز (۳ بار) برای ثبت کد پیگیری این فاکتور تکمیل شده است. لطفاً از درگاه پرداخت آنلاین استفاده کنید یا با پشتیبانی تماس بگیرید.',
@@ -218,11 +322,12 @@ export function registerBillingRoutes(app: Express): void {
   app.post('/api/payments/initiate', paymentInitLimiter, requireAuth, async (req: AuthRequest, res) => {
     const schema = z.object({
       orderId: z.coerce.number().int().positive(),
-      provider: z.enum(['zarinpal', 'zibal']).optional(),
+      // NOTE: no client-chosen provider — the admin-configured gateway
+      // mode (monetization settings) is authoritative.
     });
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) {
-      res.status(400).json({ error: 'شناسه سفارش یا درگاه انتخابی نامعتبر است.' });
+      res.status(400).json({ error: 'شناسه سفارش نامعتبر است.' });
       return;
     }
 
@@ -243,11 +348,12 @@ export function registerBillingRoutes(app: Express): void {
       }
 
       const settings = await getMonetizationSettingsRow();
+      // The admin-configured gateway mode is authoritative; a client may
+      // not force initiation through the other gateway.
       const chosenProvider: PaymentGatewayProvider | null =
-        parsed.data.provider ??
-        (settings.gatewayMode === 'zarinpal' || settings.gatewayMode === 'zibal'
+        settings.gatewayMode === 'zarinpal' || settings.gatewayMode === 'zibal'
           ? settings.gatewayMode
-          : null);
+          : null;
 
       if (!chosenProvider) {
         res.status(400).json({
@@ -309,7 +415,7 @@ export function registerBillingRoutes(app: Express): void {
     }
   });
 
-  app.get('/api/payments/callback/:provider', async (req, res) => {
+  app.get('/api/payments/callback/:provider', paymentCallbackLimiter, async (req, res) => {
     const rawProvider = String(req.params.provider || '').toLowerCase();
     const orderCode = typeof req.query.order === 'string' ? req.query.order.trim() : '';
     const safeRedirect = (status: 'success' | 'failed' | 'cancelled', code?: string) => {

@@ -715,7 +715,7 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
 
           {/* Loading Skeleton state preview */}
           {showSkeletonPreview ? (
-            <div className={`grid grid-cols-1 ${compactMobile ? '' : 'sm:grid-cols-2 xl:grid-cols-3'} gap-5`}>
+            <div className={`grid grid-cols-1 ${compactMobile ? '' : 'sm:grid-cols-2 xl:grid-cols-4'} gap-4`}>
               {Array.from({ length: 6 }).map((_, idx) => (
                 <div
                   key={idx}
@@ -822,7 +822,7 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
               ))}
             </div>
           ) : (
-            <div className={`grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-5 ${loading ? 'opacity-60 pointer-events-none' : ''}`}>
+            <div className={`grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 ${loading ? 'opacity-60 pointer-events-none' : ''}`}>
               {results.map((item) => (
                 <ListingCard
                   key={item.id}
@@ -832,6 +832,7 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
                   onToggleFavorite={onToggleFavorite}
                   onSelect={handleSelect}
                   concept={concept}
+                  compact
                 />
               ))}
             </div>

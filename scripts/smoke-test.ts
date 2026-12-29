@@ -16,7 +16,7 @@ dotenv.config();
 import crypto from 'crypto';
 import { and, eq, isNull } from 'drizzle-orm';
 import { db } from '../src/db/index.ts';
-import { userSessions, users } from '../src/db/schema.ts';
+import { listings, paymentOrders, userSessions, users } from '../src/db/schema.ts';
 import { isMelipayamakConfigured } from '../src/lib/melipayamak.ts';
 
 const BASE = process.env.SMOKE_BASE_URL || 'http://127.0.0.1:3000';
@@ -215,17 +215,39 @@ async function main() {
   check('آگهی ساخته‌شده در دیتابیس ماندگار شد', billing.status === 200 && persisted, `billing listings=${billing.body?.listingsMeta?.length ?? 0}`);
 
   if (createdId > 0) {
-    // ---------- 3.1) سقف ویرایش آگهی: حداکثر ۳ بار ----------
+    // ---------- 3.1) سقف ویرایش آگهی: پیش از انتشار نامحدود، پس از انتشار حداکثر ۳ بار ----------
+    await db.update(listings).set({ status: 'pending_review', ownerEditCount: 0 }).where(eq(listings.id, createdId));
+
+    let prePublishOk = true;
+    for (let i = 1; i <= 4; i++) {
+      const edit = await send('PATCH', `/api/listings/${createdId}`, { title: `کانن EF 50mm f/1.8 ویرایش پیش از انتشار ${i}` }, renter.cookie);
+      if (edit.status !== 200) prePublishOk = false;
+    }
+    check('ویرایش آگهی: پیش از انتشار (در انتظار تأیید) ویرایش نامحدود است', prePublishOk);
+
+    const billingPrePublish = await get('/api/me/billing', renter.cookie);
+    const metaPrePublish = Array.isArray(billingPrePublish.body?.listingsMeta)
+      ? billingPrePublish.body.listingsMeta.find((l: any) => String(l.id) === String(createdId))
+      : null;
+    check(
+      'ویرایش آگهی: متا پیش از انتشار editsRemaining=null (نامحدود) است',
+      billingPrePublish.status === 200 && metaPrePublish?.editsRemaining === null,
+      `editsRemaining=${String(metaPrePublish?.editsRemaining)}`
+    );
+
+    // شبیه‌سازی انتشار آگهی؛ از اینجا سقف ۳ ویرایش اعمال می‌شود
+    await db.update(listings).set({ status: 'active' }).where(eq(listings.id, createdId));
+
     let firstThreeOk = true;
     for (let i = 1; i <= 3; i++) {
-      const edit = await send('PATCH', `/api/listings/${createdId}`, { title: `کانن EF 50mm f/1.8 ویرایش ${i}` }, renter.cookie);
+      const edit = await send('PATCH', `/api/listings/${createdId}`, { title: `کانن EF 50mm f/1.8 ویرایش پس از انتشار ${i}` }, renter.cookie);
       if (edit.status !== 200) firstThreeOk = false;
     }
-    check('ویرایش آگهی: سه ویرایش اول مجاز است', firstThreeOk);
+    check('ویرایش آگهی: سه ویرایش اول پس از انتشار مجاز است', firstThreeOk);
 
     const fourthEdit = await send('PATCH', `/api/listings/${createdId}`, { title: 'ویرایش چهارم ممنوع' }, renter.cookie);
     check(
-      'ویرایش آگهی: ویرایش چهارم با 403 مسدود می‌شود',
+      'ویرایش آگهی: ویرایش چهارم پس از انتشار با 403 مسدود می‌شود',
       fourthEdit.status === 403 && /ویرایش/.test(fourthEdit.body?.error ?? ''),
       `status=${fourthEdit.status} error=${fourthEdit.body?.error ?? '-'}`
     );
@@ -238,10 +260,311 @@ async function main() {
       ? billingAfterEdits.body.listingsMeta.find((l: any) => String(l.id) === String(createdId))
       : null;
     check(
-      'ویرایش آگهی: متای کاربر editsRemaining=0 را نشان می‌دهد',
+      'ویرایش آگهی: متای کاربر پس از انتشار editsRemaining=0 را نشان می‌دهد',
       billingAfterEdits.status === 200 && metaAfterEdits?.editsRemaining === 0 && metaAfterEdits?.ownerEditCount === 3,
       `editsRemaining=${metaAfterEdits?.editsRemaining ?? '-'} ownerEditCount=${metaAfterEdits?.ownerEditCount ?? '-'}`
     );
+
+    // ---------- 3.2) کیف پول: شارژ و پرداخت هزینه ثبت/تمدید از موجودی ----------
+    await db.update(users).set({ walletBalance: 1_000_000 }).where(eq(users.id, renter.userId));
+
+    const unauthTopup = await send('POST', '/api/me/wallet/topup', { amount: 250_000 });
+    check('کیف پول: شارژ بدون ورود → 401', unauthTopup.status === 401, `status=${unauthTopup.status}`);
+
+    const smallTopup = await send('POST', '/api/me/wallet/topup', { amount: 100 }, renter.cookie);
+    check('کیف پول: مبلغ شارژ کمتر از حداقل مجاز → 400', smallTopup.status === 400, `status=${smallTopup.status}`);
+
+    const topup = await send('POST', '/api/me/wallet/topup', { amount: 250_000 }, renter.cookie);
+    const topupOrderId = Number(topup.body?.order?.id);
+    check(
+      'کیف پول: ثبت سفارش شارژ کیف پول',
+      topup.status === 201 && topup.body?.order?.orderType === 'wallet_topup' && Number(topup.body?.order?.amount) === 250_000,
+      `status=${topup.status} type=${topup.body?.order?.orderType ?? '-'}`
+    );
+
+    const payTopupFromWallet = topupOrderId > 0
+      ? await send('POST', '/api/me/wallet/pay', { orderId: topupOrderId }, renter.cookie)
+      : null;
+    check(
+      'کیف پول: پرداخت سفارش شارژ از خود کیف پول ممنوع است (409)',
+      payTopupFromWallet?.status === 409,
+      `status=${payTopupFromWallet?.status ?? '-'}`
+    );
+
+    // فاکتور هزینه ثبت آگهی را مستقیم در دیتابیس می‌سازیم و از کیف پول تسویه می‌کنیم
+    await db.update(listings).set({ status: 'pending_payment' }).where(eq(listings.id, createdId));
+    const [feeOrder] = await db
+      .insert(paymentOrders)
+      .values({
+        orderCode: `SMOKE-FEE-${crypto.randomInt(100000, 999999)}`,
+        userId: renter.userId,
+        listingId: createdId,
+        orderType: 'listing_fee',
+        amount: 300_000,
+        status: 'pending',
+        paymentMethod: 'manual_card',
+      })
+      .returning();
+    const feePay = feeOrder ? await send('POST', '/api/me/wallet/pay', { orderId: feeOrder.id }, renter.cookie) : null;
+    check(
+      'کیف پول: پرداخت هزینه ثبت آگهی از موجودی کیف پول',
+      feePay?.status === 200 && feePay.body?.walletBalance === 700_000,
+      `status=${feePay?.status ?? '-'} balance=${feePay?.body?.walletBalance ?? '-'}`
+    );
+
+    const billingAfterFeePay = await get('/api/me/billing', renter.cookie);
+    const feeMeta = Array.isArray(billingAfterFeePay.body?.listingsMeta)
+      ? billingAfterFeePay.body.listingsMeta.find((l: any) => String(l.id) === String(createdId))
+      : null;
+    check(
+      'کیف پول: پس از پرداخت هزینه ثبت، آگهی از وضعیت انتظار پرداخت خارج می‌شود',
+      billingAfterFeePay.body?.walletBalance === 700_000 && feeMeta?.status !== 'pending_payment',
+      `walletBalance=${billingAfterFeePay.body?.walletBalance ?? '-'} listingStatus=${feeMeta?.status ?? '-'}`
+    );
+
+    // تمدید آگهی با موجودی ناکافی → 402؛ پس از تأمین موجودی → موفق
+    const [renewOrder] = await db
+      .insert(paymentOrders)
+      .values({
+        orderCode: `SMOKE-RENEW-${crypto.randomInt(100000, 999999)}`,
+        userId: renter.userId,
+        listingId: createdId,
+        orderType: 'renew',
+        amount: 200_000,
+        status: 'pending',
+        paymentMethod: 'manual_card',
+      })
+      .returning();
+    await db.update(users).set({ walletBalance: 100_000 }).where(eq(users.id, renter.userId));
+    const poorPay = renewOrder ? await send('POST', '/api/me/wallet/pay', { orderId: renewOrder.id }, renter.cookie) : null;
+    check('کیف پول: موجودی ناکافی برای پرداخت تمدید → 402', poorPay?.status === 402, `status=${poorPay?.status ?? '-'}`);
+
+    await db.update(users).set({ walletBalance: 700_000 }).where(eq(users.id, renter.userId));
+    const renewPay = renewOrder ? await send('POST', '/api/me/wallet/pay', { orderId: renewOrder.id }, renter.cookie) : null;
+    check(
+      'کیف پول: پرداخت تمدید آگهی از موجودی کیف پول',
+      renewPay?.status === 200 && renewPay.body?.walletBalance === 500_000,
+      `status=${renewPay?.status ?? '-'} balance=${renewPay?.body?.walletBalance ?? '-'}`
+    );
+
+    // شارژ کارت‌به‌کارت: ثبت فیش توسط کاربر و تأیید مدیر → موجودی کیف پول شارژ می‌شود
+    const cardTopup = await send('POST', '/api/me/wallet/topup', { amount: 400_000 }, renter.cookie);
+    const cardTopupOrderId = Number(cardTopup.body?.order?.id);
+    const trackingSubmit = cardTopupOrderId > 0
+      ? await send('POST', `/api/orders/${cardTopupOrderId}/tracking`, {
+          trackingRef: '6037998172645301',
+          payerCardLast4: '6037',
+          payerName: 'نگار اجاره‌گیرنده',
+          // Minimal 1x1 PNG receipt (the API requires a receipt image data URL)
+          receiptImageUrl:
+            'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII=',
+        }, renter.cookie)
+      : null;
+    check(
+      'کیف پول: ثبت رسید کارت‌به‌کارت سفارش شارژ (در انتظار بررسی مدیر)',
+      trackingSubmit?.status === 200 && trackingSubmit.body?.order?.status === 'awaiting_review',
+      `status=${trackingSubmit?.status ?? '-'} orderStatus=${trackingSubmit?.body?.order?.status ?? '-'}`
+    );
+
+    const walletAdmin = await createSession('seed:owner-admin');
+    const adminApprove = walletAdmin && cardTopupOrderId > 0
+      ? await send('POST', `/api/admin/orders/${cardTopupOrderId}/review`, { action: 'approve' }, walletAdmin.cookie)
+      : null;
+    check(
+      'کیف پول: تأیید مدیر برای سفارش شارژ کارت‌به‌کارت',
+      adminApprove?.status === 200 && adminApprove.body?.order?.status === 'paid',
+      `status=${adminApprove?.status ?? '-'} orderStatus=${adminApprove?.body?.order?.status ?? '-'}`
+    );
+    if (walletAdmin) await revokeSession(walletAdmin.cookie);
+
+    const billingAfterApproval = await get('/api/me/billing', renter.cookie);
+    check(
+      'کیف پول: پس از تأیید مدیر، موجودی کیف پول شارژ شد',
+      billingAfterApproval.body?.walletBalance === 900_000,
+      `walletBalance=${billingAfterApproval.body?.walletBalance ?? '-'}`
+    );
+
+    // ضدتقلب کارت‌به‌کارت: یک واریز واقعی فقط یک سفارش را می‌تواند تسویه کند؛
+    // کد پیگیری یا تصویر رسیدِ مصرف‌شده نباید برای سفارش دیگری پذیرفته شود.
+    const reuseTopup = await send('POST', '/api/me/wallet/topup', { amount: 300_000 }, renter.cookie);
+    const reuseOrderId = Number(reuseTopup.body?.order?.id);
+    const smokeReceiptPng =
+      'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII=';
+    const dupTracking = reuseOrderId > 0
+      ? await send('POST', `/api/orders/${reuseOrderId}/tracking`, {
+          trackingRef: '6037998172645301',
+          payerCardLast4: '6037',
+          payerName: 'نگار اجاره‌گیرنده',
+          receiptImageUrl: smokeReceiptPng,
+        }, renter.cookie)
+      : null;
+    check(
+      'ضدتقلب: استفاده مجدد از کد پیگیری مصرف‌شده رد می‌شود',
+      dupTracking?.status === 409,
+      `status=${dupTracking?.status ?? '-'}`
+    );
+    const dupReceipt = reuseOrderId > 0
+      ? await send('POST', `/api/orders/${reuseOrderId}/tracking`, {
+          trackingRef: '6037998172645302',
+          payerCardLast4: '6037',
+          payerName: 'نگار اجاره‌گیرنده',
+          receiptImageUrl: smokeReceiptPng,
+        }, renter.cookie)
+      : null;
+    check(
+      'ضدتقلب: استفاده مجدد از تصویر رسید مصرف‌شده رد می‌شود',
+      dupReceipt?.status === 409,
+      `status=${dupReceipt?.status ?? '-'}`
+    );
+
+    // ضدتقلب انتشار: تمدید نباید جایگزین هزینه ثبت آگهی پرداخت‌نشده شود و
+    // آگهی حذف‌شده نباید با PATCH دوباره فعال شود.
+    const secondListing = await send('POST', '/api/listings', {
+      title: 'لنز سیگما ۲۴-۷۰ برای تست ضدتقلب',
+      categoryId: 'cameras',
+      city: 'تهران',
+      neighborhood: 'انقلاب',
+      description: 'آگهی تستی مسیرهای ضدتقلب smoke test که انتظار می‌رود در انتظار پرداخت بماند.',
+      condition: 'نو',
+      priceDaily: 300_000,
+      deposit: 2_000_000,
+      minDays: 1,
+      maxDays: 10,
+      deliveryAvailable: false,
+      pickupAvailable: true,
+      images: [],
+      hasVideo: false,
+      artType: 'camera',
+      rules: [],
+      requiredDocs: 'کارت ملی',
+      cancellationPolicy: 'لغو رایگان',
+      specs: [],
+    }, renter.cookie);
+    const secondId = Number(secondListing.body?.id);
+    const renewUnpaid = secondId > 0
+      ? await send('POST', '/api/orders', { orderType: 'renew', listingId: secondId }, renter.cookie)
+      : null;
+    check(
+      'ضدتقلب: تمدید آگهی پرداخت‌نشده رد می‌شود',
+      renewUnpaid?.status === 400,
+      `status=${renewUnpaid?.status ?? '-'}`
+    );
+    if (secondId > 0) {
+      await send('DELETE', `/api/listings/${secondId}`, {}, renter.cookie);
+      const resurrect = await send('PATCH', `/api/listings/${secondId}`, { status: 'active' }, renter.cookie);
+      check(
+        'ضدتقلب: آگهی حذف‌شده با PATCH دوباره فعال نمی‌شود',
+        resurrect.body?.listing?.status === 'deleted',
+        `status=${resurrect.body?.listing?.status ?? '-'}`
+      );
+    }
+
+    // یادآوری انقضا (۴ روز مانده): اعلان درون‌برنامه‌ای مالک، فقط یک‌بار در هر دوره اعتبار
+    await db.update(listings).set({
+      status: 'active',
+      expiresAt: new Date(Date.now() + 2 * 86_400_000),
+      expiryReminderSentAt: null,
+    }).where(eq(listings.id, createdId));
+    const reminderAdmin = await createSession('seed:owner-admin');
+    const countExpiryReminders = async () => {
+      const me = await get('/api/me', renter.cookie);
+      const list = Array.isArray(me.body?.notifications) ? me.body.notifications : [];
+      return list.filter((n: any) => String(n.title ?? '').includes('یادآوری تمدید آگهی')).length;
+    };
+    const reminderRun = reminderAdmin
+      ? await send('POST', '/api/admin/sms/send-renewal-reminders', {}, reminderAdmin.cookie)
+      : null;
+    check(
+      'یادآوری تمدید: sweeper آگهی نزدیک انقضا را یادآوری می‌کند',
+      reminderRun?.status === 200 && Number(reminderRun.body?.reminded ?? 0) >= 1,
+      `status=${reminderRun?.status ?? '-'} reminded=${reminderRun?.body?.reminded ?? '-'}`
+    );
+    const remindersAfterFirstRun = await countExpiryReminders();
+    if (reminderAdmin) {
+      await send('POST', '/api/admin/sms/send-renewal-reminders', {}, reminderAdmin.cookie);
+      await revokeSession(reminderAdmin.cookie);
+    }
+    const remindersAfterSecondRun = await countExpiryReminders();
+    check(
+      'یادآوری تمدید: اعلان مالک ثبت شد و در اجرای دوم تکرار نشد',
+      remindersAfterFirstRun >= 1 && remindersAfterSecondRun === remindersAfterFirstRun,
+      `first=${remindersAfterFirstRun} second=${remindersAfterSecondRun}`
+    );
+
+    // مدل درآمد ترکیبی: سهمیه رایگان ماهانه مالک تمام شده (۰) → کارمزد ۵٪ مالک
+    // مسدودکننده تأیید، و سهم اجاره‌گیرنده ۲٪ به‌صورت شفاف در صورت‌حساب او ثبت می‌شود.
+    const commAdmin = await createSession('seed:owner-admin');
+    const commRenter = await createSession('seed:owner-saman');
+    const prevSettings = ((await get('/api/monetization/settings')).body?.settings ?? {}) as any;
+    if (commAdmin) {
+      await send(
+        'PATCH',
+        '/api/admin/settings',
+        { freeApprovedRentalsPerMonth: 0, rentalCommissionPercent: 5, renterCommissionPercent: 2 },
+        commAdmin.cookie
+      );
+    }
+    const commReq = commRenter
+      ? await send(
+          'POST',
+          '/api/requests',
+          { listingId: createdId, startDateLabel: '1405-01-01', endDateLabel: '1405-01-03', days: 2 },
+          commRenter.cookie
+        )
+      : null;
+    const commRequestId = String(commReq?.body?.request?.id ?? '');
+    check(
+      'کارمزد اجاره: ثبت درخواست اجاره توسط اجاره‌گیرنده',
+      commReq?.status === 201 && commRequestId.length > 0,
+      `status=${commReq?.status ?? '-'} id=${commRequestId || '-'}`
+    );
+    const commApprove = commRequestId
+      ? await send('PATCH', `/api/requests/${commRequestId}/status`, { status: 'تایید شده' }, renter.cookie)
+      : null;
+    check(
+      'کارمزد اجاره: سهمیه ماهانه مالک تمام → تأیید بدون پرداخت کارمزد نیست (402، ۵٪)',
+      commApprove?.status === 402 &&
+        commApprove.body?.requiresCommissionPayment === true &&
+        Number(commApprove.body?.commissionPercent) === 5 &&
+        Number(commApprove.body?.commissionAmount) > 0,
+      `status=${commApprove?.status ?? '-'} percent=${commApprove?.body?.commissionPercent ?? '-'} amount=${commApprove?.body?.commissionAmount ?? '-'}`
+    );
+    const commOrderId = String(commApprove?.body?.orderId ?? '');
+    const commReview = commAdmin && commOrderId
+      ? await send('POST', `/api/admin/orders/${commOrderId}/review`, { action: 'approve' }, commAdmin.cookie)
+      : null;
+    check(
+      'کارمزد اجاره: پرداخت کارمزد (تأیید ادمین) اجاره را خودکار تأیید می‌کند',
+      commReview?.status === 200 && commReview.body?.ok === true,
+      `status=${commReview?.status ?? '-'}`
+    );
+    const commMe = commRenter ? await get('/api/me', commRenter.cookie) : null;
+    const commRequest = (Array.isArray(commMe?.body?.requests) ? commMe.body.requests : []).find(
+      (q: any) => String(q.id) === commRequestId
+    );
+    const expectedRenterShare = Math.round(Number(commRequest?.rentalFee ?? 0) * 0.02);
+    check(
+      'کارمزد اجاره: صورت‌حساب شفاف — سهم اجاره‌گیرنده ۲٪ (مبلغ اجاره بدون ودیعه) ثبت شد',
+      commRequest?.status === 'تایید شده' &&
+        Number(commRequest?.renterCommissionPercent) === 2 &&
+        Number(commRequest?.renterCommissionAmount) === expectedRenterShare &&
+        expectedRenterShare > 0,
+      `status=${commRequest?.status ?? '-'} renterPercent=${commRequest?.renterCommissionPercent ?? '-'} renterAmount=${commRequest?.renterCommissionAmount ?? '-'} expected=${expectedRenterShare}`
+    );
+    if (commAdmin) {
+      await send(
+        'PATCH',
+        '/api/admin/settings',
+        {
+          freeApprovedRentalsPerMonth: Number(prevSettings.freeApprovedRentalsPerMonth ?? 5),
+          rentalCommissionPercent: Number(prevSettings.rentalCommissionPercent ?? 5),
+          renterCommissionPercent: Number(prevSettings.renterCommissionPercent ?? 0),
+        },
+        commAdmin.cookie
+      );
+      await revokeSession(commAdmin.cookie);
+    }
+    if (commRenter) await revokeSession(commRenter.cookie);
 
     const del = await send('DELETE', `/api/listings/${createdId}`, {}, renter.cookie);
     check('DELETE /api/listings/:id (حذف)', del.status === 200 && del.body?.deleted === true);

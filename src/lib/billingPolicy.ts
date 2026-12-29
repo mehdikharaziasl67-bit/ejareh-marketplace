@@ -17,17 +17,20 @@ import { getJalaliParts } from '../utils/jalali.ts';
  *     renewal — free or paid — extends the listing by at most
  *     `MAX_RENEWAL_DAYS` (30) days; further renewals are paid.
  *   - Ladder / Urgent: paid by default (count 0), configurable by admin.
- *   - Rental approval commission: each listing gets `freeApprovedRentalsPerMonth`
- *     free approved rentals per Jalali month (default: 5). From the next approval
- *     onward, the owner must pay `rentalCommissionPercent`% of the rental fee
- *     (default: 3%) before approval is completed.
+ *   - Rental approval commission: each owner gets `freeApprovedRentalsPerMonth`
+ *     free approved rentals per Jalali month across all their listings
+ *     (default: 5). From the next approval onward, the owner must pay the
+ *     effective commission percent of the rental fee (default: 5%; Pro/Agency
+ *     plan owners may have discounted percents) before approval completes.
+ *     A separate renter share (`renterCommissionPercent`, default 0) can be
+ *     invoiced to the renter without gating the approval.
  */
 export const FREE_LISTING_WINDOW_DAYS = 30;
 export const FREE_PELLE_WINDOW_DAYS = 365;
 export const DEFAULT_PELLE_DAYS = 5;
 export const MAX_PELLE_DAYS = 5;
 export const DEFAULT_FREE_APPROVED_RENTALS_PER_MONTH = 5;
-export const DEFAULT_RENTAL_COMMISSION_PERCENT = 3;
+export const DEFAULT_RENTAL_COMMISSION_PERCENT = 5;
 const MS_PER_DAY = 86_400_000;
 
 export interface FreeQuotaPolicy {
@@ -180,10 +183,45 @@ export function computeRenewalExpiry(now: Date, validityDays: number): Date {
 /** Maximum number of owner content edits allowed per listing. */
 export const MAX_LISTING_OWNER_EDITS = 3;
 
+/** Wallet top-up bounds in Toman (per single top-up order). */
+export const WALLET_TOPUP_MIN = 10_000;
+export const WALLET_TOPUP_MAX = 100_000_000;
+
 /** Remaining owner edits for a listing that has used `usedEditCount` so far. */
 export function getRemainingListingEdits(usedEditCount: number): number {
   const used = Math.max(0, Math.floor(Number(usedEditCount) || 0));
   return Math.max(0, MAX_LISTING_OWNER_EDITS - used);
+}
+
+/**
+ * Listing statuses during the initial registration stages, before the
+ * listing is published. Owner edits are unlimited (and not counted toward
+ * the edit cap) while a listing is in one of these statuses; the
+ * MAX_LISTING_OWNER_EDITS cap applies only after publication
+ * (active / paused / expired).
+ */
+export const PRE_PUBLISH_LISTING_STATUSES: readonly string[] = [
+  'draft',
+  'pending_payment',
+  'pending_review',
+  'rejected',
+];
+
+/** True while a listing is still in its initial registration stages (not yet published). */
+export function isPrePublishListingStatus(status: string | null | undefined): boolean {
+  return status != null && PRE_PUBLISH_LISTING_STATUSES.includes(status);
+}
+
+/**
+ * Remaining owner content edits for a listing: `null` while it is still in
+ * its registration stages (unlimited), otherwise the capped remainder.
+ */
+export function getListingEditsRemaining(
+  status: string | null | undefined,
+  usedEditCount: number,
+): number | null {
+  if (isPrePublishListingStatus(status)) return null;
+  return getRemainingListingEdits(usedEditCount);
 }
 
 export function getRemainingPromotionFreeCount(input: {
@@ -262,11 +300,45 @@ export interface RentalApprovalCommissionResult {
   nextApprovalNumber: number;
 }
 
+/** Clamp a commission percent to the admin-allowed range (0–100, 2dp). */
+export function clampCommissionPercent(raw: unknown): number {
+  const value = Number(raw);
+  if (!Number.isFinite(value)) return 0;
+  return Math.max(0, Math.min(100, Number(value.toFixed(2))));
+}
+
+/**
+ * Resolve the owner's effective commission percent for a rental approval:
+ * active Pro/Agency plan owners use their plan's discounted percent when
+ * the admin configured one (non-null); everyone else (including expired
+ * plans) falls back to the standard percent.
+ */
+export function resolveRentalCommissionPercent(input: {
+  plan?: string | null;
+  planExpiresAt?: Date | null;
+  standardPercent: number;
+  proPercent?: number | null;
+  agencyPercent?: number | null;
+  now?: Date;
+}): number {
+  const standard = clampCommissionPercent(input.standardPercent);
+  const now = input.now ?? new Date();
+  const planActive =
+    input.planExpiresAt == null || input.planExpiresAt.getTime() > now.getTime();
+  if (planActive && input.plan === 'agency' && input.agencyPercent != null) {
+    return clampCommissionPercent(input.agencyPercent);
+  }
+  if (planActive && input.plan === 'pro' && input.proPercent != null) {
+    return clampCommissionPercent(input.proPercent);
+  }
+  return standard;
+}
+
 /**
  * Determine whether approving a rental request requires paying a site
- * commission based on how many approvals the listing already has in the
- * current Jalali month. Commission is always computed on `rentalFee`
- * (never on the refundable deposit).
+ * commission based on how many approvals the owner already has in the
+ * current Jalali month (across all their listings). Commission is always
+ * computed on `rentalFee` (never on the refundable deposit).
  */
 export function evaluateRentalApprovalCommission(
   input: RentalApprovalCommissionInput

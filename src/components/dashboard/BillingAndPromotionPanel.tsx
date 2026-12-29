@@ -13,17 +13,21 @@ import {
   RefreshCw,
   ShieldAlert,
   Tag,
+  Wallet,
   X,
 } from 'lucide-react';
 import {
   apiCreateOrder,
+  apiCreateWalletTopup,
   apiFetchActivePromos,
   apiFetchMyBilling,
   apiInitiateGatewayPayment,
+  apiPayOrderFromWallet,
   apiSubmitOrderTracking,
   apiValidateCoupon,
   type UserBillingPayload,
 } from '../../lib/api';
+import { WALLET_TOPUP_MAX, WALLET_TOPUP_MIN } from '../../lib/billingPolicy';
 import {
   MAX_CARD_TRACKING_ATTEMPTS,
   normalizeCardLast4,
@@ -34,7 +38,7 @@ import {
   validateTrackingRef,
 } from '../../lib/paymentVerification';
 import type { DiscountCodeItem, MonetizationSettings, PaymentOrder } from '../../types/marketplace';
-import { formatToman, toPersianDigits } from '../../utils/format';
+import { formatPersianCurrencyInput, formatToman, parsePersianNumberInput, toPersianDigits } from '../../utils/format';
 
 interface BillingAndPromotionPanelProps {
   settings: MonetizationSettings | null;
@@ -59,9 +63,10 @@ const ORDER_TYPE_LABEL: Record<PaymentOrder['orderType'], string> = {
   pelle: 'پله آگهی (ثابت در بالا)',
   urgent: 'نشان فوری (۷ روزه)',
   renew: 'تمدید اعتبار آگهی',
-  package_pro: 'بسته حرفه‌ای (۱۰ آگهی)',
-  package_agency: 'بسته املاک و فروشگاه (۳۵ آگهی)',
+  package_pro: 'بسته حرفه‌ای',
+  package_agency: 'بسته املاک و فروشگاه',
   rental_commission: 'کارمزد تأیید درخواست اجاره',
+  wallet_topup: 'شارژ کیف پول',
 };
 
 const ORDER_STATUS_LABEL: Record<PaymentOrder['status'], { text: string; cls: string }> = {
@@ -74,8 +79,8 @@ const ORDER_STATUS_LABEL: Record<PaymentOrder['status'], { text: string; cls: st
 
 const PLAN_LABEL: Record<string, string> = {
   free: 'عادی (رایگان)',
-  pro: 'حرفه‌ای (۱۰ آگهی)',
-  agency: 'املاک و فروشگاه (۳۵ آگهی)',
+  pro: 'حرفه‌ای',
+  agency: 'املاک و فروشگاه',
 };
 
 async function compressReceiptFile(file: File): Promise<string> {
@@ -151,6 +156,7 @@ export const BillingAndPromotionPanel: React.FC<BillingAndPromotionPanelProps> =
     finalAmount: number;
   } | null>(null);
   const [couponError, setCouponError] = useState('');
+  const [walletAmountInput, setWalletAmountInput] = useState('');
   const ordersSectionRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -389,6 +395,58 @@ export const BillingAndPromotionPanel: React.FC<BillingAndPromotionPanelProps> =
     }
   };
 
+  const walletBalance = billing?.walletBalance ?? 0;
+
+  const handleWalletTopup = async () => {
+    const amount = Math.trunc(Number(parsePersianNumberInput(walletAmountInput)) || 0);
+    if (!Number.isFinite(amount) || amount < WALLET_TOPUP_MIN || amount > WALLET_TOPUP_MAX) {
+      setError(
+        `مبلغ شارژ کیف پول باید حداقل ${formatToman(WALLET_TOPUP_MIN)} و حداکثر ${formatToman(WALLET_TOPUP_MAX)} باشد.`
+      );
+      return;
+    }
+    setBusyKey('wallet-topup');
+    setError('');
+    try {
+      const res = await apiCreateWalletTopup(amount);
+      setWalletAmountInput('');
+      await loadBilling();
+      const order = res.order as unknown as PaymentOrder;
+      // Online-first: when a gateway is active, send the user straight to
+      // it. handlePayOnline automatically falls back to the card-to-card
+      // receipt form (banner + expanded form) if the gateway cannot be
+      // reached. With no active gateway, focus the invoice so the user
+      // pays card-to-card (the receipt form is auto-shown in that case).
+      setActiveFocusCode(order.orderCode);
+      setExpandedCardOrders((prev) => ({ ...prev, [String(order.id)]: true }));
+      if (activeOnlineGateway) {
+        await handlePayOnline(order);
+        return;
+      }
+      onShowToast('سفارش شارژ کیف پول صادر شد. درگاه آنلاین فعال نیست؛ لطفاً با کارت‌به‌کارت واریز کرده و رسید را ثبت کنید.');
+      ordersSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'شارژ کیف پول ناموفق بود.');
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handlePayFromWallet = async (order: PaymentOrder) => {
+    setBusyKey(`walletpay-${order.id}`);
+    setError('');
+    try {
+      await apiPayOrderFromWallet(order.id);
+      await loadBilling();
+      await onChanged?.();
+      onShowToast('پرداخت از موجودی کیف پول انجام شد و سفارش شما فعال شد.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'پرداخت از کیف پول ناموفق بود.');
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
   const copyCardNumber = () => {
     if (!settings?.manualCardNumber) return;
     try {
@@ -487,6 +545,9 @@ export const BillingAndPromotionPanel: React.FC<BillingAndPromotionPanelProps> =
                       </div>
                     )}
                     <div className={`font-semibold ${st.cls}`}>{st.text}</div>
+                    {order.paymentMethod === 'wallet' && (
+                      <div className="text-[10px] font-bold text-[#0F766E] dark:text-[#2DD4BF]">پرداخت از کیف پول</div>
+                    )}
                   </div>
                 </div>
 
@@ -518,6 +579,24 @@ export const BillingAndPromotionPanel: React.FC<BillingAndPromotionPanelProps> =
                 {isPayable && (
                   <div className="space-y-3 pt-2 border-t border-slate-100 dark:border-slate-800">
                     <div className="flex flex-wrap items-center gap-2">
+                      {order.orderType !== 'wallet_topup' && (
+                        <button
+                          type="button"
+                          disabled={busyKey === `walletpay-${order.id}` || walletBalance < order.amount}
+                          onClick={() => void handlePayFromWallet(order)}
+                          title={
+                            walletBalance < order.amount
+                              ? 'موجودی کیف پول برای این پرداخت کافی نیست؛ ابتدا کیف پول را شارژ کنید.'
+                              : undefined
+                          }
+                          className="h-9 px-4 rounded-lg border border-[#0F766E] dark:border-[#2DD4BF] bg-teal-50 dark:bg-teal-950/40 text-[#0F766E] dark:text-[#2DD4BF] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                        >
+                          <Wallet className="w-4 h-4" />
+                          <span>
+                            {busyKey === `walletpay-${order.id}` ? 'در حال پرداخت از کیف پول...' : 'پرداخت از کیف پول'}
+                          </span>
+                        </button>
+                      )}
                       {activeOnlineGateway && order.amount > 0 && (
                         <button
                           type="button"
@@ -554,6 +633,14 @@ export const BillingAndPromotionPanel: React.FC<BillingAndPromotionPanelProps> =
                         </button>
                       )}
                     </div>
+
+                    {order.orderType !== 'wallet_topup' && walletBalance < order.amount && (
+                      <p className="text-[11px] text-slate-500">
+                        موجودی کیف پول شما برای این فاکتور کافی نیست (کسری:{' '}
+                        <strong className="tabular-nums">{formatToman(order.amount - walletBalance)}</strong>). ابتدا
+                        کیف پول را شارژ کنید.
+                      </p>
+                    )}
 
                     {showCardForm && (
                       <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-900/50 p-3.5 space-y-3">
@@ -793,14 +880,68 @@ export const BillingAndPromotionPanel: React.FC<BillingAndPromotionPanelProps> =
         </div>
       </div>
 
+      {/* Prepaid Wallet */}
+      <div className="rounded-2xl border border-[#E2E8F0] dark:border-[#1E293B] bg-white dark:bg-[#111827] p-5 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="font-bold text-base flex items-center gap-2">
+            <Wallet className="w-5 h-5 text-[#0F766E] dark:text-[#2DD4BF]" />
+            کیف پول من
+          </h3>
+          <div className="text-sm">
+            <span className="text-slate-500">موجودی فعلی: </span>
+            <strong className="tabular-nums text-[#0F766E] dark:text-[#2DD4BF]">{formatToman(walletBalance)}</strong>
+          </div>
+        </div>
+        <p className="text-[11px] text-slate-500 leading-relaxed">
+          با شارژ کیف پول می‌توانید هزینه ثبت آگهی، تمدید اعتبار آگهی و سایر خدمات را بدون ورود به درگاه بانکی پرداخت کنید.
+        </p>
+        <div className="flex flex-wrap items-center gap-2">
+          {[100_000, 500_000, 1_000_000, 2_000_000].map((preset) => (
+            <button
+              key={preset}
+              type="button"
+              onClick={() => setWalletAmountInput(String(preset))}
+              className={`px-3 py-1.5 rounded-lg border text-[11px] font-bold tabular-nums cursor-pointer ${
+                walletAmountInput === String(preset)
+                  ? 'border-[#0F766E] bg-teal-50 dark:bg-teal-950/40 text-[#0F766E] dark:text-[#2DD4BF]'
+                  : 'border-[#E2E8F0] dark:border-[#1E293B] bg-white dark:bg-slate-900 hover:border-[#14B8A6]'
+              }`}
+            >
+              {formatToman(preset)}
+            </button>
+          ))}
+          <input
+            type="text"
+            inputMode="numeric"
+            value={formatPersianCurrencyInput(walletAmountInput)}
+            onChange={(e) => setWalletAmountInput(parsePersianNumberInput(e.target.value))}
+            placeholder="مبلغ دلخواه (تومان)"
+            className="h-9 px-3 rounded-lg bg-slate-50 dark:bg-slate-900 border border-[#E2E8F0] dark:border-[#1E293B] outline-none focus:border-[#14B8A6] text-xs tabular-nums w-44"
+          />
+          <button
+            type="button"
+            disabled={busyKey === 'wallet-topup'}
+            onClick={() => void handleWalletTopup()}
+            className="h-9 px-4 rounded-lg bg-[#0F766E] hover:bg-[#0D625B] dark:bg-[#14B8A6] text-white font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 text-xs"
+          >
+            <Wallet className="w-4 h-4" />
+            <span>{busyKey === 'wallet-topup' ? 'در حال ثبت سفارش...' : 'شارژ کیف پول'}</span>
+          </button>
+        </div>
+        <p className="text-[10px] text-slate-400">
+          حداقل مبلغ شارژ {formatToman(WALLET_TOPUP_MIN)} و حداکثر {formatToman(WALLET_TOPUP_MAX)} تومان است. پس از
+          پرداخت آنلاین یا تأیید کارت‌به‌کارت توسط مدیر، موجودی کیف پول شما شارژ می‌شود.
+        </p>
+      </div>
+
       {/* Payment Mode Notice (User-Selected Online Gateway or Card-to-Card) */}
       <div className="rounded-2xl border border-teal-200/80 dark:border-teal-900/70 bg-teal-50/70 dark:bg-teal-950/30 p-5 space-y-2.5 text-xs">
         <div className="flex items-center gap-2 font-bold text-[#0F766E] dark:text-[#2DD4BF]">
           <CreditCard className="w-4 h-4 shrink-0" />
           <span>
             {activeOnlineGateway
-              ? `روش‌های پرداخت فعال (به انتخاب شما): پرداخت آنلاین از طریق درگاه ${activeOnlineGateway === 'zarinpal' ? 'زرین‌پال' : 'زیبال'} یا پرداخت کارت‌به‌کارت با تأیید مدیر`
-              : 'روش پرداخت فعلی: کارت‌به‌کارت با تطبیق بانکی مدیر'}
+              ? `پرداخت آنلاین از طریق درگاه ${activeOnlineGateway === 'zarinpal' ? 'زرین‌پال' : 'زیبال'} به‌صورت خودکار انجام می‌شود؛ در صورت بروز مشکل در درگاه، پرداخت کارت‌به‌کارت با تأیید مدیر در دسترس است. هزینه‌ها را همچنین می‌توانید از موجودی کیف پول بپردازید.`
+              : 'درگاه آنلاین در حال حاضر فعال نیست؛ پرداخت‌ها از موجودی کیف پول یا به‌صورت کارت‌به‌کارت با تطبیق بانکی مدیر انجام می‌شود.'}
           </span>
         </div>
         {billing && (
@@ -867,7 +1008,7 @@ export const BillingAndPromotionPanel: React.FC<BillingAndPromotionPanelProps> =
             <div className="space-y-2">
               <div className="flex items-center gap-2 font-bold">
                 <PackageCheck className="w-5 h-5 text-[#0F766E] dark:text-[#2DD4BF]" />
-                <span>بسته حرفه‌ای ۱۰ آگهی</span>
+                <span>بسته حرفه‌ای {toPersianDigits(settings?.proPackageListings ?? 10)} آگهی</span>
               </div>
               <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
                 مناسب صاحبان تجهیزات عکاسی، ابزارآلات و خودرو که به‌طور مرتب چند آگهی هم‌زمان منتشر می‌کنند.
@@ -890,7 +1031,7 @@ export const BillingAndPromotionPanel: React.FC<BillingAndPromotionPanelProps> =
             <div className="space-y-2">
               <div className="flex items-center gap-2 font-bold">
                 <Building2 className="w-5 h-5 text-[#0F766E] dark:text-[#2DD4BF]" />
-                <span>بسته املاک و فروشگاه ۳۵ آگهی</span>
+                <span>بسته املاک و فروشگاه {toPersianDigits(settings?.agencyPackageListings ?? 35)} آگهی</span>
               </div>
               <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
                 مناسب مشاورین املاک، اقامتگاه‌داران و فروشگاه‌های اجاره کالا با بیشترین صرفه اقتصادی.

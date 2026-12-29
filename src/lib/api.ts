@@ -21,9 +21,17 @@ const CSRF_HEADER_NAME = 'X-Requested-With';
 const CSRF_HEADER_VALUE = 'Ejareh-Web';
 
 const API_TIMEOUT_MS = 30_000;
+// Local development: the first request also pays the framework's
+// cold-compile time (Turbopack/Vite on a slow disk can exceed 30s while
+// several routes compile back-to-back), which aborted the initial
+// marketplace load with a spurious "slow connection" error. Production
+// bundles have NODE_ENV replaced at build time and keep the strict 30s.
+const API_TIMEOUT_DEV_MS = 90_000;
+const DEFAULT_API_TIMEOUT_MS =
+  process.env.NODE_ENV === 'development' ? API_TIMEOUT_DEV_MS : API_TIMEOUT_MS;
 
 /**AbortSignal with a timeout, forwarding any caller-provided abort. */
-function createTimeoutSignal(callerSignal: AbortSignal | null | undefined, timeoutMs = API_TIMEOUT_MS) {
+function createTimeoutSignal(callerSignal: AbortSignal | null | undefined, timeoutMs = DEFAULT_API_TIMEOUT_MS) {
   const controller = new AbortController();
   let timedOut = false;
   const timer = setTimeout(() => {
@@ -50,7 +58,7 @@ function createTimeoutSignal(callerSignal: AbortSignal | null | undefined, timeo
 async function fetchWithTimeout(
   input: RequestInfo | URL,
   init: RequestInit = {},
-  timeoutMs = API_TIMEOUT_MS
+  timeoutMs = DEFAULT_API_TIMEOUT_MS
 ): Promise<Response> {
   const timeout = createTimeoutSignal(init.signal, timeoutMs);
   try {
@@ -438,7 +446,7 @@ export async function apiUpdateRequestStatus(requestId: string, status: RentalRe
         orderId: String(err.orderId ?? ''),
         orderCode: String(err.orderCode),
         commissionAmount: Number(err.commissionAmount ?? 0),
-        commissionPercent: Number(err.commissionPercent ?? 3),
+        commissionPercent: Number(err.commissionPercent ?? 5),
         monthlyApprovedCount: Number(err.monthlyApprovedCount ?? 0),
         freeMonthlyLimit: Number(err.freeMonthlyLimit ?? 5),
       });
@@ -602,6 +610,7 @@ export async function apiCreateRenterReview(
 export interface UserBillingPayload {
   monetizationPlan: 'free' | 'pro' | 'agency';
   adCreditBalance: number;
+  walletBalance: number;
   freeListingEligible?: boolean;
   freeListingUntil?: string | null;
   freeListingRemaining?: number | null;
@@ -636,7 +645,7 @@ export interface UserBillingPayload {
     freeUrgentRemaining?: number;
     freeRenewRemaining?: number;
     ownerEditCount?: number;
-    editsRemaining?: number;
+    editsRemaining?: number | null; // null = unlimited while listing is pre-publish
     ladderCount?: number;
     ladderedAt?: string;
     expiresAt?: string;
@@ -716,6 +725,28 @@ export async function apiSubmitOrderTracking(
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || 'ثبت مشخصات واریز ناموفق بود.');
+  return data;
+}
+
+export async function apiCreateWalletTopup(amount: number): Promise<{ order: PaymentOrder }> {
+  const res = await smartAuthFetch('/api/me/wallet/topup', {
+    method: 'POST',
+    body: JSON.stringify({ amount }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'ثبت سفارش شارژ کیف پول ناموفق بود.');
+  return data;
+}
+
+export async function apiPayOrderFromWallet(
+  orderId: string
+): Promise<{ order: PaymentOrder; walletBalance: number }> {
+  const res = await smartAuthFetch('/api/me/wallet/pay', {
+    method: 'POST',
+    body: JSON.stringify({ orderId: Number(orderId) }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'پرداخت از کیف پول ناموفق بود.');
   return data;
 }
 
@@ -871,6 +902,9 @@ export interface AdminOverviewPayload {
     approvedAt?: string;
     commissionAmount?: number;
     commissionStatus?: string;
+    commissionPercent?: number;
+    renterCommissionAmount?: number;
+    renterCommissionPercent?: number;
     monthlyApprovedCount?: number;
     freeMonthlyApprovedLimit?: number;
     createdAt: string;

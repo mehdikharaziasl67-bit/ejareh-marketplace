@@ -16,12 +16,15 @@ import {
   getJalaliYearMonthKey,
   getCappedRenewalDays,
   MAX_LISTING_OWNER_EDITS,
+  getListingEditsRemaining,
   getRemainingListingEdits,
+  isPrePublishListingStatus,
   getRemainingListingFreeCount,
   getRemainingPromotionFreeCount,
   getRemainingUserFreeRenewCount,
   isFreePelleEligible,
   isListingEligibleForActivePromotion,
+  resolveRentalCommissionPercent,
   isWithinFirstMonth,
   isWithinFirstYear,
 } from '../src/lib/billingPolicy.ts';
@@ -45,6 +48,35 @@ describe('billingPolicy - per-listing owner edit cap', () => {
       assert.equal(getRemainingListingEdits(used), remaining);
     });
   }
+});
+
+describe('billingPolicy - pre-publish listings have unlimited edits', () => {
+  const prePublishStatuses = ['draft', 'pending_payment', 'pending_review', 'rejected'];
+  for (const status of prePublishStatuses) {
+    test(`${status}: unlimited (null) regardless of used count`, () => {
+      assert.equal(isPrePublishListingStatus(status), true);
+      assert.equal(getListingEditsRemaining(status, 0), null);
+      assert.equal(getListingEditsRemaining(status, 3), null);
+      assert.equal(getListingEditsRemaining(status, 99), null);
+    });
+  }
+
+  const publishedStatuses = ['active', 'paused', 'expired'];
+  for (const status of publishedStatuses) {
+    test(`${status}: capped at ${MAX_LISTING_OWNER_EDITS} edits`, () => {
+      assert.equal(isPrePublishListingStatus(status), false);
+      assert.equal(getListingEditsRemaining(status, 0), MAX_LISTING_OWNER_EDITS);
+      assert.equal(getListingEditsRemaining(status, 1), MAX_LISTING_OWNER_EDITS - 1);
+      assert.equal(getListingEditsRemaining(status, 3), 0);
+    });
+  }
+
+  test('unknown or missing status is treated as published', () => {
+    assert.equal(isPrePublishListingStatus(undefined), false);
+    assert.equal(isPrePublishListingStatus(null), false);
+    assert.equal(isPrePublishListingStatus('something-else'), false);
+    assert.equal(getListingEditsRemaining(undefined, 1), 2);
+  });
 });
 
 describe('billingPolicy', () => {
@@ -307,7 +339,7 @@ describe('billingPolicy', () => {
 
   test('rental commission defaults are 5 free approvals/month and 3% fee', () => {
     assert.equal(DEFAULT_FREE_APPROVED_RENTALS_PER_MONTH, 5);
-    assert.equal(DEFAULT_RENTAL_COMMISSION_PERCENT, 3);
+    assert.equal(DEFAULT_RENTAL_COMMISSION_PERCENT, 5);
   });
 
   test('getJalaliYearMonthKey returns YYYY-MM formatted Jalali month key', () => {
@@ -378,5 +410,34 @@ describe('billingPolicy', () => {
       }).requiresCommission,
       false
     );
+  });
+
+  test('resolveRentalCommissionPercent applies active Pro/Agency discounts and falls back otherwise', () => {
+    const now = new Date('2026-12-28T12:00:00Z');
+    const future = new Date('2027-01-27T12:00:00Z');
+    const past = new Date('2026-11-27T12:00:00Z');
+    const base = { standardPercent: 5, proPercent: 3, agencyPercent: 2, now };
+
+    // No plan / free plan → standard percent
+    assert.equal(resolveRentalCommissionPercent({ ...base, plan: 'free', planExpiresAt: future }), 5);
+    assert.equal(resolveRentalCommissionPercent({ ...base, plan: null, planExpiresAt: null }), 5);
+    // Active discounted plans
+    assert.equal(resolveRentalCommissionPercent({ ...base, plan: 'pro', planExpiresAt: future }), 3);
+    assert.equal(resolveRentalCommissionPercent({ ...base, plan: 'agency', planExpiresAt: future }), 2);
+    // No expiry recorded → treated as active
+    assert.equal(resolveRentalCommissionPercent({ ...base, plan: 'pro', planExpiresAt: null }), 3);
+    // Expired plan → standard percent
+    assert.equal(resolveRentalCommissionPercent({ ...base, plan: 'pro', planExpiresAt: past }), 5);
+    // Plan percent not configured (null) → standard percent
+    assert.equal(
+      resolveRentalCommissionPercent({ ...base, plan: 'agency', planExpiresAt: future, agencyPercent: null }),
+      5
+    );
+    // Out-of-range values are clamped
+    assert.equal(
+      resolveRentalCommissionPercent({ standardPercent: 150, proPercent: -5, plan: 'pro', planExpiresAt: future, now }),
+      0
+    );
+    assert.equal(resolveRentalCommissionPercent({ standardPercent: 150, plan: 'free', now }), 100);
   });
 });
