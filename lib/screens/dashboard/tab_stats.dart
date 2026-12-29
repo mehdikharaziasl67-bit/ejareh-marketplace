@@ -20,6 +20,7 @@ class TabStats extends StatefulWidget {
 
 class _TabStatsState extends State<TabStats> {
   List<MyListingStatsItem> _items = [];
+  MyIncomeTrend? _income;
   bool _loading = true;
   String? _error;
 
@@ -37,10 +38,11 @@ class _TabStatsState extends State<TabStats> {
       });
     }
     try {
-      final items = await context.read<EjarehApi>().getMyListingStats();
+      final payload = await context.read<EjarehApi>().getMyListingStatsPayload();
       if (!mounted) return;
       setState(() {
-        _items = items;
+        _items = payload.listings;
+        _income = payload.income;
         _loading = false;
       });
     } catch (_) {
@@ -80,6 +82,10 @@ class _TabStatsState extends State<TabStats> {
             ],
           ),
           const SizedBox(height: 12),
+          if (_income != null) ...[
+            _IncomeCard(income: _income!),
+            const SizedBox(height: 12),
+          ],
           if (_items.isEmpty)
             Card(
               child: Padding(
@@ -287,4 +293,127 @@ String _dayLabel(String isoDate) {
   const weekdayNames = ['شنبه', 'یک‌شنبه', 'دوشنبه', 'سه‌شنبه', 'چهارشنبه', 'پنج‌شنبه', 'جمعه'];
   // DateTime.weekday: دوشنبه=1 … شنبه=6، یک‌شنبه=7 → شیفت به شنبه-محور
   return weekdayNames[(parsed.weekday + 1) % 7];
+}
+
+/// کارت روند درآمد اجاره (۱۲ ماه شمسی اخیر) — هم‌تراز وب
+class _IncomeCard extends StatelessWidget {
+  final MyIncomeTrend income;
+  const _IncomeCard({required this.income});
+
+  static const _monthShort = [
+    'فروردین', 'اردیبهشت', 'خرداد', 'تیر', 'مرداد', 'شهریور',
+    'مهر', 'آبان', 'آذر', 'دی', 'بهمن', 'اسفند',
+  ];
+
+  String _monthLabel(IncomeTrendBucket b) {
+    final parts = b.key.split('-');
+    final m = parts.length == 2 ? int.tryParse(parts[1]) : null;
+    if (m != null && m >= 1 && m <= 12) {
+      final full = _monthShort[m - 1];
+      return full.length > 4 ? full.substring(0, 3) : full;
+    }
+    return b.label.length > 4 ? b.label.substring(0, 3) : b.label;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final growth = income.growthPercent;
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.trending_up_rounded, size: 17, color: scheme.primary),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text('روند درآمد اجاره',
+                      style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: scheme.onSurface)),
+                ),
+                if (growth != null && income.previousMonthAmount > 0)
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: (growth >= 0 ? const Color(0xFF059669) : const Color(0xFFE11D48)).withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Text(
+                      '${growth >= 0 ? '▲' : '▼'} ${formatPercent(growth.abs())}',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w800,
+                        color: growth >= 0 ? const Color(0xFF059669) : const Color(0xFFE11D48),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Text(
+              'مجموع درآمد: ${formatToman(income.totalAllTime)}',
+              style: TextStyle(fontSize: 12.5, color: scheme.onSurfaceVariant),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              'این ماه: ${formatToman(income.thisMonthAmount)}',
+              style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 12),
+            if (income.series.isEmpty || income.totalAllTime == 0)
+              Text(
+                'هنوز درآمد اجاره‌ای ثبت نشده است؛ پس از تأیید اولین درخواست اجاره، روند درآمد اینجا نمایش داده می‌شود.',
+                style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant, height: 1.8),
+              )
+            else
+              SizedBox(
+                height: 104,
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: income.series.map((b) {
+                    final maxAmount = income.series.fold<int>(0, (m, x) => x.amount > m ? x.amount : m);
+                    final frac = maxAmount == 0 ? 0.0 : b.amount / maxAmount;
+                    final barH = b.amount == 0 ? 3.0 : 6 + frac * 52;
+                    final isThisMonth = income.series.isNotEmpty && identical(b, income.series.last);
+                    return Expanded(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.end,
+                        children: [
+                          if (b.amount > 0 && (b.amount == maxAmount || isThisMonth))
+                            Text(
+                              toPersianDigits((b.amount / 1000).round().toString()),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(fontSize: 8.5, fontWeight: FontWeight.w700, color: scheme.onSurfaceVariant),
+                            ),
+                          if (b.amount > 0 && (b.amount == maxAmount || isThisMonth)) const SizedBox(height: 2),
+                          Container(
+                            height: barH,
+                            margin: const EdgeInsets.symmetric(horizontal: 2),
+                            decoration: BoxDecoration(
+                              color: isThisMonth ? scheme.primary : scheme.primary.withValues(alpha: 0.45),
+                              borderRadius: const BorderRadius.vertical(top: Radius.circular(4)),
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            _monthLabel(b),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 8.5, color: scheme.onSurfaceVariant),
+                          ),
+                        ],
+                      ),
+                    );
+                  }).toList(),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
 }

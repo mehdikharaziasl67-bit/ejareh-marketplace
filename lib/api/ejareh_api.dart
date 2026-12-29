@@ -10,6 +10,7 @@ import '../models/request.dart';
 import '../models/chat.dart';
 import '../models/app_settings.dart';
 import '../models/listing_stats.dart';
+import '../models/user_session.dart';
 
 /// بسته‌ی کامل داده‌ی کاربر از `GET /api/me` سایت.
 /// سرور مسیرهای جداگانه‌ی فهرست گفتگو/پیام/درخواست ندارد؛ همه‌چیز همین‌جاست.
@@ -388,12 +389,40 @@ class EjarehApi {
   }
 
   /// آمار خصوصی آگهی‌های مالکِ واردشده — GET /api/me/listing-stats
-  Future<List<MyListingStatsItem>> getMyListingStats() async {
-    if (kDemoMode) return List.unmodifiable(_demo.myListingStats);
+  Future<MyListingStatsPayload> getMyListingStatsPayload() async {
+    if (kDemoMode) return MyListingStatsPayload(listings: _demo.myListingStats);
     final data = asMap(await client.get('/api/me/listing-stats'));
-    return asList(data['listings'])
-        .map((e) => MyListingStatsItem.fromJson(asMap(e)))
+    return MyListingStatsPayload.fromJson(data);
+  }
+
+  Future<List<MyListingStatsItem>> getMyListingStats() async {
+    return (await getMyListingStatsPayload()).listings;
+  }
+
+  /// نشست‌های فعال کاربر — GET /api/me/sessions
+  Future<List<UserSessionItem>> listMySessions() async {
+    if (kDemoMode) {
+      return const [
+        UserSessionItem(id: 'demo', deviceLabel: 'این گوشی (دمو)', isCurrent: true),
+      ];
+    }
+    final data = asMap(await client.get('/api/me/sessions'));
+    return asList(data['sessions'])
+        .map((e) => UserSessionItem.fromJson(asMap(e)))
         .toList();
+  }
+
+  /// لغو همه نشست‌های دیگر (به‌جز نشست فعلی) — POST /api/me/sessions/revoke-others
+  Future<int> revokeOtherSessions() async {
+    if (kDemoMode) return 0;
+    final data = asMap(await client.post('/api/me/sessions/revoke-others', body: const {}));
+    return asInt(data['revoked']) ?? 0;
+  }
+
+  /// لغو یک نشست مشخص — DELETE /api/me/sessions/:id
+  Future<void> revokeSession(String sessionId) async {
+    if (kDemoMode) return;
+    await client.delete('/api/me/sessions/$sessionId');
   }
 
   /// ثبت بازدید آگهی — POST /api/listings/:id/view

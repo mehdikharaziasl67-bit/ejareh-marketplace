@@ -130,9 +130,15 @@ class MarketplaceProvider extends ChangeNotifier {
     }
   }
 
+  bool _reloadPending = false;
+
   /// بارگذاری از سرور با پارامترهای واقعی سایت (جستجو/فیلتر/مرتب‌سازی سمت سرور)
   Future<void> _loadFromServer() async {
-    if (_loading) return;
+    if (_loading) {
+      // لود در جریان است؛ بعد از اتمام، با آخرین فیلتر دوباره بارگذاری شود
+      _reloadPending = true;
+      return;
+    }
     _loading = true;
     _error = null;
     notifyListeners();
@@ -160,6 +166,10 @@ class MarketplaceProvider extends ChangeNotifier {
     } finally {
       _loading = false;
       notifyListeners();
+      if (_reloadPending) {
+        _reloadPending = false;
+        _loadFromServer();
+      }
     }
   }
 

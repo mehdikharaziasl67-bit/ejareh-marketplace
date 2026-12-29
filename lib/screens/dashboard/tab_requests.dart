@@ -342,7 +342,7 @@ class _RequestList extends StatelessWidget {
       }
     }
     billing.setHighlight(matchId);
-    DefaultTabController.of(context).animateTo(4);
+    DefaultTabController.of(context).animateTo(5);
   }
 
   /// دیالوگ پرداخت کارمزد پس از پاسخ ۴۰۲ سرور هنگام تأیید درخواست
@@ -373,7 +373,7 @@ class _RequestList extends StatelessWidget {
       await billing.load();
       if (!context.mounted) return;
       billing.setHighlight(e.orderId.isNotEmpty ? e.orderId : null);
-      DefaultTabController.of(context).animateTo(4);
+      DefaultTabController.of(context).animateTo(5);
     }
   }
 

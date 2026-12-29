@@ -158,7 +158,7 @@ class AppNotification {
 
   /// کد سفارش (مثل INV-123-456) استخراج‌شده از عنوان/متن اعلان، برای برجسته‌سازی در صورتحساب
   String? get orderCode {
-    final m = RegExp(r'\b(INV-\d+-\d+)\b', caseSensitive: false).firstMatch('$title $body');
+    final m = RegExp(r'\b(INV-[0-9A-Z]+(?:-[0-9A-Z]+)?)\b', caseSensitive: false).firstMatch('$title $body');
     return m?.group(1)?.toUpperCase();
   }
 

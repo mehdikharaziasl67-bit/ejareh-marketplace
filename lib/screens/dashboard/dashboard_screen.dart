@@ -17,7 +17,9 @@ import 'tab_stats.dart';
 import 'tab_requests.dart';
 
 class DashboardScreen extends StatelessWidget {
-  const DashboardScreen({super.key});
+  /// تب شروع (مثلاً ۸ = پروفایل) — برای هدایت از اعلان امنیتی
+  final int initialTab;
+  const DashboardScreen({super.key, this.initialTab = 0});
 
   static const _tabs = <Tab>[
     Tab(text: 'نمای کلی'),
@@ -39,6 +41,7 @@ class DashboardScreen extends StatelessWidget {
 
     return DefaultTabController(
       length: _tabs.length,
+      initialIndex: initialTab.clamp(0, _tabs.length - 1),
       child: Scaffold(
         appBar: AppBar(
           title: const Text('حساب من'),

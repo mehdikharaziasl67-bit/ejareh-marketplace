@@ -7,6 +7,8 @@ import 'package:ejareh_marketplace/models/request.dart';
 import 'package:ejareh_marketplace/models/user.dart';
 import 'package:ejareh_marketplace/models/app_settings.dart';
 import 'package:ejareh_marketplace/models/listing_stats.dart';
+import 'package:ejareh_marketplace/models/user_session.dart';
+import 'package:ejareh_marketplace/models/chat.dart';
 import 'package:ejareh_marketplace/core/categories.dart';
 
 void main() {
@@ -304,6 +306,72 @@ void main() {
     test('نبودن ladderedAt = null (نشان نردبان نمایش داده نمی‌شود)', () {
       final l = Listing.fromJson({'id': 2, 'title': 'تست', 'category': 'villa'});
       expect(l.ladderedAt, isNull);
+    });
+  });
+
+  group('روند درآمد و نشست‌ها (همگام‌سازی وب جدید)', () {
+    test('پارس income از پاسخ listing-stats', () {
+      final payload = MyListingStatsPayload.fromJson({
+        'listings': [
+          {'id': 1, 'title': 'ویلا'},
+        ],
+        'income': {
+          'series': [
+            {'key': '1404-09', 'label': 'آذر', 'amount': 2500000, 'requests': 2},
+            {'key': '1404-10', 'label': 'دی', 'amount': 0, 'requests': 0},
+          ],
+          'totalAllTime': 2500000,
+          'thisMonthAmount': 0,
+          'previousMonthAmount': 2500000,
+          'growthPercent': null,
+          'months': 12,
+        },
+      });
+      expect(payload.listings.length, 1);
+      expect(payload.income, isNotNull);
+      expect(payload.income!.series[0].amount, 2500000);
+      expect(payload.income!.series[0].key, '1404-09');
+      expect(payload.income!.growthPercent, isNull);
+      expect(payload.income!.totalAllTime, 2500000);
+    });
+
+    test('نبودن income در پاسخ سرور قدیمی کرش نمی‌کند', () {
+      final payload = MyListingStatsPayload.fromJson({'listings': []});
+      expect(payload.listings, isEmpty);
+      expect(payload.income, isNull);
+    });
+
+    test('پارس نشست فعال کاربر', () {
+      final s1 = UserSessionItem.fromJson({
+        'id': '12',
+        'ipAddress': '1.2.3.4',
+        'deviceLabel': 'موبایل اندروید',
+        'createdAt': '2026-12-01T00:00:00Z',
+        'lastSeenAt': '2026-12-29T10:00:00Z',
+        'isCurrent': true,
+      });
+      expect(s1.id, '12');
+      expect(s1.deviceLabel, 'موبایل اندروید');
+      expect(s1.isCurrent, isTrue);
+      final s2 = UserSessionItem.fromJson({'id': 9});
+      expect(s2.id, '9');
+      expect(s2.isCurrent, isFalse);
+      expect(s2.ipAddress, isNull);
+    });
+
+    test('استخراج کد سفارش جدید INV-ده‌رقمی و فرمت قدیمی خط‌تیره‌دار', () {
+      final modern = AppNotification(
+        id: '1',
+        title: 'فاکتور INV-1234567890 در انتظار پرداخت است',
+        body: '',
+      );
+      expect(modern.orderCode, 'INV-1234567890');
+      final legacy = AppNotification(
+        id: '2',
+        title: '',
+        body: 'کد سفارش INV-12-3456',
+      );
+      expect(legacy.orderCode, 'INV-12-3456');
     });
   });
 

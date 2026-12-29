@@ -7,7 +7,10 @@ import '../core/image_data_url.dart';
 
 /// نمایش یکنواخت تصاویر آگهی/گفتگو/رسید در هر سه شکل داده‌ی سایت:
 /// dataURL (عکس‌های ثبت‌شده در دیتابیس مشترک)، نشانی شبکه و حالت دمو.
-/// dataURLها را نمی‌توان با CachedNetworkImage نمایش داد، پس محلی decode می‌شوند.
+///
+/// بهینه‌سازی سرعت: decode تصاویر به اندازه‌ی نمایشی محدود می‌شود
+/// (memCacheWidth/cacheWidth) و بایت‌های dataURL یک‌بار decode و کش می‌شوند
+/// تا اسکرول فهرست‌ها روان بماند و حافظه بی‌جهت مصرف نشود.
 class AppImage extends StatelessWidget {
   final String imageUrl;
   final BoxFit fit;
@@ -24,14 +27,43 @@ class AppImage extends StatelessWidget {
     this.placeholderIcon = Icons.image_outlined,
   });
 
+  /// کش محدود بایت‌های decode‌شده‌ی dataURL (از decode تکراری در هر build جلوگیری می‌کند)
+  static final Map<String, Uint8List> _dataUrlCache = {};
+  static const int _dataUrlCacheLimit = 40;
+
+  static String _dataUrlKey(String url) {
+    final head = url.length <= 240 ? url : url.substring(0, 240);
+    return '${url.length}-${url.hashCode}-$head';
+  }
+
+  static Uint8List? _decodeCached(String url) {
+    final key = _dataUrlKey(url);
+    final hit = _dataUrlCache[key];
+    if (hit != null) return hit;
+    final bytes = imageDataUrlBytes(url);
+    if (bytes == null || bytes.isEmpty) return null;
+    final list = Uint8List.fromList(bytes);
+    if (_dataUrlCache.length >= _dataUrlCacheLimit) {
+      _dataUrlCache.remove(_dataUrlCache.keys.first);
+    }
+    _dataUrlCache[key] = list;
+    return list;
+  }
+
+  /// عرض هدف decode برحسب پیکسل فیزیکی؛ کاورها معمولاً نیم‌صفحه‌اند.
+  int _cacheWidth(BuildContext context) {
+    final double logical = width ?? (height != null ? height! * 1.4 : 420);
+    final dpr = MediaQuery.devicePixelRatioOf(context);
+    return (logical * dpr).round().clamp(80, 1600);
+  }
+
   Widget _placeholder(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return Container(
       width: width,
       height: height,
       color: scheme.surfaceContainerHighest,
-      child: Icon(placeholderIcon,
-          size: 28, color: scheme.onSurfaceVariant.withValues(alpha: 0.7)),
+      child: Icon(placeholderIcon, size: 28, color: scheme.onSurfaceVariant.withValues(alpha: 0.7)),
     );
   }
 
@@ -41,13 +73,14 @@ class AppImage extends StatelessWidget {
     if (url.isEmpty) return _placeholder(context);
 
     if (isImageDataUrl(url)) {
-      final bytes = imageDataUrlBytes(url);
+      final bytes = _decodeCached(url);
       if (bytes == null || bytes.isEmpty) return _placeholder(context);
       return Image.memory(
-        Uint8List.fromList(bytes),
+        bytes,
         fit: fit,
         width: width,
         height: height,
+        cacheWidth: _cacheWidth(context),
         gaplessPlayback: true,
         errorBuilder: (_, __, ___) => _placeholder(context),
       );
@@ -63,6 +96,7 @@ class AppImage extends StatelessWidget {
       fit: fit,
       width: width,
       height: height,
+      memCacheWidth: _cacheWidth(context),
       placeholder: (_, __) => _placeholder(context),
       errorWidget: (_, __, ___) => _placeholder(context),
     );

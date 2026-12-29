@@ -70,3 +70,80 @@ class MyListingStatsItem {
     );
   }
 }
+
+/// باکت یک ماه شمسی از روند درآمد اجاره (۱۲ ماه اخیر)
+class IncomeTrendBucket {
+  final String key; // مثل "1404-02"
+  final String label; // نام ماه شمسی از سرور
+  final int amount;
+  final int requests;
+
+  const IncomeTrendBucket({
+    this.key = '',
+    this.label = '',
+    this.amount = 0,
+    this.requests = 0,
+  });
+
+  factory IncomeTrendBucket.fromJson(Map<String, dynamic> json) {
+    final m = asMap(json);
+    return IncomeTrendBucket(
+      key: asStr(m['key']),
+      label: asStr(m['label']),
+      amount: asInt(m['amount']) ?? 0,
+      requests: asInt(m['requests']) ?? 0,
+    );
+  }
+}
+
+/// روند درآمد اجاره مالک — فیلد `income` در پاسخ GET /api/me/listing-stats
+class MyIncomeTrend {
+  final List<IncomeTrendBucket> series;
+  final int totalAllTime;
+  final int thisMonthAmount;
+  final int previousMonthAmount;
+  final double? growthPercent;
+  final int months;
+
+  const MyIncomeTrend({
+    this.series = const [],
+    this.totalAllTime = 0,
+    this.thisMonthAmount = 0,
+    this.previousMonthAmount = 0,
+    this.growthPercent,
+    this.months = 12,
+  });
+
+  factory MyIncomeTrend.fromJson(Map<String, dynamic> json) {
+    final m = asMap(json);
+    return MyIncomeTrend(
+      series: asList(m['series'])
+          .map((e) => IncomeTrendBucket.fromJson(asMap(e)))
+          .toList(),
+      totalAllTime: asInt(m['totalAllTime']) ?? 0,
+      thisMonthAmount: asInt(m['thisMonthAmount']) ?? 0,
+      previousMonthAmount: asInt(m['previousMonthAmount']) ?? 0,
+      growthPercent: asDouble(m['growthPercent']),
+      months: asInt(m['months']) ?? 12,
+    );
+  }
+}
+
+/// پاسخ کامل آمار مالک: فهرست آگهی‌ها + روند درآمد (income ممکن است در سرورهای قدیمی نباشد)
+class MyListingStatsPayload {
+  final List<MyListingStatsItem> listings;
+  final MyIncomeTrend? income;
+
+  const MyListingStatsPayload({this.listings = const [], this.income});
+
+  factory MyListingStatsPayload.fromJson(Map<String, dynamic> json) {
+    final m = asMap(json);
+    final incomeRaw = m['income'];
+    return MyListingStatsPayload(
+      listings: asList(m['listings'])
+          .map((e) => MyListingStatsItem.fromJson(asMap(e)))
+          .toList(),
+      income: incomeRaw is Map ? MyIncomeTrend.fromJson(asMap(incomeRaw)) : null,
+    );
+  }
+}

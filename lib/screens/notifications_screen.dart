@@ -103,6 +103,10 @@ class _NotificationDetailScreen extends StatelessWidget {
   }
 
   ({String label, Widget page, IconData icon})? _targetFor(AppNotification n) {
+    // هشدار امنیتی ورود جدید: مستقیم به بخش نشست‌های فعال در پروفایل
+    if (n.type == 'security') {
+      return (label: 'مشاهده نشست‌های فعال', page: const DashboardScreen(initialTab: 8), icon: Icons.devices_outlined);
+    }
     final text = '${n.title} ${n.body}';
     if (text.contains('پرداخت') || text.contains('فاکتور') || text.contains('صورتحساب') || text.contains('صورت‌حساب')) {
       return (label: 'مشاهده صورت‌حساب', page: const BillingScreen(), icon: Icons.receipt_long_outlined);

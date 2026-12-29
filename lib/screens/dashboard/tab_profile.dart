@@ -6,6 +6,7 @@ import '../../core/app_config.dart';
 import '../../core/iran_locations.dart';
 import '../../core/persian_format.dart';
 import '../../providers/auth_provider.dart';
+import '../../widgets/active_sessions_card.dart';
 import '../../widgets/confirm_dialog.dart';
 import '../../widgets/section_header.dart';
 import '../legal/guide_screen.dart';
@@ -210,6 +211,9 @@ class _TabProfileState extends State<TabProfile> {
         const SizedBox(height: 20),
 
         // ---------- قوانین و خروج ----------
+        const SectionHeader(title: 'نشست‌های فعال'),
+        const ActiveSessionsCard(),
+        const SizedBox(height: 16),
         const SectionHeader(title: 'نشست و امنیت'),
         OutlinedButton.icon(
           onPressed: () => Navigator.of(context).push(
