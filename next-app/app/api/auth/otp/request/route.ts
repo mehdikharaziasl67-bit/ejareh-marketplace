@@ -23,10 +23,12 @@ const otpRequestSchema = z.object({
 });
 
 export async function POST(req: Request) {
+  // Generous per-IP cap: shared VPN exit IPs must not lock out strangers;
+  // the per-phone cap below is the real victim protection (mirrors Express).
   const limited = await checkDbRateLimit(
     req,
     'otp-request',
-    8,
+    30,
     15 * 60_000,
     'تعداد درخواست کد تأیید بیش از حد مجاز است؛ لطفاً چند دقیقه دیگر تلاش کنید.'
   );

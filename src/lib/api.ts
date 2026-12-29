@@ -7,6 +7,7 @@ import type {
   MessageThread,
   MonetizationSettings,
   MyListingStatsPayload,
+  UserSessionItem,
   NotificationItem,
   OwnerProfile,
   PaymentOrder,
@@ -677,6 +678,26 @@ export async function apiFetchMyListingStats(): Promise<MyListingStatsPayload> {
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || 'دریافت آمار آگهی‌ها ناموفق بود.');
   return data;
+}
+
+export async function apiFetchUserSessions(): Promise<UserSessionItem[]> {
+  const res = await smartAuthFetch('/api/me/sessions');
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'دریافت نشست‌های فعال ناموفق بود.');
+  return Array.isArray(data.sessions) ? (data.sessions as UserSessionItem[]) : [];
+}
+
+export async function apiRevokeUserSession(sessionId: string): Promise<void> {
+  const res = await smartAuthFetch(`/api/me/sessions/${sessionId}`, { method: 'DELETE' });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'لغو نشست ناموفق بود.');
+}
+
+export async function apiRevokeOtherUserSessions(): Promise<number> {
+  const res = await smartAuthFetch('/api/me/sessions/revoke-others', { method: 'POST' });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'لغو نشست‌های دیگر ناموفق بود.');
+  return typeof data.revoked === 'number' ? data.revoked : 0;
 }
 
 export async function apiFetchActivePromos(): Promise<DiscountCodeItem[]> {

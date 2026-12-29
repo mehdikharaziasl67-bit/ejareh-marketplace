@@ -49,6 +49,10 @@ import {
   getUtcDayKey,
 } from '../lib/listingStats.ts';
 import { buildIncomeTrend } from '../lib/incomeTrend.ts';
+import {
+  describeUserAgent,
+  shouldAlertNewLogin,
+} from '../lib/sessionRisk.ts';
 
 /** Thrown when an owner tries to edit a listing beyond the per-listing edit cap. */
 export class ListingEditLimitError extends Error {
@@ -2769,24 +2773,78 @@ export async function createUserSession(
   userId: number,
   tokenHash: string,
   expiresAt: Date,
-  userAgent?: string
+  userAgent?: string,
+  ipAddress?: string | null
 ) {
   try {
+    const now = new Date();
     // Prune expired sessions for this user to keep the table compact
     await db
       .delete(userSessions)
-      .where(and(eq(userSessions.userId, userId), lt(userSessions.expiresAt, new Date())));
+      .where(and(eq(userSessions.userId, userId), lt(userSessions.expiresAt, now)));
 
     const safeUa = userAgent ? userAgent.slice(0, 240) : null;
+    const safeIp = ipAddress ? ipAddress.trim().slice(0, 64) || null : null;
+
+    // Fingerprints of recent sessions, captured before insert so the new
+    // login can be compared against them for the new-device alert.
+    const knownSessions = await db
+      .select({ ipAddress: userSessions.ipAddress, userAgent: userSessions.userAgent })
+      .from(userSessions)
+      .where(
+        and(
+          eq(userSessions.userId, userId),
+          gte(userSessions.createdAt, new Date(now.getTime() - 90 * 24 * 60 * 60 * 1000))
+        )
+      )
+      .orderBy(desc(userSessions.createdAt))
+      .limit(50);
+
     const [created] = await db
       .insert(userSessions)
       .values({
         userId,
         tokenHash,
         userAgent: safeUa,
+        ipAddress: safeIp,
         expiresAt,
       })
       .returning();
+
+    // Best-effort new-device security alert: notify (in-app) when this login
+    // looks like a new device/browser, throttled to one alert per 24h. IP-only
+    // changes (e.g. toggling a VPN on the same device) do not alert.
+    if (
+      created &&
+      shouldAlertNewLogin({ ipAddress: safeIp, userAgent: safeUa, known: knownSessions })
+    ) {
+      try {
+        const [recentAlert] = await db
+          .select({ id: notifications.id })
+          .from(notifications)
+          .where(
+            and(
+              eq(notifications.userId, userId),
+              eq(notifications.type, 'security'),
+              gte(notifications.createdAt, new Date(now.getTime() - 24 * 60 * 60 * 1000))
+            )
+          )
+          .limit(1);
+        if (!recentAlert) {
+          await db.insert(notifications).values({
+            userId,
+            title: 'ورود جدید به حساب شما',
+            description: `یک ورود جدید به حساب شما ثبت شد — دستگاه: ${describeUserAgent(safeUa)}${
+              safeIp ? ` — آی‌پی: ${safeIp}` : ''
+            }. اگر این ورود از طرف شما نبوده است، از بخش «پروفایل و تنظیمات» نشست‌های فعال را بررسی و لغو کنید.`,
+            type: 'security',
+          });
+        }
+      } catch {
+        // Security alert is best-effort; never fail the login because of it.
+      }
+    }
+
     return created;
   } catch (error) {
     handleDbError('createUserSession', error);
@@ -3047,5 +3105,109 @@ export async function revokeAllUserSessionsForUser(userId: number) {
       .where(and(eq(userSessions.userId, userId), isNull(userSessions.revokedAt)));
   } catch (error) {
     handleDbError('revokeAllUserSessionsForUser', error);
+  }
+}
+
+/** Resolve the active session id for a raw session token (or null). */
+export async function findActiveSessionIdByToken(
+  rawToken: string | null | undefined
+): Promise<number | null> {
+  if (!rawToken) return null;
+  try {
+    const [row] = await db
+      .select({ id: userSessions.id })
+      .from(userSessions)
+      .where(
+        and(
+          eq(userSessions.tokenHash, hashSessionToken(rawToken)),
+          isNull(userSessions.revokedAt),
+          gt(userSessions.expiresAt, new Date())
+        )
+      )
+      .limit(1);
+    return row?.id ?? null;
+  } catch (error) {
+    handleDbError('findActiveSessionIdByToken', error);
+  }
+}
+
+/** Active (non-revoked, unexpired) sessions of a user, newest login first. */
+export async function listUserSessions(userId: number, currentSessionId: number | null) {
+  try {
+    const rows = await db
+      .select({
+        id: userSessions.id,
+        ipAddress: userSessions.ipAddress,
+        userAgent: userSessions.userAgent,
+        createdAt: userSessions.createdAt,
+        lastSeenAt: userSessions.lastSeenAt,
+      })
+      .from(userSessions)
+      .where(
+        and(
+          eq(userSessions.userId, userId),
+          isNull(userSessions.revokedAt),
+          gt(userSessions.expiresAt, new Date())
+        )
+      )
+      .orderBy(desc(userSessions.createdAt));
+    return rows.map((r) => ({
+      id: String(r.id),
+      ipAddress: r.ipAddress ?? null,
+      userAgent: r.userAgent ?? null,
+      deviceLabel: describeUserAgent(r.userAgent),
+      createdAt: r.createdAt.toISOString(),
+      lastSeenAt: r.lastSeenAt.toISOString(),
+      isCurrent: currentSessionId !== null && r.id === currentSessionId,
+    }));
+  } catch (error) {
+    handleDbError('listUserSessions', error);
+  }
+}
+
+/**
+ * Revoke one of the user's sessions. The current session cannot be revoked
+ * this way (use logout / logout-all instead).
+ */
+export async function revokeUserSession(
+  userId: number,
+  sessionId: number,
+  currentSessionId: number | null
+): Promise<'revoked' | 'not_found' | 'current'> {
+  try {
+    if (currentSessionId !== null && sessionId === currentSessionId) return 'current';
+    const updated = await db
+      .update(userSessions)
+      .set({ revokedAt: new Date() })
+      .where(
+        and(
+          eq(userSessions.id, sessionId),
+          eq(userSessions.userId, userId),
+          isNull(userSessions.revokedAt)
+        )
+      )
+      .returning({ id: userSessions.id });
+    return updated.length > 0 ? 'revoked' : 'not_found';
+  } catch (error) {
+    handleDbError('revokeUserSession', error);
+  }
+}
+
+/** Revoke every active session except the current one. Returns how many were revoked. */
+export async function revokeOtherUserSessions(
+  userId: number,
+  currentSessionId: number | null
+): Promise<number> {
+  try {
+    const conditions = [eq(userSessions.userId, userId), isNull(userSessions.revokedAt)];
+    if (currentSessionId !== null) conditions.push(ne(userSessions.id, currentSessionId));
+    const updated = await db
+      .update(userSessions)
+      .set({ revokedAt: new Date() })
+      .where(and(...conditions))
+      .returning({ id: userSessions.id });
+    return updated.length;
+  } catch (error) {
+    handleDbError('revokeOtherUserSessions', error);
   }
 }

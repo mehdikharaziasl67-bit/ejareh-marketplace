@@ -366,6 +366,7 @@ export const userSessions = pgTable(
       .notNull(),
     tokenHash: text('token_hash').notNull(),
     userAgent: text('user_agent'),
+    ipAddress: text('ip_address'),
     expiresAt: timestamp('expires_at').notNull(),
     lastSeenAt: timestamp('last_seen_at').defaultNow().notNull(),
     revokedAt: timestamp('revoked_at'),

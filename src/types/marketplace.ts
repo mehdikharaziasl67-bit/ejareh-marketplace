@@ -325,7 +325,7 @@ export interface NotificationItem {
   timeAgo: string;
   createdAt?: string;
   read: boolean;
-  type: 'request' | 'message' | 'system' | 'safety' | 'payment';
+  type: 'request' | 'message' | 'system' | 'safety' | 'payment' | 'security';
 }
 
 export interface ListingDraft {
@@ -449,6 +449,16 @@ export interface MyIncomeTrend {
 export interface MyListingStatsPayload {
   listings: MyListingStatsItem[];
   income: MyIncomeTrend;
+}
+
+export interface UserSessionItem {
+  id: string;
+  ipAddress: string | null;
+  userAgent: string | null;
+  deviceLabel: string;
+  createdAt: string;
+  lastSeenAt: string;
+  isCurrent: boolean;
 }
 
 export interface PaymentOrder {

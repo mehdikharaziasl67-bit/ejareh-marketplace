@@ -64,6 +64,13 @@
       "when": 1798527009988,
       "tag": "0008_listing_view_stats",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1798542978516,
+      "tag": "0009_user_session_ip",
+      "breakpoints": true
     }
   ]
 }

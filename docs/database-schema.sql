@@ -396,6 +396,7 @@ CREATE TABLE "user_sessions" (
 	"user_id" integer NOT NULL,
 	"token_hash" text NOT NULL,
 	"user_agent" text,
+	"ip_address" text,
 	"expires_at" timestamp NOT NULL,
 	"last_seen_at" timestamp DEFAULT now() NOT NULL,
 	"revoked_at" timestamp,
