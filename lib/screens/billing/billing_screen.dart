@@ -87,8 +87,11 @@ class _BillingScreenState extends State<BillingScreen> {
                     else
                       ...billing.orders.map((o) => _OrderTile(
                             order: o,
+                            proPackageListings: proListings,
+                            agencyPackageListings: agencyListings,
                             attemptsLeft: BillingProvider.maxAttempts - billing.attemptsUsedSync(o.id),
                             onPay: o.isPendingPayment ? () => _openCardToCard(context, o) : null,
+                            onPayWallet: o.isPendingPayment ? () => _payFromWallet(context, o) : null,
                           )),
                   ],
                 ),
@@ -103,6 +106,7 @@ class _BillingScreenState extends State<BillingScreen> {
 
   void _openCardToCard(BuildContext context, Order order) {
     final billing = context.read<BillingProvider>();
+    final dashboard = context.read<DashboardProvider>();
     final settings = billing.settings;
     showModalBottomSheet<void>(
       context: context,
@@ -116,7 +120,7 @@ class _BillingScreenState extends State<BillingScreen> {
     ).then((_) {
       billing.load();
       // پرداخت کارمزد/فاکتور انجام شده باشد، لیست درخواست‌ها هم تازه شود
-      context.read<DashboardProvider>().load();
+      dashboard.load();
     });
   }
 
@@ -317,8 +321,8 @@ class _HighlightedInvoiceCard extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('شماره کارت رسمی اجاره', style: TextStyle(color: Colors.white70, fontSize: 10)),
-                      SizedBox(height: 2),
+                      const Text('شماره کارت رسمی اجاره', style: TextStyle(color: Colors.white70, fontSize: 10)),
+                      const SizedBox(height: 2),
                       Text(officialCard == null ? 'شماره کارت از تنظیمات سرور خوانده می‌شود' : _formatCard(officialCard!), textDirection: TextDirection.ltr, style: TextStyle(color: Colors.white, fontSize: officialCard == null ? 12 : 17, fontWeight: FontWeight.w800, letterSpacing: 1.2)),
                       Text(officialOwner == null ? '' : 'به نام: $officialOwner', style: TextStyle(color: Colors.white70, fontSize: 10)),
                     ],

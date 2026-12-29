@@ -10,11 +10,9 @@ import '../../core/categories.dart';
 import '../../core/iran_locations.dart';
 import '../../core/persian_format.dart';
 import '../../models/listing.dart';
-import '../../models/app_settings.dart';
 import '../../providers/favorites_provider.dart';
 import '../../providers/marketplace_provider.dart';
 import '../../providers/notifications_provider.dart';
-import '../../api/ejareh_api.dart';
 import '../../widgets/app_image.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/error_view.dart';
@@ -35,14 +33,8 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   static const _cityPrefKey = 'ejareh_selected_city';
   final _queryController = TextEditingController();
-  List<CmsGuide>? _guides;
   String? _selectedCity;
 
-  static const _fallbackGuides = [
-    CmsGuide(id: 'g1', title: 'چطور آگهی مطمئن پیدا کنم؟', summary: 'همیشه مالک احرازشده انتخاب کنید و قبل از تحویل، کالا را بررسی کنید.'),
-    CmsGuide(id: 'g2', title: 'ودیعه و امنیت پرداخت', summary: 'مبلغ ودیعه را فقط پس از تحویل و کنترل کالا پرداخت کنید.'),
-    CmsGuide(id: 'g3', title: 'لغو رزرو چه قوانین دارد؟', summary: 'سیاست لغو هر آگهی توسط مالک تعیین می‌شود؛ قبل از رزرو بخوانید.'),
-  ];
 
   @override
   void initState() {
@@ -53,7 +45,6 @@ class _HomeScreenState extends State<HomeScreen> {
       final market = context.read<MarketplaceProvider>();
       if (market.all.isEmpty && !market.loading) market.load();
     });
-    _loadGuides();
   }
 
   Future<void> _restoreCity() async {
@@ -124,14 +115,6 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  Future<void> _loadGuides() async {
-    try {
-      final guides = (await context.read<EjarehApi>().getCms()).guides;
-      if (mounted) setState(() => _guides = guides.isNotEmpty ? guides.take(3).toList() : _fallbackGuides);
-    } catch (_) {
-      if (mounted) setState(() => _guides = _fallbackGuides);
-    }
-  }
 
   @override
   void dispose() {
@@ -489,7 +472,7 @@ class _NewestListingRow extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: scheme.primary),
                   ),
-                  if (listing.deposit > 0) ...[
+                  if ((listing.deposit ?? 0) > 0) ...[
                     const SizedBox(height: 3),
                     Text(
                       'ودیعه: ${formatToman(listing.deposit)}',
