@@ -56,22 +56,15 @@ class _SearchScreenState extends State<SearchScreen> {
     final results = market.filtered;
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('جستجو و فیلتر'),
-        actions: [
-          IconButton(
-            tooltip: 'پاک‌کردن فیلترها',
-            onPressed: market.filters.hasActiveFilters ? market.clearFilters : null,
-            icon: const Icon(Icons.filter_alt_off_outlined),
-          ),
-        ],
-      ),
-      body: Column(
+      body: SafeArea(
+        child: Column(
         children: [
+          // بالای فیلد جستجو چیزی نیست؛ برگشت و پاک‌کردن فیلترها کنار فیلدند
           Padding(
-            padding: const EdgeInsets.fromLTRB(14, 10, 14, 6),
+            padding: const EdgeInsets.fromLTRB(6, 8, 14, 6),
             child: Row(
               children: [
+                const BackButton(),
                 Expanded(
                   child: TextField(
                     controller: _queryController,
@@ -94,6 +87,11 @@ class _SearchScreenState extends State<SearchScreen> {
                   ),
                 ),
 
+                IconButton(
+                  tooltip: 'پاک‌کردن فیلترها',
+                  onPressed: market.filters.hasActiveFilters ? market.clearFilters : null,
+                  icon: const Icon(Icons.filter_alt_off_outlined),
+                ),
               ],
             ),
           ),
@@ -296,6 +294,7 @@ class _SearchScreenState extends State<SearchScreen> {
                           ),
           ),
         ],
+        ),
       ),
     );
   }
