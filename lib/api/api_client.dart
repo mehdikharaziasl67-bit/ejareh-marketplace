@@ -2,7 +2,9 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:http/http.dart' as http;
+import 'package:http/io_client.dart';
 
 import '../core/app_config.dart';
 import 'api_exception.dart';
@@ -17,7 +19,37 @@ class ApiClient {
   String? _token;
   Future<void> Function()? onUnauthorized; // برای خارج کردن کاربر پس از ۴۰۱
 
-  ApiClient({this.baseUrl = kApiBaseUrl});
+  ApiClient({this.baseUrl = kApiBaseUrl, http.Client? httpClient})
+      : _http = httpClient ?? _createHttpClient();
+
+  final http.Client _http;
+
+  /// پین‌های SHA-256 گواهی سرور (base64 از DER)، با کاما جدا شده.
+  /// فقط در بیلد انتشار با --dart-define=API_CERT_PINS=... فعال می‌شود؛
+  /// در توسعه (IP لوکال) خالی است و اعتبارسنجی عادی سیستم انجام می‌شود.
+  /// وقتی پین تعریف شده باشد، گواهی‌ای که هشش در فهرست نباشد — حتی اگر
+  /// برای مرورگر معتبر به نظر برسد — رد می‌شود (دفاع در برابر MITM و
+  /// فیلترشکن‌های واسطه‌ای).
+  static const String _certPinsRaw = String.fromEnvironment('API_CERT_PINS', defaultValue: '');
+
+  static http.Client _createHttpClient() {
+    final io = HttpClient();
+    if (_certPinsRaw.trim().isNotEmpty) {
+      io.badCertificateCallback = (cert, host, port) => _isPinnedCertificateOk(cert);
+    }
+    return IOClient(io);
+  }
+
+  static bool _isPinnedCertificateOk(X509Certificate cert) {
+    final pins = _certPinsRaw
+        .split(',')
+        .map((e) => e.trim())
+        .where((e) => e.isNotEmpty)
+        .toSet();
+    if (pins.isEmpty) return true;
+    final pin = base64Encode(sha256.convert(cert.der).bytes);
+    return pins.contains(pin);
+  }
 
   String? get token => _token;
 
@@ -92,16 +124,16 @@ class ApiClient {
         final encoded = body == null ? null : jsonEncode(body);
         switch (method) {
           case 'GET':
-            response = await http.get(uri, headers: _headers(auth: auth, method: method)).timeout(const Duration(seconds: 20));
+            response = await _http.get(uri, headers: _headers(auth: auth, method: method)).timeout(const Duration(seconds: 20));
             break;
           case 'POST':
-            response = await http.post(uri, headers: _headers(auth: auth, method: method), body: encoded).timeout(const Duration(seconds: 30));
+            response = await _http.post(uri, headers: _headers(auth: auth, method: method), body: encoded).timeout(const Duration(seconds: 30));
             break;
           case 'PATCH':
-            response = await http.patch(uri, headers: _headers(auth: auth, method: method), body: encoded).timeout(const Duration(seconds: 30));
+            response = await _http.patch(uri, headers: _headers(auth: auth, method: method), body: encoded).timeout(const Duration(seconds: 30));
             break;
           case 'DELETE':
-            response = await http.delete(uri, headers: _headers(auth: auth, method: method), body: encoded).timeout(const Duration(seconds: 30));
+            response = await _http.delete(uri, headers: _headers(auth: auth, method: method), body: encoded).timeout(const Duration(seconds: 30));
             break;
           default:
             throw const ApiException(0, 'متد غیرمجاز');
@@ -119,6 +151,9 @@ class ApiClient {
         if (attempt >= retries) {
           throw const ApiException(0, 'پاسخ سرور بیش از حد طول کشید. دوباره تلاش کنید.');
         }
+      } on TlsException {
+        // گواهی سرور رد شد (پینینگ یا MITM) — پیام امن و بدون جزئیات فنی
+        throw const ApiException(0, 'اتصال امن با سرور برقرار نشد. لطفاً دوباره تلاش کنید.');
       } on FormatException {
         throw const ApiException(0, 'پاسخ نامعتبر از سرور دریافت شد.');
       }
