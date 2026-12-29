@@ -8,7 +8,6 @@ import '../../core/app_config.dart';
 import '../../core/demo_data.dart';
 import '../../core/persian_format.dart';
 import '../../providers/auth_provider.dart';
-import '../../providers/theme_provider.dart';
 import '../legal/privacy_policy_screen.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -139,18 +138,6 @@ class _LoginScreenState extends State<LoginScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Row(
-                children: [
-                  const Spacer(),
-                  IconButton(
-                    tooltip: 'حالت تیره/روشن',
-                    onPressed: () => context.read<ThemeProvider>().toggle(),
-                    icon: Consumer<ThemeProvider>(
-                      builder: (_, theme, __) => Icon(theme.isDark ? Icons.light_mode_outlined : Icons.dark_mode_outlined),
-                    ),
-                  ),
-                ],
-              ),
               const SizedBox(height: 8),
               Container(
                 width: 88,

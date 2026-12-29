@@ -12,7 +12,6 @@ import 'providers/dashboard_provider.dart';
 import 'providers/favorites_provider.dart';
 import 'providers/marketplace_provider.dart';
 import 'providers/notifications_provider.dart';
-import 'providers/theme_provider.dart';
 import 'providers/wizard_provider.dart';
 import 'screens/auth/login_screen.dart';
 import 'screens/main_shell.dart';
@@ -36,7 +35,6 @@ class EjarehApp extends StatelessWidget {
     return MultiProvider(
       providers: [
         Provider<EjarehApi>(create: (_) => api),
-        ChangeNotifierProvider(create: (_) => ThemeProvider()),
         ChangeNotifierProvider(create: (_) => AuthProvider(client, api)),
         ChangeNotifierProvider(create: (_) => MarketplaceProvider(api)),
         ChangeNotifierProvider(create: (_) => FavoritesProvider(api)),
@@ -46,26 +44,25 @@ class EjarehApp extends StatelessWidget {
         ChangeNotifierProvider(create: (_) => NotificationsProvider(api)),
         ChangeNotifierProvider(create: (_) => DashboardProvider(api)),
       ],
-      child: Consumer<ThemeProvider>(
-        builder: (context, theme, _) => MaterialApp(
-          title: 'اجاره — بازار اجاره وسایل و املاک',
-          debugShowCheckedModeBanner: false,
-          locale: const Locale('fa'),
-          supportedLocales: const [Locale('fa'), Locale('en')],
-          localizationsDelegates: const [
-            GlobalMaterialLocalizations.delegate,
-            GlobalWidgetsLocalizations.delegate,
-            GlobalCupertinoLocalizations.delegate,
-          ],
-          theme: EjarehTheme.light(),
-          darkTheme: EjarehTheme.dark(),
-          themeMode: theme.mode,
-          builder: (context, child) => Directionality(
-            textDirection: TextDirection.rtl,
-            child: child ?? const SizedBox.shrink(),
-          ),
-          home: const AuthGate(),
+      // تم همیشه خودکار و هم‌گام با روشن/تیره سیستم گوشی است؛ تعویض دستی تم در هیچ صفحه‌ای وجود ندارد.
+      child: MaterialApp(
+        title: 'اجاره — بازار اجاره وسایل و املاک',
+        debugShowCheckedModeBanner: false,
+        locale: const Locale('fa'),
+        supportedLocales: const [Locale('fa'), Locale('en')],
+        localizationsDelegates: const [
+          GlobalMaterialLocalizations.delegate,
+          GlobalWidgetsLocalizations.delegate,
+          GlobalCupertinoLocalizations.delegate,
+        ],
+        theme: EjarehTheme.light(),
+        darkTheme: EjarehTheme.dark(),
+        themeMode: ThemeMode.system,
+        builder: (context, child) => Directionality(
+          textDirection: TextDirection.rtl,
+          child: child ?? const SizedBox.shrink(),
         ),
+        home: const AuthGate(),
       ),
     );
   }

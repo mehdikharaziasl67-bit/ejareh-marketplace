@@ -6,7 +6,6 @@ import '../../core/app_config.dart';
 import '../../core/iran_locations.dart';
 import '../../core/persian_format.dart';
 import '../../providers/auth_provider.dart';
-import '../../providers/theme_provider.dart';
 import '../../widgets/confirm_dialog.dart';
 import '../../widgets/section_header.dart';
 import '../legal/guide_screen.dart';
@@ -107,7 +106,6 @@ class _TabProfileState extends State<TabProfile> {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final auth = context.watch<AuthProvider>();
-    final theme = context.watch<ThemeProvider>();
     final user = auth.user;
 
     return ListView(
@@ -209,15 +207,6 @@ class _TabProfileState extends State<TabProfile> {
         ),
         const SizedBox(height: 20),
 
-        // ---------- ظاهر ----------
-        const SectionHeader(title: 'ظاهر برنامه'),
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          secondary: Icon(theme.isDark ? Icons.dark_mode_rounded : Icons.light_mode_outlined),
-          title: const Text('حالت تیره', style: TextStyle(fontSize: 13)),
-          value: theme.isDark,
-          onChanged: (_) => theme.toggle(),
-        ),
         const SizedBox(height: 20),
 
         // ---------- قوانین و خروج ----------
