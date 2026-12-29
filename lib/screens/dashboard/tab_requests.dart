@@ -450,11 +450,12 @@ class _RequestList extends StatelessWidget {
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) => AlertDialog(
           title: Text(asOwner ? 'امتیاز به اجاره‌گیرنده' : 'امتیاز به مالک'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
                 children: List.generate(
                   5,
                   (i) => IconButton(
@@ -479,8 +480,9 @@ class _RequestList extends StatelessWidget {
                   onChanged: (v) => setDialogState(() => itemConditionOk = v),
                 ),
               ],
-              TextField(controller: commentController, maxLines: 3, decoration: const InputDecoration(hintText: 'بازخورد شما درباره این تجربه…')),
-            ],
+                TextField(controller: commentController, maxLines: 3, decoration: const InputDecoration(hintText: 'بازخورد شما درباره این تجربه…')),
+              ],
+            ),
           ),
           actions: [
             TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('انصراف')),
@@ -566,8 +568,9 @@ class _ProtocolSheet extends StatelessWidget {
     ];
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
-      child: Column(
+      padding: EdgeInsets.fromLTRB(20, 16, 20, 24 + MediaQuery.of(context).viewInsets.bottom),
+      child: SingleChildScrollView(
+        child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -631,7 +634,8 @@ class _ProtocolSheet extends StatelessWidget {
               icon: const Icon(Icons.assignment_return_outlined),
               label: const Text('ثبت بازگشت کالا (لایه ۵)'),
             ),
-        ],
+          ],
+        ),
       ),
     );
   }

@@ -171,11 +171,12 @@ class _ListingDetailScreenState extends State<ListingDetailScreen> {
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setState) => AlertDialog(
           title: const Text('ثبت نظر درباره مالک/کالا'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
                 children: List.generate(
                   5,
                   (i) => IconButton(
@@ -184,8 +185,9 @@ class _ListingDetailScreenState extends State<ListingDetailScreen> {
                   ),
                 ),
               ),
-              TextField(controller: controller, maxLines: 3, decoration: const InputDecoration(hintText: 'تجربه‌ی اجاره‌تان را بنویسید…')),
-            ],
+                TextField(controller: controller, maxLines: 3, decoration: const InputDecoration(hintText: 'تجربه‌ی اجاره‌تان را بنویسید…')),
+              ],
+            ),
           ),
           actions: [
             TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('انصراف')),
