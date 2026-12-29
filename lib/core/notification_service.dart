@@ -42,7 +42,11 @@ class ChatNotificationService {
       final launch = await _plugin.getNotificationAppLaunchDetails();
       final payload = launch?.notificationResponse?.payload;
       if (launch?.didNotificationLaunchApp == true && payload != null && payload.isNotEmpty) {
-        _handleTap(NotificationResponse(id: launch!.notificationResponse!.id, payload: payload));
+        _handleTap(NotificationResponse(
+          id: launch!.notificationResponse!.id,
+          payload: payload,
+          notificationResponseType: NotificationResponseType.selectedNotification,
+        ));
       }
     } catch (_) {
       // در برخی دستگاه‌ها در دسترس نیست؛ مسیر عادی ضربه روی نوتیفیکیشن کافی است.

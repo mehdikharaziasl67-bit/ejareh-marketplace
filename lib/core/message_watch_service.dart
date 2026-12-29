@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../api/ejareh_api.dart';
@@ -134,6 +133,7 @@ class MessageWatchService {
       nav.push(MaterialPageRoute(builder: (_) => const MessagesScreen()));
       return;
     }
-    nav.push(MaterialPageRoute(builder: (_) => ChatScreen(conversation: conv)));
+    final conversation = conv;
+    nav.push(MaterialPageRoute(builder: (_) => ChatScreen(conversation: conversation)));
   }
 }

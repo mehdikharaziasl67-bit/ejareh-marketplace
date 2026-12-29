@@ -2,7 +2,6 @@ import 'package:workmanager/workmanager.dart';
 
 import '../api/api_client.dart';
 import '../api/ejareh_api.dart';
-import 'app_config.dart';
 import 'chat_snapshot.dart';
 import 'notification_service.dart';
 
@@ -47,7 +46,7 @@ void callbackDispatcher() {
 /// ثبت تسک دوره‌ای (در main صدا زده می‌شود؛ با ExistingPeriodicWorkPolicy.update.idempotent نیست)
 Future<void> registerBackgroundChatCheck() async {
   try {
-    await Workmanager().initialize(callbackDispatcher, isInDebugMode: false);
+    await Workmanager().initialize(callbackDispatcher);
     await Workmanager().registerPeriodicTask(
       _uniqueName,
       _taskName,
