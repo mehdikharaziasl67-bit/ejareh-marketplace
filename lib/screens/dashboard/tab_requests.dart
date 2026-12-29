@@ -402,9 +402,10 @@ class _RequestList extends StatelessWidget {
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) => AlertDialog(
           title: const Text('درخواست تمدید اجاره'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text('پایان فعلی قرارداد: ${_faDate(r.endDate)}', style: const TextStyle(fontSize: 12)),
               const SizedBox(height: 12),
@@ -422,9 +423,10 @@ class _RequestList extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 10),
-              const Text('پس از تأیید مالک، تاریخ پایان و مبلغ اجاره به‌روز می‌شود.',
-                  style: TextStyle(fontSize: 11)),
-            ],
+                const Text('پس از تأیید مالک، تاریخ پایان و مبلغ اجاره به‌روز می‌شود.',
+                    style: TextStyle(fontSize: 11)),
+              ],
+            ),
           ),
           actions: [
             TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('انصراف')),

@@ -130,8 +130,10 @@ class _NotificationDetailScreen extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Card(
-              margin: EdgeInsets.zero,
+            Expanded(
+              child: SingleChildScrollView(
+                child: Card(
+                  margin: EdgeInsets.zero,
               child: Padding(
                 padding: const EdgeInsets.all(18),
                 child: Column(
@@ -176,8 +178,10 @@ class _NotificationDetailScreen extends StatelessWidget {
                   ],
                 ),
               ),
+                ),
+              ),
             ),
-            const Spacer(),
+            const SizedBox(height: 12),
             if (target != null) ...[
               FilledButton.icon(
                 onPressed: () => Navigator.of(context).push(

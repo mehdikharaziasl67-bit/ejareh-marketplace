@@ -94,9 +94,9 @@ class _TabOverviewState extends State<TabOverview> {
             children: [
               Expanded(child: _Shortcut(icon: Icons.add_circle_outline, label: 'ثبت آگهی جدید', onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const WizardScreen(), fullscreenDialog: true)))),
               const SizedBox(width: 10),
-              Expanded(child: _Shortcut(icon: Icons.receipt_long_outlined, label: 'پرداخت فاکتورها', onTap: () => DefaultTabController.of(context).animateTo(4))),
+              Expanded(child: _Shortcut(icon: Icons.receipt_long_outlined, label: 'پرداخت فاکتورها', onTap: () => DefaultTabController.of(context).animateTo(5))),
               const SizedBox(width: 10),
-              Expanded(child: _Shortcut(icon: Icons.assignment_outlined, label: 'درخواست‌های اجاره', onTap: () => DefaultTabController.of(context).animateTo(2))),
+              Expanded(child: _Shortcut(icon: Icons.assignment_outlined, label: 'درخواست‌های اجاره', onTap: () => DefaultTabController.of(context).animateTo(3))),
             ],
           ),
           const SizedBox(height: 16),
