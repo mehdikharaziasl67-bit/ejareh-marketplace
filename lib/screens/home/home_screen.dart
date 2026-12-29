@@ -95,6 +95,26 @@ class _HomeScreenState extends State<HomeScreen> {
         market.initCities(lastSearchCity: authUser.lastSearchCity, profileCity: authUser.city);
       });
     }
+    final nearbyListings = market.nearbyListings;
+    final newestCount = market.newest.length;
+    final firstChunkCount = newestCount > 3 ? 3 : newestCount;
+    Widget newestRow(Listing listing, bool showDivider) => Column(
+          children: [
+            ListingRow(
+              listing: listing,
+              isFavorite: favorites.isFavorite(listing.id),
+              onToggleFavorite: () => favorites.toggle(listing.id),
+              onTap: () => _openDetail(listing),
+            ),
+            if (showDivider)
+              Divider(
+                height: 1,
+                indent: 16,
+                endIndent: 16,
+                color: scheme.outlineVariant.withValues(alpha: 0.5),
+              ),
+          ],
+        );
 
     return Scaffold(
       body: SafeArea(
@@ -283,45 +303,60 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                 ),
               ],
-              // ---------- جدیدترین‌ها ----------
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 18, 16, 8),
-                  child: SectionHeader(title: 'جدیدترین آگهی‌ها', actionLabel: 'نمایش همه', onAction: _openSearch),
-                ),
-              ),
+              // ---------- فهرست آگهی‌ها (کاروسل همسایه‌ها در وسط فهرست) ----------
               if (market.loading && market.all.isEmpty)
                 const SliverToBoxAdapter(child: Padding(padding: EdgeInsets.symmetric(horizontal: 16), child: LoadingSkeleton(count: 2)))
               else if (market.error != null && market.all.isEmpty)
                 SliverToBoxAdapter(child: ErrorView(message: market.error!, onRetry: () => market.load(refresh: true)))
               else if (market.newest.isEmpty)
                 const SliverToBoxAdapter(child: EmptyState(title: 'هنوز آگهی فعالی ثبت نشده است', subtitle: 'اولین نفری باشید که آگهی ثبت می‌کند!'))
-              else
+              else ...[
                 SliverList(
                   delegate: SliverChildBuilderDelegate(
-                    (context, i) {
-                      final listing = market.newest[i];
-                      return Column(
-                        children: [
-                          ListingRow(
+                    (context, i) => newestRow(market.newest[i], i < newestCount - 1),
+                    childCount: firstChunkCount,
+                  ),
+                ),
+                if (nearbyListings.isNotEmpty) ...[
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 20, 16, 8),
+                      child: SectionHeader(title: 'آگهی‌های شهرهای همجوار'),
+                    ),
+                  ),
+                  SliverToBoxAdapter(
+                    child: SizedBox(
+                      height: 310,
+                      child: ListView.separated(
+                        scrollDirection: Axis.horizontal,
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        itemCount: nearbyListings.length,
+                        separatorBuilder: (_, __) => const SizedBox(width: 12),
+                        itemBuilder: (context, i) {
+                          final listing = nearbyListings[i];
+                          return ListingCard(
                             listing: listing,
+                            horizontal: true,
                             isFavorite: favorites.isFavorite(listing.id),
                             onToggleFavorite: () => favorites.toggle(listing.id),
                             onTap: () => _openDetail(listing),
-                          ),
-                          if (i < market.newest.length - 1)
-                            Divider(
-                              height: 1,
-                              indent: 16,
-                              endIndent: 16,
-                              color: scheme.outlineVariant.withValues(alpha: 0.5),
-                            ),
-                        ],
-                      );
-                    },
-                    childCount: market.newest.length,
+                          );
+                        },
+                      ),
+                    ),
                   ),
-                ),
+                ],
+                if (newestCount > firstChunkCount)
+                  SliverList(
+                    delegate: SliverChildBuilderDelegate(
+                      (context, i) {
+                        final overall = firstChunkCount + i;
+                        return newestRow(market.newest[overall], overall < newestCount - 1);
+                      },
+                      childCount: newestCount - firstChunkCount,
+                    ),
+                  ),
+              ],
               const SliverToBoxAdapter(child: SizedBox(height: 28)),
                   ],
                 ),

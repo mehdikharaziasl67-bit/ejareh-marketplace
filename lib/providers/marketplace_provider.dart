@@ -70,7 +70,6 @@ class MarketplaceFilters {
       categorySlug != null ||
       subcategory != null ||
       specFilters.isNotEmpty ||
-      cities.isNotEmpty ||
       maxDeposit != null ||
       condition != null ||
       minPrice != null ||
@@ -83,7 +82,6 @@ class MarketplaceFilters {
   int get activeFilterCount =>
       (categorySlug != null ? 1 : 0) +
       (subcategory != null ? 1 : 0) +
-      (cities.isNotEmpty ? 1 : 0) +
       (maxDeposit != null ? 1 : 0) +
       (condition != null ? 1 : 0) +
       ((minPrice != null || maxPrice != null) ? 1 : 0) +
@@ -420,6 +418,15 @@ class MarketplaceProvider extends ChangeNotifier {
     return list.take(10).toList();
   }
 
+  /// آگهی‌های شهرهای همجوار (نتیجه nearby سرور، خارج از شهرهای انتخابی) — برای کاروسل خانه
+  List<Listing> get nearbyListings {
+    final selected = filters.cities.toSet();
+    if (selected.isEmpty) return const [];
+    final list = _all.where((l) => l.status == 'active' && !selected.contains(l.city)).toList();
+    list.sort((a, b) => (b.createdAt ?? DateTime(2000)).compareTo(a.createdAt ?? DateTime(2000)));
+    return list.take(10).toList();
+  }
+
   List<Listing> byCity(String city, {int limit = 10}) {
     final list = _all.where((l) => l.city == city && l.status == 'active').toList();
     list.sort((a, b) => b.views.compareTo(a.views));
@@ -494,7 +501,7 @@ class MarketplaceProvider extends ChangeNotifier {
       ..categorySlug = null
       ..subcategory = null
       ..specFilters = <String, String>{}
-      ..cities = <String>[]
+      // شهر انتخاب‌شده پاک نمی‌شود؛ فقط از صفحه خانه قابل تغییر است
       ..maxDeposit = null
       ..condition = null
       ..unit = unit
@@ -504,7 +511,6 @@ class MarketplaceProvider extends ChangeNotifier {
       ..instantOnly = false
       ..availableDate = null
       ..sort = MarketplaceSort.promoted;
-    saveStoredCities(filters.cities);
     notifyListeners();
     _scheduleServerReload();
   }
