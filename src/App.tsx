@@ -1,5 +1,6 @@
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRight, Bell, Check, ChevronLeft, X } from 'lucide-react';
+import { resolveDefaultSearchCity } from './lib/searchCity.ts';
 import {
   extractOrderCodeFromNotification,
   isPaymentActionNotification,
@@ -308,6 +309,15 @@ export default function App() {
   const [searchQuery, setSearchQuery] = useState('');
   const [searchCategory, setSearchCategory] = useState<CategoryId | 'all'>('all');
   const [searchCity, setSearchCity] = useState('همه شهرها');
+  // City shown in the home hero selector: starts from the user's last choice
+  // (or profile city on first login) and is saved for the next login.
+  const [homeCity, setHomeCity] = useState('همه شهرها');
+  const handleHomeCityChange = (city: string) => {
+    setHomeCity(city);
+    if (hasCookieSessionRef.current) {
+      void apiUpdateProfile({ lastSearchCity: city }).catch(() => undefined);
+    }
+  };
   const [searchAdvanced, setSearchAdvanced] = useState(DEFAULT_ADVANCED_SEARCH_FILTERS);
   // Bumped only by fresh external searches (Home submit, URL/back-forward
   // navigation to a different search); used as the results view's key.
@@ -335,6 +345,7 @@ export default function App() {
   /** Receives in-session filter edits from SearchResultsView (no remount, no history spam). */
   const handleSearchFiltersChange = useCallback((next: SearchFiltersSnapshot) => {
     if (isSameSearchFilters(searchFiltersRef.current, next)) return;
+    if (next.city !== searchFiltersRef.current.city) handleHomeCityChange(next.city);
     searchFiltersRef.current = next;
     setSearchQuery(next.query);
     setSearchCategory(next.categoryId);
@@ -450,6 +461,7 @@ export default function App() {
       email: string;
       phone?: string;
       city: string;
+      lastSearchCity?: string | null;
       avatarInitials: string;
       verified: boolean;
       isAdmin?: boolean;
@@ -485,6 +497,7 @@ export default function App() {
       smsOptIn: data.user.smsOptIn,
       role: data.user.role,
     });
+    setHomeCity(resolveDefaultSearchCity(data.user));
     setRole(data.user.role);
     setFavorites(data.favorites);
     setRequests(data.requests);
@@ -642,6 +655,7 @@ export default function App() {
     hasCookieSessionRef.current = false;
     await apiLogout().catch(() => undefined);
     setAuthUser(null);
+    setHomeCity('همه شهرها');
     void reloadMarketplace(true);
     showToast('از حساب کاربری خارج شدید.');
   };
@@ -650,6 +664,7 @@ export default function App() {
     hasCookieSessionRef.current = false;
     await apiLogoutAll().catch(() => undefined);
     setAuthUser(null);
+    setHomeCity('همه شهرها');
     void reloadMarketplace(true);
     showToast('از همه دستگاه‌ها با موفقیت خارج شدید.');
   };
@@ -819,6 +834,7 @@ export default function App() {
   }) => {
     // A fresh search intent (Home chips/form): reset advanced filters and
     // remount the results view under a new session.
+    handleHomeCityChange(params.city);
     applyExternalSearchFilters(params);
     navigate('search');
   };
@@ -1662,6 +1678,8 @@ export default function App() {
             onToggleFavorite={handleToggleFavorite}
             onSelectListing={handleSelectListing}
             onSearchSubmit={handleSearchSubmit}
+            initialCity={homeCity}
+            onCityChange={handleHomeCityChange}
             onOpenWizard={() => navigate('wizard')}
             onOpenGuides={() => navigate('guides')}
             onOpenSafety={() => navigate('safety')}

@@ -139,6 +139,7 @@ export interface UserBootstrapPayload {
     fullName: string;
     avatarInitials: string;
     city: string;
+    lastSearchCity?: string | null;
     role: 'renter' | 'owner';
     verified: boolean;
     isAdmin?: boolean;
@@ -284,6 +285,7 @@ export async function apiUpdateProfile(payload: {
   fullName?: string;
   email?: string;
   city?: string;
+  lastSearchCity?: string;
   role?: 'renter' | 'owner';
   smsOptIn?: boolean;
 }): Promise<{ user: UserBootstrapPayload['user'] }> {

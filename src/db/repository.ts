@@ -210,7 +210,14 @@ export async function getOrCreateUser(
 
 export async function updateUserProfile(
   uid: string,
-  data: { fullName?: string; email?: string; city?: string; role?: 'renter' | 'owner'; smsOptIn?: boolean }
+  data: {
+    fullName?: string;
+    email?: string;
+    city?: string;
+    lastSearchCity?: string;
+    role?: 'renter' | 'owner';
+    smsOptIn?: boolean;
+  }
 ) {
   try {
     const [updated] = await db
@@ -219,6 +226,7 @@ export async function updateUserProfile(
         ...(data.fullName ? { fullName: data.fullName, avatarInitials: makeInitials(data.fullName) } : {}),
         ...(data.email !== undefined ? { email: data.email } : {}),
         ...(data.city ? { city: data.city } : {}),
+        ...(data.lastSearchCity !== undefined ? { lastSearchCity: data.lastSearchCity } : {}),
         ...(data.role ? { role: data.role } : {}),
         ...(data.smsOptIn !== undefined ? { smsOptIn: data.smsOptIn } : {}),
         updatedAt: new Date(),

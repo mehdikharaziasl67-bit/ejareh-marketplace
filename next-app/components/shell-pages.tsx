@@ -53,6 +53,8 @@ export function HomeShellPage() {
       onToggleFavorite={shell.handleToggleFavorite}
       onSelectListing={shell.handleSelectListing}
       onSearchSubmit={shell.handleSearchSubmit}
+      initialCity={shell.homeCity}
+      onCityChange={shell.handleHomeCityChange}
       onOpenWizard={() => shell.navigate('wizard')}
       onOpenGuides={() => shell.navigate('guides')}
       onOpenSafety={() => shell.navigate('safety')}

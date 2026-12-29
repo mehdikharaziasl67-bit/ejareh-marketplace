@@ -343,6 +343,7 @@ export function registerAuthRoutes(app: Express): void {
           fullName: user.fullName,
           avatarInitials: user.avatarInitials,
           city: user.city,
+          lastSearchCity: user.lastSearchCity ?? null,
           role: user.role,
           verified: user.verified,
           isAdmin: adminFlag,
@@ -454,6 +455,7 @@ export function registerAuthRoutes(app: Express): void {
       fullName: z.string().trim().min(2).max(100).optional(),
       email: z.string().trim().email().max(120).or(z.literal('')).optional(),
       city: z.string().trim().min(2).max(60).optional(),
+      lastSearchCity: z.string().trim().min(2).max(60).optional(),
       role: z.enum(['renter', 'owner']).optional(),
       smsOptIn: z.boolean().optional(),
     });
@@ -477,6 +479,7 @@ export function registerAuthRoutes(app: Express): void {
           fullName: updated.fullName,
           avatarInitials: updated.avatarInitials,
           city: updated.city,
+          lastSearchCity: updated.lastSearchCity ?? null,
           role: updated.role,
           verified: updated.verified,
           smsOptIn: updated.smsOptIn,

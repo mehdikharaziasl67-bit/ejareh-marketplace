@@ -432,6 +432,7 @@ CREATE TABLE "users" (
 	"ad_credit_balance" integer DEFAULT 0 NOT NULL,
 	"wallet_balance" bigint DEFAULT 0 NOT NULL,
 	"sms_opt_in" boolean DEFAULT true NOT NULL,
+	"last_search_city" text,
 	"created_at" timestamp DEFAULT now() NOT NULL,
 	"updated_at" timestamp DEFAULT now() NOT NULL,
 	CONSTRAINT "users_uid_unique" UNIQUE("uid")

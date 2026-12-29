@@ -35,6 +35,10 @@ interface HomeViewProps {
   onToggleFavorite: (id: string) => void;
   onSelectListing: (id: string) => void;
   onSearchSubmit: (params: { query: string; categoryId: CategoryId | 'all'; city: string }) => void;
+  /** City the selector starts from (last chosen by the user, or profile city on first login). */
+  initialCity?: string;
+  /** Fired when the user explicitly picks a city in the hero selector. */
+  onCityChange?: (city: string) => void;
   onOpenWizard: () => void;
   onOpenGuides?: () => void;
   onOpenSafety: () => void;
@@ -57,6 +61,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
   onToggleFavorite,
   onSelectListing,
   onSearchSubmit,
+  initialCity,
+  onCityChange,
   onOpenWizard,
   onOpenGuides,
   onOpenSafety,
@@ -69,7 +75,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
 }) => {
   const [query, setQuery] = useState('');
   const [categoryId, setCategoryId] = useState<CategoryId | 'all'>('all');
-  const [city, setCity] = useState('همه شهرها');
+  const [city, setCity] = useState(initialCity ?? 'همه شهرها');
+  // Sync when the signed-in user's saved city arrives after first render.
+  useEffect(() => {
+    if (initialCity) setCity(initialCity);
+  }, [initialCity]);
   const [extraListings, setExtraListings] = useState<Listing[]>([]);
   const [extraOwners, setExtraOwners] = useState<Record<string, OwnerProfile>>({});
   const [serverPage, setServerPage] = useState<number>(1);
@@ -266,7 +276,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
             <h2 className="text-base font-bold">جدیدترین اجاره‌ها</h2>
             <button
               type="button"
-              onClick={() => onSearchSubmit({ query: '', categoryId: 'all', city: 'همه شهرها' })}
+              onClick={() => onSearchSubmit({ query: '', categoryId: 'all', city })}
               className="text-xs font-semibold text-[#0F766E] dark:text-[#2DD4BF] cursor-pointer"
             >
               مشاهده همه
@@ -398,7 +408,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
               <MapPin className="w-4 h-4 text-slate-400 shrink-0" />
               <select
                 value={city}
-                onChange={(e) => setCity(e.target.value)}
+                onChange={(e) => {
+                  setCity(e.target.value);
+                  onCityChange?.(e.target.value);
+                }}
                 aria-label="انتخاب شهر"
                 className="w-full bg-transparent text-sm outline-none cursor-pointer"
               >
@@ -469,7 +482,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
           </div>
           <button
             type="button"
-            onClick={() => onSearchSubmit({ query: '', categoryId: 'all', city: 'همه شهرها' })}
+            onClick={() => onSearchSubmit({ query: '', categoryId: 'all', city })}
             className="text-sm font-semibold text-[#0F766E] dark:text-[#2DD4BF] hover:underline whitespace-nowrap shrink-0 cursor-pointer"
           >
             مشاهده همه
@@ -481,7 +494,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
             <button
               key={cat.id}
               type="button"
-              onClick={() => onSearchSubmit({ query: '', categoryId: cat.id, city: 'همه شهرها' })}
+              onClick={() => onSearchSubmit({ query: '', categoryId: cat.id, city })}
               className={`group flex items-center gap-3 p-3.5 rounded-2xl border text-right transition-all cursor-pointer ${
                 isForcedDark
                   ? 'bg-[#111827] border-[#1E293B] hover:border-teal-500/60 text-white'

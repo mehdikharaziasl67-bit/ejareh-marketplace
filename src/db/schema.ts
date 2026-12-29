@@ -24,6 +24,8 @@ export const users = pgTable(
     avatarInitials: text('avatar_initials').notNull().default('کا'),
     avatarBg: text('avatar_bg').notNull().default('bg-teal-700'),
     city: text('city').notNull().default('تهران'),
+    // City last chosen in the home/search filter; restored on the next login (null = never chosen).
+    lastSearchCity: text('last_search_city'),
     role: text('role').notNull().default('renter'), // 'renter' | 'owner'
     verified: boolean('verified').notNull().default(false),
     verificationNote: text('verification_note'),
