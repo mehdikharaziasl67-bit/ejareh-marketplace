@@ -114,20 +114,20 @@ class _RequestList extends StatelessWidget {
               children: [
                 Row(
                   children: [
-                    Expanded(child: Text(r.listingTitle ?? 'آگهی', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13))),
+                    Expanded(child: Text(r.listingTitle ?? 'آگهی', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15))),
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                       decoration: BoxDecoration(color: _statusColor(r.status).withValues(alpha: 0.15), borderRadius: BorderRadius.circular(8)),
-                      child: Text(rentalRequestStatusLabel(r.status), style: TextStyle(fontSize: 10, color: _statusColor(r.status), fontWeight: FontWeight.w800)),
+                      child: Text(rentalRequestStatusLabel(r.status), style: TextStyle(fontSize: 12, color: _statusColor(r.status), fontWeight: FontWeight.w800)),
                     ),
                   ],
                 ),
                 const SizedBox(height: 6),
-                Row(children: [const Icon(Icons.calendar_today_outlined, size: 13), const SizedBox(width: 4), Text('${_faDate(r.startDate)} تا ${_faDate(r.endDate)}', style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant))]),
+                Row(children: [const Icon(Icons.calendar_today_outlined, size: 13), const SizedBox(width: 4), Text('${_faDate(r.startDate)} تا ${_faDate(r.endDate)}', style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant))]),
                 const SizedBox(height: 3),
-                Row(children: [const Icon(Icons.payments_outlined, size: 13), const SizedBox(width: 4), Text('${formatToman(r.totalPrice)} • ودیعه: ${formatToman(r.deposit)}', style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant))]),
+                Row(children: [const Icon(Icons.payments_outlined, size: 13), const SizedBox(width: 4), Text('${formatToman(r.totalPrice)} • ودیعه: ${formatToman(r.deposit)}', style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant))]),
                 if (r.lateFeeAmount != null && r.lateFeeAmount! > 0)
-                  Padding(padding: const EdgeInsets.only(top: 3), child: Text('جریمه دیرکرد: ${formatToman(r.lateFeeAmount)}', style: const TextStyle(fontSize: 10.5, color: Color(0xFFF43F5E)))),
+                  Padding(padding: const EdgeInsets.only(top: 3), child: Text('جریمه دیرکرد: ${formatToman(r.lateFeeAmount)}', style: const TextStyle(fontSize: 12.5, color: Color(0xFFF43F5E)))),
                 // ---------- صورت‌حساب شفاف درخواست ----------
                 if (r.rentalFee != null ||
                     r.appliedCommissionPercent != null ||
@@ -182,18 +182,18 @@ class _RequestList extends StatelessWidget {
                       onPressed: () => _openProtocol(context, r, asOwner),
                       style: OutlinedButton.styleFrom(minimumSize: const Size(0, 40)),
                       icon: const Icon(Icons.layers_outlined, size: 15),
-                      label: const Text('پروتکل ۵ لایه', style: TextStyle(fontSize: 11)),
+                      label: const Text('پروتکل ۵ لایه', style: TextStyle(fontSize: 13)),
                     ),
                     if (asOwner && r.status == 'pending') ...[
                       FilledButton(
                         style: FilledButton.styleFrom(minimumSize: const Size(72, 36), padding: const EdgeInsets.symmetric(horizontal: 12)),
                         onPressed: () => _setStatus(context, r, 'approved'),
-                        child: const Text('تایید', style: TextStyle(fontSize: 11)),
+                        child: const Text('تایید', style: TextStyle(fontSize: 13)),
                       ),
                       OutlinedButton(
                         style: OutlinedButton.styleFrom(minimumSize: const Size(64, 36), padding: const EdgeInsets.symmetric(horizontal: 12), foregroundColor: const Color(0xFFF43F5E)),
                         onPressed: () => _setStatus(context, r, 'rejected'),
-                        child: const Text('رد', style: TextStyle(fontSize: 11)),
+                        child: const Text('رد', style: TextStyle(fontSize: 13)),
                       ),
                     ],
                     if (asOwner && r.status == 'approved')
@@ -201,35 +201,35 @@ class _RequestList extends StatelessWidget {
                         onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => HandoverScreen(request: r))),
                       style: FilledButton.styleFrom(minimumSize: const Size(0, 40)),
                         icon: const Icon(Icons.handshake_outlined, size: 16),
-                        label: const Text('تحویل کالا', style: TextStyle(fontSize: 11)),
+                        label: const Text('تحویل کالا', style: TextStyle(fontSize: 13)),
                       ),
                     if (!asOwner && r.status == 'active')
                       FilledButton.tonalIcon(
                         onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => ReturnScreen(request: r))),
                       style: FilledButton.styleFrom(minimumSize: const Size(0, 40)),
                         icon: const Icon(Icons.assignment_return_outlined, size: 16),
-                        label: const Text('ثبت بازگشت', style: TextStyle(fontSize: 11)),
+                        label: const Text('ثبت بازگشت', style: TextStyle(fontSize: 13)),
                       ),
                     if (asOwner && r.status == 'active')
                       OutlinedButton.icon(
                         onPressed: () => _remind(context, r),
                       style: OutlinedButton.styleFrom(minimumSize: const Size(0, 40)),
                         icon: const Icon(Icons.notification_add_outlined, size: 15),
-                        label: const Text('یادآوری', style: TextStyle(fontSize: 11)),
+                        label: const Text('یادآوری', style: TextStyle(fontSize: 13)),
                       ),
                     if (asOwner && r.commissionStatus == 'pending_payment') ...[
                       Padding(
                         padding: const EdgeInsets.symmetric(vertical: 4),
                         child: Text(
                           'کارمزد تأیید اجاره ${formatToman(r.commissionAmount)} در انتظار پرداخت است${r.commissionOrderCode != null && r.commissionOrderCode!.isNotEmpty ? ' (کد سفارش: ${toPersianDigits(r.commissionOrderCode!)})' : ''}؛ پس از پرداخت، درخواست نهایی می‌شود.',
-                          style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: scheme.error),
+                          style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: scheme.error),
                         ),
                       ),
                       FilledButton.tonalIcon(
                         onPressed: () => _openCommissionPayment(context, r),
                       style: FilledButton.styleFrom(minimumSize: const Size(0, 40)),
                         icon: const Icon(Icons.payments_outlined, size: 15),
-                        label: const Text('پرداخت کارمزد', style: TextStyle(fontSize: 11)),
+                        label: const Text('پرداخت کارمزد', style: TextStyle(fontSize: 13)),
                       ),
                     ],
                     if (asOwner && r.extensionStatus == 'pending') ...[
@@ -238,19 +238,19 @@ class _RequestList extends StatelessWidget {
                         onPressed: () => _extensionAction(context, r, 'approve'),
                         child: Text(
                             'تأیید تمدید${r.extensionRequestedDays != null ? ' (${toPersianDigits(r.extensionRequestedDays.toString())} روز)' : ''}',
-                            style: const TextStyle(fontSize: 11)),
+                            style: const TextStyle(fontSize: 13)),
                       ),
                       OutlinedButton(
                         style: OutlinedButton.styleFrom(minimumSize: const Size(64, 36), padding: const EdgeInsets.symmetric(horizontal: 12), foregroundColor: const Color(0xFFF43F5E)),
                         onPressed: () => _extensionAction(context, r, 'reject'),
-                        child: const Text('رد تمدید', style: TextStyle(fontSize: 11)),
+                        child: const Text('رد تمدید', style: TextStyle(fontSize: 13)),
                       ),
                     ],
                     if (!asOwner && r.extensionStatus == 'pending')
                       const Padding(
                         padding: EdgeInsets.symmetric(vertical: 6),
                         child: Text('درخواست تمدید در انتظار بررسی مالک است',
-                            style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
+                            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
                       ),
                     if (!asOwner &&
                         (r.status == 'approved' || r.status == 'active') &&
@@ -259,20 +259,20 @@ class _RequestList extends StatelessWidget {
                         onPressed: () => _extend(context, r),
                       style: OutlinedButton.styleFrom(minimumSize: const Size(0, 40)),
                         icon: const Icon(Icons.event_repeat_outlined, size: 15),
-                        label: const Text('درخواست تمدید', style: TextStyle(fontSize: 11)),
+                        label: const Text('درخواست تمدید', style: TextStyle(fontSize: 13)),
                       ),
                     if (r.status == 'completed')
                       OutlinedButton.icon(
                         onPressed: () => _rate(context, r, asOwner),
                       style: OutlinedButton.styleFrom(minimumSize: const Size(0, 40)),
                         icon: const Icon(Icons.star_rate_rounded, size: 15),
-                        label: Text(asOwner ? 'امتیاز به اجاره‌گیرنده' : 'امتیاز به مالک', style: const TextStyle(fontSize: 11)),
+                        label: Text(asOwner ? 'امتیاز به اجاره‌گیرنده' : 'امتیاز به مالک', style: const TextStyle(fontSize: 13)),
                       ),
                     if (!asOwner && r.status == 'approved')
                       OutlinedButton(
                         style: OutlinedButton.styleFrom(minimumSize: const Size(0, 40), foregroundColor: const Color(0xFFF43F5E)),
                         onPressed: () => _setStatus(context, r, 'cancelled'),
-                        child: const Text('لغو درخواست', style: TextStyle(fontSize: 11)),
+                        child: const Text('لغو درخواست', style: TextStyle(fontSize: 13)),
                       ),
                   ],
                 ),
@@ -292,7 +292,7 @@ class _RequestList extends StatelessWidget {
         children: [
           Icon(icon, size: 13, color: scheme.onSurfaceVariant),
           const SizedBox(width: 4),
-          Expanded(child: Text(text, style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant, height: 1.7))),
+          Expanded(child: Text(text, style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant, height: 1.7))),
         ],
       ),
     );
@@ -357,7 +357,7 @@ class _RequestList extends StatelessWidget {
           'سهمیه تأیید رایگان ماهانه شما به‌ازای هر مالک تکمیل شده است (${toPersianDigits(e.freeMonthlyLimit.toString())} تأیید رایگان). '
           'برای نهایی شدن تأیید، کارمزد سایت$pctText به مبلغ ${formatToman(e.commissionAmount)} باید پرداخت شود.$codeText\n\n'
           'پس از پرداخت از بخش صورتحساب (کارت‌به‌کارت یا کیف پول)، درخواست به‌صورت خودکار تأیید می‌شود.',
-          style: const TextStyle(fontSize: 12.5, height: 1.9),
+          style: const TextStyle(fontSize: 14.5, height: 1.9),
         ),
         actions: [
           TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('بعداً')),
@@ -407,9 +407,9 @@ class _RequestList extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('پایان فعلی قرارداد: ${_faDate(r.endDate)}', style: const TextStyle(fontSize: 12)),
+              Text('پایان فعلی قرارداد: ${_faDate(r.endDate)}', style: const TextStyle(fontSize: 14)),
               const SizedBox(height: 12),
-              const Text('چند روز تمدید می‌خواهید؟', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+              const Text('چند روز تمدید می‌خواهید؟', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
               const SizedBox(height: 8),
               Wrap(
                 spacing: 8,
@@ -424,7 +424,7 @@ class _RequestList extends StatelessWidget {
               ),
               const SizedBox(height: 10),
                 const Text('پس از تأیید مالک، تاریخ پایان و مبلغ اجاره به‌روز می‌شود.',
-                    style: TextStyle(fontSize: 11)),
+                    style: TextStyle(fontSize: 13)),
               ],
             ),
           ),
@@ -477,14 +477,14 @@ class _RequestList extends StatelessWidget {
                 SwitchListTile(
                   dense: true,
                   contentPadding: EdgeInsets.zero,
-                  title: const Text('بازگرداندن سر وقت انجام شد', style: TextStyle(fontSize: 12)),
+                  title: const Text('بازگرداندن سر وقت انجام شد', style: TextStyle(fontSize: 14)),
                   value: onTimeReturn,
                   onChanged: (v) => setDialogState(() => onTimeReturn = v),
                 ),
                 SwitchListTile(
                   dense: true,
                   contentPadding: EdgeInsets.zero,
-                  title: const Text('کالا سالم و در وضعیت درست برگشت داده شد', style: TextStyle(fontSize: 12)),
+                  title: const Text('کالا سالم و در وضعیت درست برگشت داده شد', style: TextStyle(fontSize: 14)),
                   value: itemConditionOk,
                   onChanged: (v) => setDialogState(() => itemConditionOk = v),
                 ),
@@ -583,10 +583,10 @@ class _ProtocolSheet extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Text('پروتکل ۵ لایه‌ی اجاره', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900)),
+          const Text('پروتکل ۵ لایه‌ی اجاره', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900)),
           const SizedBox(height: 2),
           Text('اجاره «${request.listingTitle ?? 'کالا'}» — وضعیت: ${rentalRequestStatusLabel(status)}',
-              style: TextStyle(fontSize: 11.5, color: scheme.onSurfaceVariant)),
+              style: TextStyle(fontSize: 13.5, color: scheme.onSurfaceVariant)),
           const SizedBox(height: 14),
           ...List.generate(steps.length, (i) {
             final (title, subtitle, icon, done) = steps[i];
@@ -614,9 +614,9 @@ class _ProtocolSheet extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('لایه ${toPersianDigits((i + 1).toString())}: $title', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
+                        Text('لایه ${toPersianDigits((i + 1).toString())}: $title', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
                         const SizedBox(height: 2),
-                        Text(subtitle, style: TextStyle(fontSize: 10.5, color: scheme.onSurfaceVariant, height: 1.7)),
+                        Text(subtitle, style: TextStyle(fontSize: 12.5, color: scheme.onSurfaceVariant, height: 1.7)),
                       ],
                     ),
                   ),

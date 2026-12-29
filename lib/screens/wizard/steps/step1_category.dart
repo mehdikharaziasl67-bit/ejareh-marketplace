@@ -14,10 +14,10 @@ class Step1Category extends StatelessWidget {
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
       children: [
-        const Text('چه چیزی را برای اجاره می‌گذاری؟', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+        const Text('چه چیزی را برای اجاره می‌گذاری؟', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
         const SizedBox(height: 4),
         Text('دسته‌بندی را انتخاب کنید؛ قالب مشخصات فنی متناسب پیشنهاد می‌شود.',
-            style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
+            style: TextStyle(fontSize: 14, color: scheme.onSurfaceVariant)),
         const SizedBox(height: 14),
         GridView.count(
           crossAxisCount: 2,
@@ -53,7 +53,7 @@ class Step1Category extends StatelessWidget {
                     ),
                     const SizedBox(width: 10),
                     Expanded(
-                      child: Text(cat.title, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: scheme.onSurface, height: 1.5)),
+                      child: Text(cat.title, style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: scheme.onSurface, height: 1.5)),
                     ),
                     if (selected) Icon(Icons.check_circle_rounded, color: scheme.primary),
                   ],
@@ -64,7 +64,7 @@ class Step1Category extends StatelessWidget {
         ),
         if (w.categoryInfo != null && w.categoryInfo!.subcategories.isNotEmpty) ...[
           const SizedBox(height: 18),
-          const Text('نوع وسیله / زیردسته (اختیاری)', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
+          const Text('نوع وسیله / زیردسته (اختیاری)', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
           const SizedBox(height: 8),
           Wrap(
             spacing: 8,
@@ -72,7 +72,7 @@ class Step1Category extends StatelessWidget {
             children: w.categoryInfo!.subcategories.map((sub) {
               final selected = w.specs[kSubcategorySpecKey] == sub;
               return ChoiceChip(
-                label: Text(sub, style: const TextStyle(fontSize: 12.5)),
+                label: Text(sub, style: const TextStyle(fontSize: 14.5)),
                 selected: selected,
                 onSelected: (v) => w.setSpec(kSubcategorySpecKey, v ? sub : ''),
               );
@@ -82,7 +82,7 @@ class Step1Category extends StatelessWidget {
         const SizedBox(height: 10),
         Text(
           'دسته «املاک و اجاره» حالت اجاره بلندمدت (ماهانه/سالانه) را هم فعال می‌کند.',
-          style: TextStyle(fontSize: 10.5, color: scheme.onSurfaceVariant),
+          style: TextStyle(fontSize: 12.5, color: scheme.onSurfaceVariant),
         ),
       ],
     );

@@ -20,7 +20,7 @@ class Step7Preview extends StatelessWidget {
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
       children: [
-        const Text('بازبینی و انتشار', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+        const Text('بازبینی و انتشار', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
         const SizedBox(height: 10),
 
         // ---------- کارت خلاصه ----------
@@ -42,8 +42,8 @@ class Step7Preview extends StatelessWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(w.title.isEmpty ? 'بدون عنوان' : w.title, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14)),
-                          Text('دسته: $categoryTitle', style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant)),
+                          Text(w.title.isEmpty ? 'بدون عنوان' : w.title, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+                          Text('دسته: $categoryTitle', style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant)),
                         ],
                       ),
                     ),
@@ -56,7 +56,7 @@ class Step7Preview extends StatelessWidget {
                 _kv('توضیحات', w.description.isEmpty ? '—' : w.description),
                 if (w.specs.values.any((v) => v.trim().isNotEmpty)) ...[
                   const SizedBox(height: 6),
-                  const Text('مشخصات فنی', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
+                  const Text('مشخصات فنی', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
                   ...w.specs.entries
                       .where((e) => e.value.trim().isNotEmpty)
                       .map((e) => _kv(e.key, e.value)),
@@ -149,7 +149,7 @@ class Step7Preview extends StatelessWidget {
                     children: [
                       const Text('تصاویر', style: TextStyle(fontWeight: FontWeight.w800)),
                       const SizedBox(width: 6),
-                      Text('(${toPersianDigits(w.photos.length.toString())} تصویر)', style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 11)),
+                      Text('(${toPersianDigits(w.photos.length.toString())} تصویر)', style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 13)),
                     ],
                   ),
                   const SizedBox(height: 8),
@@ -181,7 +181,7 @@ class Step7Preview extends StatelessWidget {
             SizedBox(width: 6),
             Expanded(
               child: Text('با انتشار آگهی، «قوانین و مقررات اجاره» را می‌پذیرید. آگهی پس از بررسی مدیر (بین ۱ تا ۲۴ ساعت) منتشر می‌شود.',
-                  style: TextStyle(fontSize: 10.5, height: 1.8)),
+                  style: TextStyle(fontSize: 12.5, height: 1.8)),
             ),
           ],
         ),
@@ -199,9 +199,9 @@ class Step7Preview extends StatelessWidget {
         children: [
           SizedBox(
             width: 110,
-            child: Text(key, style: const TextStyle(fontSize: 11, color: Colors.grey, height: 1.6)),
+            child: Text(key, style: const TextStyle(fontSize: 13, color: Colors.grey, height: 1.6)),
           ),
-          Expanded(child: Text(value, style: const TextStyle(fontSize: 12, height: 1.7))),
+          Expanded(child: Text(value, style: const TextStyle(fontSize: 14, height: 1.7))),
         ],
       ),
     );

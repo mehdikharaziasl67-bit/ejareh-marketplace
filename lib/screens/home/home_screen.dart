@@ -105,7 +105,7 @@ class _HomeScreenState extends State<HomeScreen> {
               padding: EdgeInsets.fromLTRB(16, 8, 16, 0),
               child: Row(
                 children: [
-                  Text('اجاره', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w900, color: Color(0xFF0F766E))),
+                  Text('اجاره', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w900, color: Color(0xFF0F766E))),
                 ],
               ),
             ),
@@ -199,7 +199,7 @@ class _HomeScreenState extends State<HomeScreen> {
                               citySelectionLabel(market.filters.cities),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: scheme.primary),
+                              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: scheme.primary),
                             ),
                           ),
                         ],
@@ -243,7 +243,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                     maxLines: 2,
                                     textAlign: TextAlign.center,
                                     overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(fontSize: 9.5, height: 1.4)),
+                                    style: const TextStyle(fontSize: 11.5, height: 1.4)),
                               ],
                             ),
                           ),

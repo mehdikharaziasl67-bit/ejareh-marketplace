@@ -56,7 +56,7 @@ class _ActiveSessionsCardState extends State<ActiveSessionsCard> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(title),
-        content: Text(body, style: const TextStyle(fontSize: 12.5, height: 1.8)),
+        content: Text(body, style: const TextStyle(fontSize: 14.5, height: 1.8)),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('انصراف')),
           FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('لغو نشست')),
@@ -132,7 +132,7 @@ class _ActiveSessionsCardState extends State<ActiveSessionsCard> {
         padding: const EdgeInsets.symmetric(vertical: 8),
         child: Row(
           children: [
-            Expanded(child: Text(_error!, style: TextStyle(fontSize: 12.5, color: scheme.error))),
+            Expanded(child: Text(_error!, style: TextStyle(fontSize: 14.5, color: scheme.error))),
             TextButton.icon(onPressed: _load, icon: const Icon(Icons.refresh, size: 16), label: const Text('تلاش دوباره')),
           ],
         ),
@@ -141,7 +141,7 @@ class _ActiveSessionsCardState extends State<ActiveSessionsCard> {
     if (_sessions.isEmpty) {
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 8),
-        child: Text('نشست فعالی یافت نشد.', style: TextStyle(fontSize: 12.5, color: scheme.onSurfaceVariant)),
+        child: Text('نشست فعالی یافت نشد.', style: TextStyle(fontSize: 14.5, color: scheme.onSurfaceVariant)),
       );
     }
 
@@ -176,7 +176,7 @@ class _ActiveSessionsCardState extends State<ActiveSessionsCard> {
               child: Text(device,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+                  style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
             ),
             if (s.isCurrent)
               Container(
@@ -186,7 +186,7 @@ class _ActiveSessionsCardState extends State<ActiveSessionsCard> {
                   borderRadius: BorderRadius.circular(999),
                 ),
                 child: Text('دستگاه فعلی',
-                    style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: scheme.onPrimaryContainer)),
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: scheme.onPrimaryContainer)),
               ),
           ],
         ),
@@ -195,7 +195,7 @@ class _ActiveSessionsCardState extends State<ActiveSessionsCard> {
             if (s.ipAddress != null && s.ipAddress!.isNotEmpty) 'آی‌پی: ${toPersianDigits(s.ipAddress!)}',
             'آخرین فعالیت: ${_fmtDate(s.lastSeenAt)}',
           ].join(' • '),
-          style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant),
+          style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant),
         ),
         trailing: s.isCurrent
             ? null

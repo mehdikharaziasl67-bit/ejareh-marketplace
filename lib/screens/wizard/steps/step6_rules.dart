@@ -16,27 +16,27 @@ class Step6Rules extends StatelessWidget {
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
       children: [
-        const Text('قوانین اجاره و تضمین', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+        const Text('قوانین اجاره و تضمین', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
         const SizedBox(height: 2),
-        Text('شرایط اجاره را شفاف کنید تا اختلاف کاهش یابد.', style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
+        Text('شرایط اجاره را شفاف کنید تا اختلاف کاهش یابد.', style: TextStyle(fontSize: 14, color: scheme.onSurfaceVariant)),
         const SizedBox(height: 14),
 
         DropdownButtonFormField<String>(
           initialValue: w.cancellationPolicy,
           decoration: const InputDecoration(labelText: 'سیاست لغو رزرو *'),
-          items: kCancellationPolicies.map((c) => DropdownMenuItem(value: c, child: Text(c, style: const TextStyle(fontSize: 12)))).toList(),
+          items: kCancellationPolicies.map((c) => DropdownMenuItem(value: c, child: Text(c, style: const TextStyle(fontSize: 14)))).toList(),
           onChanged: w.setCancellationPolicy,
         ),
         const SizedBox(height: 12),
         DropdownButtonFormField<String>(
           initialValue: w.guaranteeType,
           decoration: const InputDecoration(labelText: 'نوع تضمین *'),
-          items: kGuaranteeTypes.map((c) => DropdownMenuItem(value: c, child: Text(c, style: const TextStyle(fontSize: 12)))).toList(),
+          items: kGuaranteeTypes.map((c) => DropdownMenuItem(value: c, child: Text(c, style: const TextStyle(fontSize: 14)))).toList(),
           onChanged: w.setGuaranteeType,
         ),
         const SizedBox(height: 14),
 
-        const Text('ضریب دیرکرد (جریمه روزانه)', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+        const Text('ضریب دیرکرد (جریمه روزانه)', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
         const SizedBox(height: 6),
         SegmentedButton<double>(
           segments: const [
@@ -49,7 +49,7 @@ class Step6Rules extends StatelessWidget {
           onSelectionChanged: (s) => w.setLateFeeMultiplier(s.first),
         ),
         const SizedBox(height: 4),
-        Text('جریمه دیرکرد = ضریب × اجاره روزانه، برای هر روز تأخیر.', style: TextStyle(fontSize: 10.5, color: scheme.onSurfaceVariant)),
+        Text('جریمه دیرکرد = ضریب × اجاره روزانه، برای هر روز تأخیر.', style: TextStyle(fontSize: 12.5, color: scheme.onSurfaceVariant)),
         const SizedBox(height: 14),
 
         CurrencyField(
@@ -60,14 +60,14 @@ class Step6Rules extends StatelessWidget {
         ),
         const SizedBox(height: 14),
 
-        const Text('مدارک مورد نیاز از اجاره‌گیرنده', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+        const Text('مدارک مورد نیاز از اجاره‌گیرنده', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
         const SizedBox(height: 6),
         Wrap(
           spacing: 8,
           runSpacing: 8,
           children: kRequiredDocOptions
               .map((doc) => FilterChip(
-                    label: Text(doc, style: const TextStyle(fontSize: 11)),
+                    label: Text(doc, style: const TextStyle(fontSize: 13)),
                     selected: w.requiredDocuments.contains(doc),
                     onSelected: (_) => w.toggleRequiredDocument(doc),
                   ))

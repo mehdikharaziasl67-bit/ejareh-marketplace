@@ -49,7 +49,7 @@ class _Step2DetailsState extends State<Step2Details> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
       children: [
-        const Text('مشخصات کالا', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+        const Text('مشخصات کالا', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
         const SizedBox(height: 12),
         TextField(
           controller: _title,
@@ -81,15 +81,15 @@ class _Step2DetailsState extends State<Step2Details> {
         DropdownButtonFormField<String>(
           initialValue: w.condition,
           decoration: const InputDecoration(labelText: 'وضعیت کالا *'),
-          items: kConditions.map((c) => DropdownMenuItem(value: c, child: Text(c, style: const TextStyle(fontSize: 13)))).toList(),
+          items: kConditions.map((c) => DropdownMenuItem(value: c, child: Text(c, style: const TextStyle(fontSize: 15)))).toList(),
           onChanged: w.setCondition,
         ),
         const SizedBox(height: 18),
         // ---------- مشخصات فنی تطبیقی ----------
-        Text('مشخصات فنی ${info?.title ?? ''}', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
+        Text('مشخصات فنی ${info?.title ?? ''}', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
         const SizedBox(height: 2),
         Text('قالب پیشنهادی این دسته؛ می‌توانید مشخصه سفارشی هم اضافه کنید.',
-            style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant)),
+            style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant)),
         const SizedBox(height: 10),
         if (info != null)
           ...info.specFields.map((field) => Padding(
@@ -203,7 +203,7 @@ class _CustomSpecRowState extends State<_CustomSpecRow> {
   Widget build(BuildContext context) {
     return Row(
       children: [
-        Expanded(child: Text(widget.keyName, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600))),
+        Expanded(child: Text(widget.keyName, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600))),
         const SizedBox(width: 8),
         Expanded(
           flex: 2,

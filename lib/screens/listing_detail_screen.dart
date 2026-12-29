@@ -149,7 +149,7 @@ class _ListingDetailScreenState extends State<ListingDetailScreen> {
         return SimpleDialog(
           title: const Text('گزارش تخلف آگهی'),
           children: reasons
-              .map((r) => SimpleDialogOption(onPressed: () => Navigator.pop(ctx, r), child: Text(r, style: const TextStyle(fontSize: 13))))
+              .map((r) => SimpleDialogOption(onPressed: () => Navigator.pop(ctx, r), child: Text(r, style: const TextStyle(fontSize: 15))))
               .toList(),
         );
       },
@@ -293,24 +293,24 @@ class _ListingDetailScreenState extends State<ListingDetailScreen> {
                     // عنوان و دسته
                     Row(
                       children: [
-                        Chip(label: Text(infoForSlug(listing.categorySlug).title, style: const TextStyle(fontSize: 11))),
+                        Chip(label: Text(infoForSlug(listing.categorySlug).title, style: const TextStyle(fontSize: 13))),
                         const Spacer(),
                         if (listing.isUrgent)
                           Container(
                             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                             decoration: BoxDecoration(color: const Color(0xFFF43F5E), borderRadius: BorderRadius.circular(8)),
-                            child: const Text('فوری', style: TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w800)),
+                            child: const Text('فوری', style: TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w800)),
                           ),
                       ],
                     ),
                     const SizedBox(height: 8),
-                    Text(listing.title, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800, height: 1.5)),
+                    Text(listing.title, style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w800, height: 1.5)),
                     const SizedBox(height: 6),
                     Row(
                       children: [
                         Icon(Icons.location_on_outlined, size: 15, color: scheme.onSurfaceVariant),
                         const SizedBox(width: 4),
-                        Expanded(child: Text([listing.province, listing.city, listing.neighborhood].whereType<String>().where((s) => s.isNotEmpty).join('، '), style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant))),
+                        Expanded(child: Text([listing.province, listing.city, listing.neighborhood].whereType<String>().where((s) => s.isNotEmpty).join('، '), style: TextStyle(fontSize: 14, color: scheme.onSurfaceVariant))),
                       ],
                     ),
                     const SizedBox(height: 14),
@@ -328,7 +328,7 @@ class _ListingDetailScreenState extends State<ListingDetailScreen> {
                                 children: [
                                   Row(
                                     children: [
-                                      Flexible(child: Text(listing.ownerName, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13))),
+                                      Flexible(child: Text(listing.ownerName, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15))),
                                       if (listing.ownerVerified) ...[const SizedBox(width: 6), const VerifiedBadge(compact: true)],
                                     ],
                                   ),
@@ -373,14 +373,14 @@ class _ListingDetailScreenState extends State<ListingDetailScreen> {
                           if (listing.discountPct > 0)
                             Padding(
                               padding: const EdgeInsets.only(top: 4),
-                              child: Text('٪${toPersianDigits(listing.discountPct.toString())} تخفیف برای اجاره طولانی', style: const TextStyle(color: Color(0xFFF43F5E), fontSize: 11, fontWeight: FontWeight.w700)),
+                              child: Text('٪${toPersianDigits(listing.discountPct.toString())} تخفیف برای اجاره طولانی', style: const TextStyle(color: Color(0xFFF43F5E), fontSize: 13, fontWeight: FontWeight.w700)),
                             ),
                           const SizedBox(height: 6),
                           const Row(
                             children: [
                               Icon(Icons.percent_rounded, size: 14, color: Color(0xFF047857)),
                               SizedBox(width: 4),
-                              Text('کمیسیون اجاره‌گیرنده: ۰٪', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Color(0xFF047857))),
+                              Text('کمیسیون اجاره‌گیرنده: ۰٪', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: Color(0xFF047857))),
                             ],
                           ),
                         ],
@@ -413,7 +413,7 @@ class _ListingDetailScreenState extends State<ListingDetailScreen> {
                             Expanded(
                               child: Text(
                                 _range.start == null ? 'انتخاب بازه تاریخ اجاره (تقویم شمسی)' : jalaliRangeLabel(_range),
-                                style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: _range.start == null ? scheme.onSurfaceVariant : scheme.onSurface),
+                                style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: _range.start == null ? scheme.onSurfaceVariant : scheme.onSurface),
                               ),
                             ),
                             const Icon(Icons.edit_calendar_outlined, size: 19),
@@ -442,7 +442,7 @@ class _ListingDetailScreenState extends State<ListingDetailScreen> {
                     if (listing.description.isNotEmpty) ...[
                       const _SectionTitle(icon: Icons.subject_outlined, title: 'توضیحات'),
                       const SizedBox(height: 4),
-                      Text(listing.description, style: const TextStyle(fontSize: 13, height: 2)),
+                      Text(listing.description, style: const TextStyle(fontSize: 15, height: 2)),
                       const SizedBox(height: 14),
                     ],
                     if (listing.specs.isNotEmpty || listing.brand != null || listing.model != null) ...[
@@ -477,7 +477,7 @@ class _ListingDetailScreenState extends State<ListingDetailScreen> {
                       const SizedBox(height: 8),
                       RouteLinksRow(lat: listing.lat!, lng: listing.lng!),
                     ] else
-                      Text('موقعیت مکانی برای این آگهی ثبت نشده است.', style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
+                      Text('موقعیت مکانی برای این آگهی ثبت نشده است.', style: TextStyle(fontSize: 14, color: scheme.onSurfaceVariant)),
                     const SizedBox(height: 16),
                     // ---------- نظرات ----------
                     Row(
@@ -489,13 +489,13 @@ class _ListingDetailScreenState extends State<ListingDetailScreen> {
                     if (_reviewsLoading)
                       const Padding(padding: EdgeInsets.all(12), child: Center(child: CircularProgressIndicator()))
                     else if (_reviews.isEmpty)
-                      Text('هنوز نظری ثبت نشده است.', style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant))
+                      Text('هنوز نظری ثبت نشده است.', style: TextStyle(fontSize: 14, color: scheme.onSurfaceVariant))
                     else
                       ..._reviews.map((review) => ListTile(
                             contentPadding: EdgeInsets.zero,
                             leading: AvatarInitial(name: review.authorName, radius: 17),
-                            title: Row(children: [Text(review.authorName, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)), const SizedBox(width: 6), RatingStars(rating: review.rating, starSize: 12)]),
-                            subtitle: Text(review.comment, style: const TextStyle(fontSize: 12, height: 1.8)),
+                            title: Row(children: [Text(review.authorName, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700)), const SizedBox(width: 6), RatingStars(rating: review.rating, starSize: 12)]),
+                            subtitle: Text(review.comment, style: const TextStyle(fontSize: 14, height: 1.8)),
                           )),
                     const SizedBox(height: 110), // فاصله برای دکمه ثابت پایین
                   ],
@@ -522,8 +522,8 @@ class _ListingDetailScreenState extends State<ListingDetailScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(_nightlyPrice != null ? '${formatToman(_nightlyPrice)} / شب' : 'قیمت توافقی',
-                        style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: scheme.primary)),
-                    Text('ودیعه: ${formatToman(listing.deposit)}', style: TextStyle(fontSize: 10.5, color: scheme.onSurfaceVariant)),
+                        style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: scheme.primary)),
+                    Text('ودیعه: ${formatToman(listing.deposit)}', style: TextStyle(fontSize: 12.5, color: scheme.onSurfaceVariant)),
                   ],
                 ),
               ),
@@ -576,8 +576,8 @@ class _ListingDetailScreenState extends State<ListingDetailScreen> {
       padding: const EdgeInsets.symmetric(vertical: 3),
       child: Row(
         children: [
-          Expanded(child: Text(label, style: TextStyle(fontSize: 12, color: bold ? null : Colors.grey.shade600, height: 1.6))),
-          Text('${formatToman(value)}$suffix', style: TextStyle(fontSize: bold ? 14 : 12, fontWeight: bold ? FontWeight.w800 : FontWeight.w600, color: bold ? const Color(0xFF0F766E) : null)),
+          Expanded(child: Text(label, style: TextStyle(fontSize: 14, color: bold ? null : Colors.grey.shade600, height: 1.6))),
+          Text('${formatToman(value)}$suffix', style: TextStyle(fontSize: bold ? 16 : 14, fontWeight: bold ? FontWeight.w800 : FontWeight.w600, color: bold ? const Color(0xFF0F766E) : null)),
         ],
       ),
     );
@@ -586,7 +586,7 @@ class _ListingDetailScreenState extends State<ListingDetailScreen> {
   Widget _specChip(String key, String value) => Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
         decoration: BoxDecoration(color: Theme.of(context).colorScheme.surfaceContainerHighest.withValues(alpha: 0.45), borderRadius: BorderRadius.circular(10)),
-        child: Text('$key: $value', style: const TextStyle(fontSize: 11)),
+        child: Text('$key: $value', style: const TextStyle(fontSize: 13)),
       );
 
   Widget _policyRow(IconData icon, String label, String value) => Padding(
@@ -599,7 +599,7 @@ class _ListingDetailScreenState extends State<ListingDetailScreen> {
             Expanded(
               child: RichText(
                 text: TextSpan(
-                  style: TextStyle(fontSize: 12, height: 1.8, color: Theme.of(context).colorScheme.onSurface),
+                  style: TextStyle(fontSize: 14, height: 1.8, color: Theme.of(context).colorScheme.onSurface),
                   children: [TextSpan(text: '$label: ', style: const TextStyle(fontWeight: FontWeight.w700)), TextSpan(text: value)],
                 ),
               ),
@@ -620,7 +620,7 @@ class _SectionTitle extends StatelessWidget {
       children: [
         Icon(icon, size: 18, color: const Color(0xFF0F766E)),
         const SizedBox(width: 6),
-        Text(title, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
+        Text(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
       ],
     );
   }

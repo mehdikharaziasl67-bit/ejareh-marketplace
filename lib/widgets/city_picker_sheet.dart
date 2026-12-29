@@ -115,7 +115,7 @@ class _CityPickerSheetState extends State<_CityPickerSheet> {
               color: checked ? scheme.primary : scheme.onSurfaceVariant.withValues(alpha: 0.6),
             ),
             const SizedBox(width: 12),
-            Text(name, style: const TextStyle(fontSize: 14)),
+            Text(name, style: const TextStyle(fontSize: 16)),
           ],
         ),
       ),
@@ -135,7 +135,7 @@ class _CityPickerSheetState extends State<_CityPickerSheet> {
             Text(
               city,
               style: TextStyle(
-                fontSize: 12,
+                fontSize: 14,
                 fontWeight: FontWeight.w600,
                 color: scheme.onPrimaryContainer,
               ),
@@ -185,7 +185,7 @@ class _CityPickerSheetState extends State<_CityPickerSheet> {
                       children: [
                         Expanded(
                           child: Text(prov.name,
-                              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+                              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
                         ),
                         Icon(
                           open ? Icons.expand_more : Icons.chevron_left,
@@ -234,7 +234,7 @@ class _CityPickerSheetState extends State<_CityPickerSheet> {
               child: Row(
                 children: [
                   const Text('انتخاب شهر',
-                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+                      style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
                   const Spacer(),
                   InkWell(
                     onTap: () => setState(_draft.clear),
@@ -248,7 +248,7 @@ class _CityPickerSheetState extends State<_CityPickerSheet> {
                       child: Text(
                         'حذف همه',
                         style: TextStyle(
-                          fontSize: 12,
+                          fontSize: 14,
                           fontWeight: FontWeight.w700,
                           color: scheme.onErrorContainer,
                         ),
@@ -278,14 +278,14 @@ class _CityPickerSheetState extends State<_CityPickerSheet> {
                     child: Text(
                       'لیست شهرها',
                       style: TextStyle(
-                          fontSize: 14, fontWeight: FontWeight.w700, color: scheme.primary),
+                          fontSize: 16, fontWeight: FontWeight.w700, color: scheme.primary),
                     ),
                   ),
                   const SizedBox(width: 20),
                   Text(
                     'نقشه (به‌زودی)',
                     style: TextStyle(
-                      fontSize: 14,
+                      fontSize: 16,
                       color: scheme.onSurfaceVariant.withValues(alpha: 0.5),
                     ),
                   ),
@@ -349,7 +349,7 @@ class _CityPickerSheetState extends State<_CityPickerSheet> {
                           const Padding(
                             padding: EdgeInsets.only(top: 4, bottom: 4),
                             child: Text('انتخاب‌های قبلی',
-                                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
+                                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
                           ),
                           ..._recents.map((n) => _cityRow(n, scheme)),
                           const SizedBox(height: 8),
@@ -357,7 +357,7 @@ class _CityPickerSheetState extends State<_CityPickerSheet> {
                         const Padding(
                           padding: EdgeInsets.only(top: 8, bottom: 2),
                           child: Text('همه شهرها',
-                              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
+                              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
                         ),
                         InkWell(
                           onTap: () => _toggleNames(allNames),
@@ -374,7 +374,7 @@ class _CityPickerSheetState extends State<_CityPickerSheet> {
                                 _triIcon(_triState(allNames), scheme),
                                 const SizedBox(width: 12),
                                 const Text('کل ایران',
-                                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+                                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
                               ],
                             ),
                           ),

@@ -39,7 +39,7 @@ class EjarehTheme {
         elevation: 0,
         scrolledUnderElevation: 0.5,
         centerTitle: true,
-        titleTextStyle: TextStyle(fontFamily: 'Vazirmatn', fontWeight: FontWeight.w700, fontSize: 18, color: Color(0xFF0F172A)),
+        titleTextStyle: TextStyle(fontFamily: 'Vazirmatn', fontWeight: FontWeight.w700, fontSize: 20, color: Color(0xFF0F172A)),
       ),
       cardTheme: CardThemeData(
         color: Colors.white,
@@ -54,7 +54,7 @@ class EjarehTheme {
         backgroundColor: const Color(0xFFF1F5F9),
         selectedColor: const Color(0xFF0F766E),
         secondarySelectedColor: const Color(0xFF0F766E),
-        labelStyle: const TextStyle(fontFamily: 'Vazirmatn', fontSize: 12),
+        labelStyle: const TextStyle(fontFamily: 'Vazirmatn', fontSize: 14),
         side: BorderSide.none,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
       ),
@@ -72,7 +72,7 @@ class EjarehTheme {
         backgroundColor: Colors.white,
         indicatorColor: const Color(0xFFCCFBF1),
         labelTextStyle: WidgetStateProperty.all(
-          const TextStyle(fontFamily: 'Vazirmatn', fontSize: 11),
+          const TextStyle(fontFamily: 'Vazirmatn', fontSize: 13),
         ),
       ),
       dividerTheme: const DividerThemeData(color: Color(0xFFE2E8F0), thickness: 1),
@@ -107,7 +107,7 @@ class EjarehTheme {
         foregroundColor: Color(0xFFF1F5F9),
         elevation: 0,
         centerTitle: true,
-        titleTextStyle: TextStyle(fontFamily: 'Vazirmatn', fontWeight: FontWeight.w700, fontSize: 18, color: Color(0xFFF1F5F9)),
+        titleTextStyle: TextStyle(fontFamily: 'Vazirmatn', fontWeight: FontWeight.w700, fontSize: 20, color: Color(0xFFF1F5F9)),
       ),
       cardTheme: CardThemeData(
         color: darkSurface,
@@ -121,7 +121,7 @@ class EjarehTheme {
       chipTheme: ChipThemeData(
         backgroundColor: const Color(0xFF1F2937),
         selectedColor: const Color(0xFF14B8A6),
-        labelStyle: const TextStyle(fontFamily: 'Vazirmatn', fontSize: 12, color: Color(0xFFE2E8F0)),
+        labelStyle: const TextStyle(fontFamily: 'Vazirmatn', fontSize: 14, color: Color(0xFFE2E8F0)),
         side: BorderSide.none,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
       ),
@@ -139,7 +139,7 @@ class EjarehTheme {
         backgroundColor: darkSurface,
         indicatorColor: const Color(0xFF134E4A),
         labelTextStyle: WidgetStateProperty.all(
-          const TextStyle(fontFamily: 'Vazirmatn', fontSize: 11, color: Color(0xFFE2E8F0)),
+          const TextStyle(fontFamily: 'Vazirmatn', fontSize: 13, color: Color(0xFFE2E8F0)),
         ),
       ),
       dividerTheme: const DividerThemeData(color: Color(0xFF1F2937), thickness: 1),
@@ -154,30 +154,31 @@ class EjarehTheme {
 
   /// فونت و مقیاس سایز دقیقاً هم‌تراز سایت وب: Vazirmatn (وزن‌های ۴۰۰ تا ۸۰۰)
   /// با اندازه و ارتفاع خط مقیاس Tailwind وب (xs=۱۲، sm=۱۴، base=۱۶، lg=۱۸، xl=۲۰، 2xl=۲۴، 3xl=۳۰)
+  /// همه اندازه‌ها برای خوانایی ۲ واحد بزرگ‌تر از مقیاس وب هستند
   static TextTheme _textTheme(ColorScheme scheme) => TextTheme(
-        displayLarge: TextStyle(fontFamily: 'Vazirmatn', fontSize: 30, height: 1.2, fontWeight: FontWeight.w800, color: scheme.onSurface),
-        displayMedium: TextStyle(fontFamily: 'Vazirmatn', fontSize: 24, height: 1.33, fontWeight: FontWeight.w800, color: scheme.onSurface),
-        displaySmall: TextStyle(fontFamily: 'Vazirmatn', fontSize: 20, height: 1.4, fontWeight: FontWeight.w700, color: scheme.onSurface),
-        headlineLarge: TextStyle(fontFamily: 'Vazirmatn', fontSize: 30, height: 1.2, fontWeight: FontWeight.w800, color: scheme.onSurface),
-        headlineMedium: TextStyle(fontFamily: 'Vazirmatn', fontSize: 24, height: 1.33, fontWeight: FontWeight.w800, color: scheme.onSurface),
-        headlineSmall: TextStyle(fontFamily: 'Vazirmatn', fontSize: 20, height: 1.4, fontWeight: FontWeight.w700, color: scheme.onSurface),
-        titleLarge: TextStyle(fontFamily: 'Vazirmatn', fontSize: 18, height: 1.55, fontWeight: FontWeight.w700, color: scheme.onSurface),
-        titleMedium: TextStyle(fontFamily: 'Vazirmatn', fontSize: 16, height: 1.5, fontWeight: FontWeight.w600, color: scheme.onSurface),
-        titleSmall: TextStyle(fontFamily: 'Vazirmatn', fontSize: 14, height: 1.43, fontWeight: FontWeight.w600, color: scheme.onSurface),
-        bodyLarge: TextStyle(fontFamily: 'Vazirmatn', fontSize: 16, height: 1.5, color: scheme.onSurface),
-        bodyMedium: TextStyle(fontFamily: 'Vazirmatn', fontSize: 14, height: 1.43, color: scheme.onSurface),
-        bodySmall: TextStyle(fontFamily: 'Vazirmatn', fontSize: 12, height: 1.33, color: scheme.onSurfaceVariant),
-        labelLarge: const TextStyle(fontFamily: 'Vazirmatn', fontSize: 14, height: 1.43, fontWeight: FontWeight.w600),
-        labelMedium: const TextStyle(fontFamily: 'Vazirmatn', fontSize: 12, height: 1.33, fontWeight: FontWeight.w500),
-        labelSmall: const TextStyle(fontFamily: 'Vazirmatn', fontSize: 11, height: 1.45, fontWeight: FontWeight.w500),
+        displayLarge: TextStyle(fontFamily: 'Vazirmatn', fontSize: 32, height: 1.2, fontWeight: FontWeight.w800, color: scheme.onSurface),
+        displayMedium: TextStyle(fontFamily: 'Vazirmatn', fontSize: 26, height: 1.33, fontWeight: FontWeight.w800, color: scheme.onSurface),
+        displaySmall: TextStyle(fontFamily: 'Vazirmatn', fontSize: 22, height: 1.4, fontWeight: FontWeight.w700, color: scheme.onSurface),
+        headlineLarge: TextStyle(fontFamily: 'Vazirmatn', fontSize: 32, height: 1.2, fontWeight: FontWeight.w800, color: scheme.onSurface),
+        headlineMedium: TextStyle(fontFamily: 'Vazirmatn', fontSize: 26, height: 1.33, fontWeight: FontWeight.w800, color: scheme.onSurface),
+        headlineSmall: TextStyle(fontFamily: 'Vazirmatn', fontSize: 22, height: 1.4, fontWeight: FontWeight.w700, color: scheme.onSurface),
+        titleLarge: TextStyle(fontFamily: 'Vazirmatn', fontSize: 20, height: 1.55, fontWeight: FontWeight.w700, color: scheme.onSurface),
+        titleMedium: TextStyle(fontFamily: 'Vazirmatn', fontSize: 18, height: 1.5, fontWeight: FontWeight.w600, color: scheme.onSurface),
+        titleSmall: TextStyle(fontFamily: 'Vazirmatn', fontSize: 16, height: 1.43, fontWeight: FontWeight.w600, color: scheme.onSurface),
+        bodyLarge: TextStyle(fontFamily: 'Vazirmatn', fontSize: 18, height: 1.5, color: scheme.onSurface),
+        bodyMedium: TextStyle(fontFamily: 'Vazirmatn', fontSize: 16, height: 1.43, color: scheme.onSurface),
+        bodySmall: TextStyle(fontFamily: 'Vazirmatn', fontSize: 14, height: 1.33, color: scheme.onSurfaceVariant),
+        labelLarge: const TextStyle(fontFamily: 'Vazirmatn', fontSize: 16, height: 1.43, fontWeight: FontWeight.w600),
+        labelMedium: const TextStyle(fontFamily: 'Vazirmatn', fontSize: 14, height: 1.33, fontWeight: FontWeight.w500),
+        labelSmall: const TextStyle(fontFamily: 'Vazirmatn', fontSize: 13, height: 1.45, fontWeight: FontWeight.w500),
       );
 
   static InputDecorationTheme _inputTheme(ColorScheme scheme, Color borderColor, Color fill) =>
       InputDecorationTheme(
         filled: true,
         fillColor: fill,
-        hintStyle: TextStyle(fontFamily: 'Vazirmatn', color: scheme.onSurfaceVariant, fontSize: 14),
-        labelStyle: TextStyle(fontFamily: 'Vazirmatn', color: scheme.onSurfaceVariant, fontSize: 14),
+        hintStyle: TextStyle(fontFamily: 'Vazirmatn', color: scheme.onSurfaceVariant, fontSize: 16),
+        labelStyle: TextStyle(fontFamily: 'Vazirmatn', color: scheme.onSurfaceVariant, fontSize: 16),
         contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
@@ -201,7 +202,7 @@ class EjarehTheme {
         style: FilledButton.styleFrom(
           minimumSize: const Size.fromHeight(52),
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-          textStyle: const TextStyle(fontFamily: 'Vazirmatn', fontWeight: FontWeight.w700, fontSize: 15),
+          textStyle: const TextStyle(fontFamily: 'Vazirmatn', fontWeight: FontWeight.w700, fontSize: 17),
         ),
       );
 

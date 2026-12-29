@@ -52,16 +52,16 @@ class _Step4PricingState extends State<Step4Pricing> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
       children: [
-        const Text('قیمت و ودیعه', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+        const Text('قیمت و ودیعه', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
         const SizedBox(height: 2),
-        Text('قیمت‌ها را وارد کنید؛ اعداد با ارقام فارسی نمایش داده می‌شوند.', style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
+        Text('قیمت‌ها را وارد کنید؛ اعداد با ارقام فارسی نمایش داده می‌شوند.', style: TextStyle(fontSize: 14, color: scheme.onSurfaceVariant)),
         const SizedBox(height: 12),
 
         if (isRealEstate) ...[
           Card(
             child: SwitchListTile(
-              title: const Text('اجاره بلندمدت املاک', style: TextStyle(fontSize: 13.5)),
-              subtitle: const Text('اجاره ماهانه/سالانه به جای اجاره روزانه اقلام مصرفی', style: TextStyle(fontSize: 10.5)),
+              title: const Text('اجاره بلندمدت املاک', style: TextStyle(fontSize: 15.5)),
+              subtitle: const Text('اجاره ماهانه/سالانه به جای اجاره روزانه اقلام مصرفی', style: TextStyle(fontSize: 12.5)),
               value: w.isLongTerm,
               onChanged: w.setLongTerm,
               secondary: const Icon(Icons.home_work_outlined),
@@ -127,7 +127,7 @@ class _Step4PricingState extends State<Step4Pricing> {
                 children: [
                   Icon(Icons.receipt_long_outlined, size: 18, color: scheme.primary),
                   const SizedBox(width: 6),
-                  const Text('پیش‌نمایش هزینه ثبت آگهی', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
+                  const Text('پیش‌نمایش هزینه ثبت آگهی', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
                 ],
               ),
               const SizedBox(height: 8),
@@ -138,7 +138,7 @@ class _Step4PricingState extends State<Step4Pricing> {
               const SizedBox(height: 6),
               Text(
                 'پس از ثبت، آگهی بین ۱ تا ۲۴ ساعت بررسی می‌شود و پس از تایید مدیر، در سایت نمایش داده می‌شود.',
-                style: TextStyle(fontSize: 10.5, color: scheme.onSurfaceVariant, height: 1.8),
+                style: TextStyle(fontSize: 12.5, color: scheme.onSurfaceVariant, height: 1.8),
               ),
             ],
           ),
@@ -152,8 +152,8 @@ class _Step4PricingState extends State<Step4Pricing> {
       padding: const EdgeInsets.symmetric(vertical: 3),
       child: Row(
         children: [
-          Expanded(child: Text(label, style: TextStyle(fontSize: 11.5, color: bold ? null : null))),
-          Text(value, style: TextStyle(fontSize: 11.5, fontWeight: bold ? FontWeight.w800 : FontWeight.w600, color: bold ? const Color(0xFF0F766E) : null)),
+          Expanded(child: Text(label, style: TextStyle(fontSize: 13.5, color: bold ? null : null))),
+          Text(value, style: TextStyle(fontSize: 13.5, fontWeight: bold ? FontWeight.w800 : FontWeight.w600, color: bold ? const Color(0xFF0F766E) : null)),
         ],
       ),
     );

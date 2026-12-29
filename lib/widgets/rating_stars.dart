@@ -25,7 +25,7 @@ class RatingStars extends StatelessWidget {
         const SizedBox(width: 4),
         Text(
           count == null ? rating.toStringAsFixed(1) : '${rating.toStringAsFixed(1)} (${count!} نظر)',
-          style: TextStyle(fontSize: 11, color: Theme.of(context).colorScheme.onSurfaceVariant),
+          style: TextStyle(fontSize: 13, color: Theme.of(context).colorScheme.onSurfaceVariant),
         ),
       ],
     );

@@ -105,11 +105,11 @@ class _MainShellState extends State<MainShell> {
           children: [
             Badge(
               isLabelVisible: badge > 0,
-              label: Text(badge > 99 ? '۹۹+' : badge.toString(), style: const TextStyle(fontSize: 9)),
+              label: Text(badge > 99 ? '۹۹+' : badge.toString(), style: const TextStyle(fontSize: 11)),
               child: Icon(selected ? filled : outline, color: color, size: 23),
             ),
             const SizedBox(height: 2),
-            Text(label, style: TextStyle(fontSize: 10, color: color, fontWeight: selected ? FontWeight.w700 : FontWeight.w400)),
+            Text(label, style: TextStyle(fontSize: 12, color: color, fontWeight: selected ? FontWeight.w700 : FontWeight.w400)),
           ],
         ),
       ),

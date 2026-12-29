@@ -47,14 +47,14 @@ class EmptyState extends StatelessWidget {
                     Text(
                       title,
                       textAlign: TextAlign.center,
-                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                      style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
                     ),
                     if (subtitle != null) ...[
                       const SizedBox(height: 6),
                       Text(
                         subtitle!,
                         textAlign: TextAlign.center,
-                        style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant, height: 1.7),
+                        style: TextStyle(fontSize: 15, color: scheme.onSurfaceVariant, height: 1.7),
                       ),
                     ],
                     if (actionLabel != null && onAction != null) ...[

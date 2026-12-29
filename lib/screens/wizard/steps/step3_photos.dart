@@ -40,10 +40,10 @@ class Step3Photos extends StatelessWidget {
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
       children: [
-        const Text('تصاویر آگهی', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+        const Text('تصاویر آگهی', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
         const SizedBox(height: 4),
         Text('تا ${toPersianDigits(WizardProvider.maxPhotos.toString())} تصویر (فشرده‌سازی خودکار JPEG) — تصویر اول «کاور» آگهی است.',
-            style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
+            style: TextStyle(fontSize: 14, color: scheme.onSurfaceVariant)),
         const SizedBox(height: 14),
         Row(
           children: [
@@ -116,7 +116,7 @@ class Step3Photos extends StatelessWidget {
                       child: Container(
                         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                         decoration: BoxDecoration(color: scheme.primary.withValues(alpha: 0.9), borderRadius: BorderRadius.circular(6)),
-                        child: const Text('کاور', style: TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.w700)),
+                        child: const Text('کاور', style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700)),
                       ),
                     ),
                   Positioned(
@@ -141,8 +141,8 @@ class Step3Photos extends StatelessWidget {
         const SizedBox(height: 16),
         Card(
           child: SwitchListTile(
-            title: const Text('افزودن ویدیو معرفی (اختیاری)', style: TextStyle(fontSize: 13)),
-            subtitle: const Text('ویدیو کوتاه ۳۰ تا ۶۰ ثانیه‌ای؛ آپلود مستقیم ویدیو در نسخه‌ی بعدی فعال می‌شود.', style: TextStyle(fontSize: 10.5)),
+            title: const Text('افزودن ویدیو معرفی (اختیاری)', style: TextStyle(fontSize: 15)),
+            subtitle: const Text('ویدیو کوتاه ۳۰ تا ۶۰ ثانیه‌ای؛ آپلود مستقیم ویدیو در نسخه‌ی بعدی فعال می‌شود.', style: TextStyle(fontSize: 12.5)),
             value: w.videoEnabled,
             onChanged: w.setVideoEnabled,
             secondary: const Icon(Icons.videocam_outlined),

@@ -26,7 +26,7 @@ class ErrorView extends StatelessWidget {
                   children: [
                     Icon(Icons.cloud_off_outlined, size: 46, color: scheme.error),
                     const SizedBox(height: 14),
-                    Text(message, textAlign: TextAlign.center, style: const TextStyle(fontSize: 14, height: 1.8)),
+                    Text(message, textAlign: TextAlign.center, style: const TextStyle(fontSize: 16, height: 1.8)),
                     if (onRetry != null) ...[
                       const SizedBox(height: 16),
                       OutlinedButton.icon(

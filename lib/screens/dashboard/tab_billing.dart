@@ -75,7 +75,7 @@ class _TabBillingState extends State<TabBilling> {
               child: ListTile(
                 leading: const Icon(Icons.local_offer_outlined, color: Color(0xFF0F766E)),
                 title: Text(code, textDirection: TextDirection.ltr, style: const TextStyle(fontWeight: FontWeight.w800, letterSpacing: 1)),
-                subtitle: percent != null ? Text('٪${toPersianDigits(percent.toString())} تخفیف', style: const TextStyle(fontSize: 11)) : null,
+                subtitle: percent != null ? Text('٪${toPersianDigits(percent.toString())} تخفیف', style: const TextStyle(fontSize: 13)) : null,
                 trailing: IconButton(
                   icon: const Icon(Icons.copy_outlined, size: 18),
                   onPressed: () {
@@ -97,9 +97,9 @@ class _TabBillingState extends State<TabBilling> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(label, style: const TextStyle(fontSize: 10.5)),
+          Text(label, style: const TextStyle(fontSize: 12.5)),
           const SizedBox(height: 4),
-          Text(value, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900, color: color)),
+          Text(value, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: color)),
         ],
       ),
     );

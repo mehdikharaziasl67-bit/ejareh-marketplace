@@ -147,13 +147,13 @@ class _LoginScreenState extends State<LoginScreen> {
                   gradient: LinearGradient(colors: [scheme.primary, const Color(0xFF2DD4BF)]),
                   borderRadius: BorderRadius.circular(26),
                 ),
-                child: const Text('اجاره', style: TextStyle(fontSize: 30, fontWeight: FontWeight.w900, color: Colors.white)),
+                child: const Text('اجاره', style: TextStyle(fontSize: 32, fontWeight: FontWeight.w900, color: Colors.white)),
               ),
               const SizedBox(height: 18),
               Text(
                 _otpSent ? 'کد تایید را وارد کنید' : 'ورود / ثبت‌نام در اجاره',
                 textAlign: TextAlign.center,
-                style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+                style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
               ),
               const SizedBox(height: 6),
               Text(
@@ -161,7 +161,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     ? 'کد ۶ رقمی پیامک‌شده به ${toPersianDigits(_phone)} را وارد کنید.'
                     : 'با شماره موبایل ایرانی خود وارد شوید؛ نیازی به رمز عبور ندارید.',
                 textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 12.5, color: scheme.onSurfaceVariant, height: 1.8),
+                style: TextStyle(fontSize: 14.5, color: scheme.onSurfaceVariant, height: 1.8),
               ),
               const SizedBox(height: 26),
 
@@ -194,7 +194,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     FilteringTextInputFormatter.allow(RegExp(r'[0-9۰-۹٠-٩]')),
                     LengthLimitingTextInputFormatter(6),
                   ],
-                  style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w800, letterSpacing: 10),
+                  style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w800, letterSpacing: 10),
                   decoration: const InputDecoration(
                     labelText: 'کد یک‌بارمصرف',
                     counterText: '',
@@ -211,7 +211,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     color: scheme.errorContainer.withValues(alpha: 0.7),
                     borderRadius: BorderRadius.circular(12),
                   ),
-                  child: Text(_error!, style: TextStyle(fontSize: 12, color: scheme.onErrorContainer, height: 1.7)),
+                  child: Text(_error!, style: TextStyle(fontSize: 14, color: scheme.onErrorContainer, height: 1.7)),
                 ),
               ],
               const SizedBox(height: 18),
@@ -234,7 +234,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     const SizedBox(width: 12),
                     _cooldown > 0
                         ? Text('ارسال مجدد تا ${toPersianDigits(_cooldown.toString())} ثانیه دیگر',
-                            style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant))
+                            style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant))
                         : TextButton(onPressed: _requestOtp, child: const Text('ارسال مجدد کد')),
                   ],
                 ),
@@ -254,19 +254,19 @@ class _LoginScreenState extends State<LoginScreen> {
                       const Text(
                         'حالت دمو / تست آفلاین فعال است',
                         textAlign: TextAlign.center,
-                        style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800),
+                        style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800),
                       ),
                       const SizedBox(height: 6),
                       Text(
                         'برای تست سریع بدون بک‌اند، از دکمه‌های زیر استفاده کنید یا شماره ۰۹۱۲۰۰۰۰۰۰۰ و کد ${toPersianDigits(DemoDataStore.demoOtpCode)} را وارد کنید.',
                         textAlign: TextAlign.center,
-                        style: TextStyle(fontSize: 11, height: 1.8, color: scheme.onSurfaceVariant),
+                        style: TextStyle(fontSize: 13, height: 1.8, color: scheme.onSurfaceVariant),
                       ),
                       const SizedBox(height: 10),
                       FilledButton.tonalIcon(
                         onPressed: _busy ? null : () => context.read<AuthProvider>().loginDemo(),
                         icon: const Icon(Icons.play_circle_outline_rounded, size: 18),
-                        label: const Text('ورود آزمایشی به عنوان کاربر', style: TextStyle(fontSize: 12)),
+                        label: const Text('ورود آزمایشی به عنوان کاربر', style: TextStyle(fontSize: 14)),
                       ),
                     ],
                   ),
@@ -289,24 +289,24 @@ class _LoginScreenState extends State<LoginScreen> {
                 alignment: WrapAlignment.center,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  Text('با ورود به اجاره، ', style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant)),
+                  Text('با ورود به اجاره، ', style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant)),
                   InkWell(
                     onTap: () => Navigator.of(context).push(
                       MaterialPageRoute(builder: (_) => const PrivacyPolicyScreen()),
                     ),
                     child: Text(
                       '«قوانین و حریم خصوصی»',
-                      style: TextStyle(fontSize: 11, color: scheme.primary, fontWeight: FontWeight.w700),
+                      style: TextStyle(fontSize: 13, color: scheme.primary, fontWeight: FontWeight.w700),
                     ),
                   ),
-                  Text(' را می‌پذیرید.', style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant)),
+                  Text(' را می‌پذیرید.', style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant)),
                 ],
               ),
               const SizedBox(height: 8),
               Text(
                 'کمیسیون اجاره‌گیرنده: ۰٪ — مالکان احرازهویت‌شده — شرایط شفاف',
                 textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 10.5, color: scheme.onSurfaceVariant, height: 1.8),
+                style: TextStyle(fontSize: 12.5, color: scheme.onSurfaceVariant, height: 1.8),
               ),
             ],
           ),

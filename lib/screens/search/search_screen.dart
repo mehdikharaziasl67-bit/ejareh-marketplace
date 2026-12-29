@@ -130,7 +130,7 @@ class _SearchScreenState extends State<SearchScreen> {
                                 market.filters.activeFilterCount > 0
                                     ? '${toPersianDigits(market.filters.activeFilterCount.toString())} فیلتر'
                                     : 'فیلتر',
-                                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: scheme.onSurface),
+                                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: scheme.onSurface),
                               ),
                             ],
                           ),
@@ -217,7 +217,7 @@ class _SearchScreenState extends State<SearchScreen> {
               children: [
                 Text(
                   '${toPersianDigits(results.length.toString())} آگهی',
-                  style: TextStyle(fontSize: 13.5, color: scheme.onSurface, fontWeight: FontWeight.w800),
+                  style: TextStyle(fontSize: 15.5, color: scheme.onSurface, fontWeight: FontWeight.w800),
                 ),
                 const Spacer(),
                 PopupMenuButton<MarketplaceSort>(
@@ -227,7 +227,7 @@ class _SearchScreenState extends State<SearchScreen> {
                       .toList(),
                   child: Row(
                     children: [
-                      Text(marketplaceSortLabel(market.filters.sort), style: TextStyle(fontSize: 13.5, color: scheme.primary, fontWeight: FontWeight.w700)),
+                      Text(marketplaceSortLabel(market.filters.sort), style: TextStyle(fontSize: 15.5, color: scheme.primary, fontWeight: FontWeight.w700)),
                       Icon(Icons.arrow_drop_down, color: scheme.primary),
                     ],
                   ),
@@ -266,7 +266,7 @@ class _SearchScreenState extends State<SearchScreen> {
                                       children: [
                                         Text(
                                           'صفحه ${toPersianDigits(market.currentPage.toString())} از ${toPersianDigits(market.totalPages.toString())}',
-                                          style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+                                          style: TextStyle(fontSize: 14, color: scheme.onSurfaceVariant),
                                         ),
                                         const SizedBox(height: 10),
                                         if (market.loadingMore)
@@ -319,7 +319,7 @@ class _QuickChip extends StatelessWidget {
       padding: const EdgeInsets.only(left: 8),
       child: FilterChip(
         avatar: Icon(icon, size: 15, color: selected ? scheme.onSecondaryContainer : scheme.onSurfaceVariant),
-        label: Text(label, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+        label: Text(label, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
         selected: selected,
         showCheckmark: false,
         visualDensity: VisualDensity.compact,
@@ -359,7 +359,7 @@ class _ActiveChip extends StatelessWidget {
             ],
             Text(
               label,
-              style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: scheme.onPrimaryContainer),
+              style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600, color: scheme.onPrimaryContainer),
             ),
             const SizedBox(width: 4),
             InkWell(
@@ -499,7 +499,7 @@ class _FilterSheetState extends State<_FilterSheet> {
               children: presets.map((opt) {
                 final selected = ctrl.text.trim() == opt;
                 return ChoiceChip(
-                  label: Text(opt, style: const TextStyle(fontSize: 11.5)),
+                  label: Text(opt, style: const TextStyle(fontSize: 13.5)),
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                   selected: selected,
                   onSelected: (v) => setState(() => ctrl.text = v ? opt : ''),
@@ -524,7 +524,7 @@ class _FilterSheetState extends State<_FilterSheet> {
           children: [
             Row(
               children: [
-                const Text('فیلتر جستجو', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+                const Text('فیلتر جستجو', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800)),
                 const Spacer(),
                 TextButton(onPressed: () { market.clearFilters(); Navigator.pop(context); }, child: const Text('پاک‌کردن همه')),
               ],
@@ -551,7 +551,7 @@ class _FilterSheetState extends State<_FilterSheet> {
                 final cat = kCategories[key]!;
                 final selected = market.filters.categorySlug == cat.slug;
                 return ChoiceChip(
-                  label: Text(cat.title, style: const TextStyle(fontSize: 11)),
+                  label: Text(cat.title, style: const TextStyle(fontSize: 13)),
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                   selected: selected,
                   onSelected: (v) {
@@ -570,7 +570,7 @@ class _FilterSheetState extends State<_FilterSheet> {
                 runSpacing: 6,
                 children: infoForSlug(market.filters.categorySlug).subcategories.map((sub) {
                   return ChoiceChip(
-                    label: Text(sub, style: const TextStyle(fontSize: 11.5)),
+                    label: Text(sub, style: const TextStyle(fontSize: 13.5)),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                     selected: market.filters.subcategory == sub,
                     onSelected: (v) => market.setSubcategory(v ? sub : null),
@@ -590,8 +590,8 @@ class _FilterSheetState extends State<_FilterSheet> {
             ListTile(
               contentPadding: EdgeInsets.zero,
               leading: const Icon(Icons.location_city_outlined),
-              title: Text(citySelectionLabel(_cities), style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700)),
-              subtitle: const Text('شهرهای همسایه تا ۱۰۰ کیلومتری هم نمایش داده می‌شوند.', style: TextStyle(fontSize: 10.5)),
+              title: Text(citySelectionLabel(_cities), style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700)),
+              subtitle: const Text('شهرهای همسایه تا ۱۰۰ کیلومتری هم نمایش داده می‌شوند.', style: TextStyle(fontSize: 12.5)),
               trailing: const Icon(Icons.chevron_left),
               onTap: _pickCities,
             ),
@@ -616,8 +616,8 @@ class _FilterSheetState extends State<_FilterSheet> {
               initialValue: _condition,
               decoration: const InputDecoration(labelText: 'وضعیت', isDense: true),
               items: [
-                const DropdownMenuItem<String>(value: null, child: Text('همه وضعیت‌ها', style: TextStyle(fontSize: 12))),
-                ...kConditions.map((c) => DropdownMenuItem<String>(value: c, child: Text(c, style: const TextStyle(fontSize: 12)))),
+                const DropdownMenuItem<String>(value: null, child: Text('همه وضعیت‌ها', style: TextStyle(fontSize: 14))),
+                ...kConditions.map((c) => DropdownMenuItem<String>(value: c, child: Text(c, style: const TextStyle(fontSize: 14)))),
               ],
               onChanged: (v) => setState(() => _condition = v),
             ),
@@ -628,7 +628,7 @@ class _FilterSheetState extends State<_FilterSheet> {
               contentPadding: EdgeInsets.zero,
               leading: const Icon(Icons.calendar_today_outlined),
               title: Text(_availableDate == null ? 'انتخاب تاریخ شمسی' : _availableDateLabel(_availableDate!)),
-              subtitle: _availableDate == null ? null : const Text('آگهی‌های آزاد در این تاریخ نمایش داده می‌شوند.', style: TextStyle(fontSize: 10.5)),
+              subtitle: _availableDate == null ? null : const Text('آگهی‌های آزاد در این تاریخ نمایش داده می‌شوند.', style: TextStyle(fontSize: 12.5)),
               trailing: _availableDate == null
                   ? const Icon(Icons.chevron_left)
                   : IconButton(icon: const Icon(Icons.close), onPressed: () => setState(() => _availableDate = null)),
@@ -638,13 +638,13 @@ class _FilterSheetState extends State<_FilterSheet> {
             // گزینه‌های تکمیلی
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
-              title: const Text('فقط مالکان احرازشده', style: TextStyle(fontSize: 13)),
+              title: const Text('فقط مالکان احرازشده', style: TextStyle(fontSize: 15)),
               value: _verifiedOnly,
               onChanged: (v) => setState(() => _verifiedOnly = v),
             ),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
-              title: const Text('فقط آگهی‌های دارای ارسال/تحویل فوری', style: TextStyle(fontSize: 13)),
+              title: const Text('فقط آگهی‌های دارای ارسال/تحویل فوری', style: TextStyle(fontSize: 15)),
               value: _instantOnly,
               onChanged: (v) => setState(() => _instantOnly = v),
             ),
@@ -689,7 +689,7 @@ class _Label extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 6),
-      child: Text(text, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Theme.of(context).colorScheme.onSurfaceVariant)),
+      child: Text(text, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: Theme.of(context).colorScheme.onSurfaceVariant)),
     );
   }
 }

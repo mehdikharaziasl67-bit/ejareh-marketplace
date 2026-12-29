@@ -138,11 +138,11 @@ class _TabProfileState extends State<TabProfile> {
         const SizedBox(height: 6),
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
-          title: const Text('دریافت پیامک‌های سامانه', style: TextStyle(fontSize: 13)),
+          title: const Text('دریافت پیامک‌های سامانه', style: TextStyle(fontSize: 15)),
           value: _smsOptIn,
           onChanged: (v) => setState(() => _smsOptIn = v),
         ),
-        if (_message != null) Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(_message!, style: TextStyle(fontSize: 11.5, color: scheme.primary, fontWeight: FontWeight.w600))),
+        if (_message != null) Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(_message!, style: TextStyle(fontSize: 13.5, color: scheme.primary, fontWeight: FontWeight.w600))),
         _saving
             ? const Center(child: Padding(padding: EdgeInsets.all(8), child: CircularProgressIndicator()))
             : FilledButton.icon(onPressed: _saveProfile, icon: const Icon(Icons.save_outlined), label: const Text('ذخیره پروفایل')),
@@ -171,7 +171,7 @@ class _TabProfileState extends State<TabProfile> {
                             : user?.kycStatus == 'pending'
                                 ? 'احراز هویت شما در انتظار بررسی مدیر است.'
                                 : 'برای افزایش اعتماد، احراز هویت کنید (کد ملی + ۴ رقم کارت).',
-                        style: const TextStyle(fontSize: 11.5, height: 1.8),
+                        style: const TextStyle(fontSize: 13.5, height: 1.8),
                       ),
                     ),
                   ],
@@ -195,7 +195,7 @@ class _TabProfileState extends State<TabProfile> {
                     inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                     decoration: const InputDecoration(labelText: '۴ رقم آخر کارت بانکی', counterText: ''),
                   ),
-                  if (_kycError != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(_kycError!, style: TextStyle(fontSize: 11, color: scheme.error))),
+                  if (_kycError != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(_kycError!, style: TextStyle(fontSize: 13, color: scheme.error))),
                   const SizedBox(height: 10),
                   _kycSaving
                       ? const Center(child: CircularProgressIndicator())
@@ -253,7 +253,7 @@ class _TabProfileState extends State<TabProfile> {
         Text(
           kDemoMode ? 'نسخه ۱٫۰٫۰ (حالت دمو) • اجاره — بازار اجاره وسایل و املاک' : 'نسخه ۱٫۰٫۰ • اجاره — بازار اجاره وسایل و املاک',
           textAlign: TextAlign.center,
-          style: TextStyle(fontSize: 10.5, color: scheme.onSurfaceVariant),
+          style: TextStyle(fontSize: 12.5, color: scheme.onSurfaceVariant),
         ),
         const SizedBox(height: 20),
       ],

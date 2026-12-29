@@ -199,9 +199,9 @@ class _WizardScreenState extends State<WizardScreen> {
                   Row(
                     children: [
                       Text('مرحله ${step + 1} از ۷ — ${_stepTitles[step]}',
-                          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: scheme.primary)),
+                          style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: scheme.primary)),
                       const Spacer(),
-                      TextButton(onPressed: () => _saveAndExit(context), child: const Text('ذخیره پیش‌نویس', style: TextStyle(fontSize: 11))),
+                      TextButton(onPressed: () => _saveAndExit(context), child: const Text('ذخیره پیش‌نویس', style: TextStyle(fontSize: 13))),
                     ],
                   ),
                 ],

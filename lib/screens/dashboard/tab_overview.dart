@@ -79,7 +79,7 @@ class _TabOverviewState extends State<TabOverview> {
                         kyc == 'pending'
                             ? 'احراز هویت شما در انتظار بررسی مدیر است؛ پس از تایید، نشان «احراز شده» می‌گیرید.'
                             : 'هنوز احراز هویت نکرده‌اید. با KYC، نشان «مالک احرازشده» می‌گیرید و اعتماد اجاره‌گیرنده‌ها بیشتر می‌شود.',
-                        style: const TextStyle(fontSize: 11, height: 1.8, color: Color(0xFF92400E)),
+                        style: const TextStyle(fontSize: 13, height: 1.8, color: Color(0xFF92400E)),
                       ),
                     ),
                   ],
@@ -104,14 +104,14 @@ class _TabOverviewState extends State<TabOverview> {
           // ---------- آخرین اعلان‌ها ----------
           const SectionHeader(title: 'آخرین اعلان‌ها'),
           if (notifications.items.isEmpty)
-            Text('اعلانی وجود ندارد.', style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12))
+            Text('اعلانی وجود ندارد.', style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 14))
           else
             ...notifications.items.take(3).map((n) => ListTile(
                   contentPadding: EdgeInsets.zero,
                   dense: true,
                   leading: Icon(n.read ? Icons.notifications_none_rounded : Icons.notifications_active_rounded, size: 20, color: n.read ? scheme.onSurfaceVariant : scheme.primary),
-                  title: Text(n.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
-                  subtitle: Text(n.body, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 10.5, height: 1.7)),
+                  title: Text(n.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
+                  subtitle: Text(n.body, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5, height: 1.7)),
                 )),
         ],
       ),
@@ -144,8 +144,8 @@ class _StatCard extends StatelessWidget {
             children: [
               Icon(icon, color: color, size: 20),
               const SizedBox(height: 4),
-              Text(value, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: color)),
-              Text(label, textAlign: TextAlign.center, style: const TextStyle(fontSize: 9.5, height: 1.5)),
+              Text(value, style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900, color: color)),
+              Text(label, textAlign: TextAlign.center, style: const TextStyle(fontSize: 11.5, height: 1.5)),
             ],
           ),
         ),
@@ -173,7 +173,7 @@ class _Shortcut extends StatelessWidget {
           children: [
             Icon(icon, color: scheme.primary, size: 22),
             const SizedBox(height: 6),
-            Text(label, textAlign: TextAlign.center, style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w600)),
+            Text(label, textAlign: TextAlign.center, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
           ],
         ),
       ),

@@ -82,7 +82,7 @@ class _Step5LocationState extends State<Step5Location> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
       children: [
-        const Text('موقعیت و تحویل', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+        const Text('موقعیت و تحویل', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
         const SizedBox(height: 10),
 
         // هشدار GPS خارج از ایران / VPN
@@ -99,7 +99,7 @@ class _Step5LocationState extends State<Step5Location> {
               children: [
                 const Icon(Icons.gpp_maybe_outlined, color: Color(0xFFF43F5E)),
                 const SizedBox(width: 8),
-                Expanded(child: Text(w.gpsWarning!, style: const TextStyle(fontSize: 11, color: Color(0xFF9F1239), height: 1.8))),
+                Expanded(child: Text(w.gpsWarning!, style: const TextStyle(fontSize: 13, color: Color(0xFF9F1239), height: 1.8))),
               ],
             ),
           ),
@@ -121,7 +121,7 @@ class _Step5LocationState extends State<Step5Location> {
               ? 'موقعیت ثبت‌شده: ${toPersianDigits(w.latitude!.toStringAsFixed(4))} ، ${toPersianDigits(w.longitude!.toStringAsFixed(4))}'
               : 'موقعیت هنوز ثبت نشده است.',
           textAlign: TextAlign.center,
-          style: TextStyle(fontSize: 10.5, color: scheme.onSurfaceVariant),
+          style: TextStyle(fontSize: 12.5, color: scheme.onSurfaceVariant),
         ),
         const SizedBox(height: 12),
 
@@ -133,7 +133,7 @@ class _Step5LocationState extends State<Step5Location> {
                 initialValue: w.province,
                 isExpanded: true,
                 decoration: const InputDecoration(labelText: 'استان *', isDense: true),
-                items: iranProvinces.map((p) => DropdownMenuItem(value: p.name, child: Text(p.name, style: const TextStyle(fontSize: 12)))).toList(),
+                items: iranProvinces.map((p) => DropdownMenuItem(value: p.name, child: Text(p.name, style: const TextStyle(fontSize: 14)))).toList(),
                 onChanged: (v) => w.setProvinceCity(v, null),
               ),
             ),
@@ -144,7 +144,7 @@ class _Step5LocationState extends State<Step5Location> {
                 initialValue: w.city,
                 isExpanded: true,
                 decoration: const InputDecoration(labelText: 'شهر *', isDense: true),
-                items: cities.map((c) => DropdownMenuItem(value: c, child: Text(c, style: const TextStyle(fontSize: 12)))).toList(),
+                items: cities.map((c) => DropdownMenuItem(value: c, child: Text(c, style: const TextStyle(fontSize: 14)))).toList(),
                 onChanged: w.province == null ? null : (v) => w.setProvinceCity(w.province, v),
               ),
             ),
@@ -164,7 +164,7 @@ class _Step5LocationState extends State<Step5Location> {
             spacing: 6,
             runSpacing: 6,
             children: popularTehranNeighborhoods
-                .map((n) => ActionChip(label: Text(n, style: const TextStyle(fontSize: 11)), onPressed: () { w.setNeighborhood(n); _neighborhoodController.text = n; }))
+                .map((n) => ActionChip(label: Text(n, style: const TextStyle(fontSize: 13)), onPressed: () { w.setNeighborhood(n); _neighborhoodController.text = n; }))
                 .toList(),
           ),
         ],
@@ -192,13 +192,13 @@ class _Step5LocationState extends State<Step5Location> {
               CheckboxListTile(
                 value: w.pickupAvailable,
                 onChanged: (v) => w.setPickup(v ?? true),
-                title: const Text('تحویل حضوری (از درب منزل/مغازه)', style: TextStyle(fontSize: 13)),
+                title: const Text('تحویل حضوری (از درب منزل/مغازه)', style: TextStyle(fontSize: 15)),
                 secondary: const Icon(Icons.storefront_outlined),
               ),
               CheckboxListTile(
                 value: w.deliveryAvailable,
                 onChanged: (v) => w.setDelivery(v ?? false),
-                title: const Text('ارسال با پیک / پست / تیپاکس', style: TextStyle(fontSize: 13)),
+                title: const Text('ارسال با پیک / پست / تیپاکس', style: TextStyle(fontSize: 15)),
                 secondary: const Icon(Icons.local_shipping_outlined),
               ),
               // سایت هزینه‌ی ارسال ثابت ندارد؛ فقط امکان ارسال/تحویل ثبت می‌شود

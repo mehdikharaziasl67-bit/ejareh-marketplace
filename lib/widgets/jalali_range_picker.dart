@@ -150,7 +150,7 @@ class _JalaliRangeSheetState extends State<_JalaliRangeSheet> {
                 child: Text(
                   '${JalaliDate.monthNames[_visible.month - 1]} ${toPersianDigits(_visible.year.toString())}',
                   textAlign: TextAlign.center,
-                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+                  style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
                 ),
               ),
               IconButton(onPressed: () => _changeMonth(1), icon: const Icon(Icons.chevron_left)),
@@ -175,7 +175,7 @@ class _JalaliRangeSheetState extends State<_JalaliRangeSheet> {
                       child: Center(
                         child: Text(
                           w.substring(0, 1),
-                          style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: scheme.onSurfaceVariant),
+                          style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: scheme.onSurfaceVariant),
                         ),
                       ),
                     ))
@@ -232,7 +232,7 @@ class _JalaliRangeSheetState extends State<_JalaliRangeSheet> {
                     child: Text(
                       toPersianDigits(day.toString()),
                       style: TextStyle(
-                        fontSize: 13,
+                        fontSize: 15,
                         color: fg,
                         fontWeight: (isStart || isEnd || date.isSameDay(_today)) ? FontWeight.w800 : FontWeight.w400,
                         decoration: disabled && unavailable ? TextDecoration.lineThrough : null,
@@ -249,7 +249,7 @@ class _JalaliRangeSheetState extends State<_JalaliRangeSheet> {
               children: [
                 const Icon(Icons.warning_amber_rounded, size: 16, color: Color(0xFFF59E0B)),
                 const SizedBox(width: 6),
-                Expanded(child: Text(_warning!, style: const TextStyle(fontSize: 11, color: Color(0xFFB45309)))),
+                Expanded(child: Text(_warning!, style: const TextStyle(fontSize: 13, color: Color(0xFFB45309)))),
               ],
             ),
           ],
@@ -259,7 +259,7 @@ class _JalaliRangeSheetState extends State<_JalaliRangeSheet> {
               Expanded(
                 child: Text(
                   jalaliRangeLabel(JalaliDateRange(start: _start, end: _end)),
-                  style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+                  style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
                 ),
               ),
               TextButton(

@@ -91,9 +91,9 @@ class _ChatScreenState extends State<ChatScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(widget.conversation.counterpartName, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800)),
+                  Text(widget.conversation.counterpartName, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
                   if (widget.conversation.listingTitle != null)
-                    Text(widget.conversation.listingTitle!, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 10, color: scheme.onSurfaceVariant)),
+                    Text(widget.conversation.listingTitle!, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
                 ],
               ),
             ),
@@ -148,9 +148,9 @@ class _ChatScreenState extends State<ChatScreen> {
                                     const SizedBox(height: 4),
                                   ],
                                   if (m.text.isNotEmpty)
-                                    Text(m.text, style: TextStyle(fontSize: 13, height: 1.8, color: mine ? scheme.onPrimary : scheme.onSurface)),
+                                    Text(m.text, style: TextStyle(fontSize: 15, height: 1.8, color: mine ? scheme.onPrimary : scheme.onSurface)),
                                   const SizedBox(height: 2),
-                                  Text(_timeOnly(dt), style: TextStyle(fontSize: 9, color: mine ? scheme.onPrimary.withValues(alpha: 0.75) : scheme.onSurfaceVariant)),
+                                  Text(_timeOnly(dt), style: TextStyle(fontSize: 11, color: mine ? scheme.onPrimary.withValues(alpha: 0.75) : scheme.onSurfaceVariant)),
                                 ],
                               ),
                             ),
@@ -228,7 +228,7 @@ class _ChatScreenState extends State<ChatScreen> {
           ),
           child: Text(
             _dateLabel(dt),
-            style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600, color: scheme.onSurfaceVariant),
+            style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: scheme.onSurfaceVariant),
           ),
         ),
       ),

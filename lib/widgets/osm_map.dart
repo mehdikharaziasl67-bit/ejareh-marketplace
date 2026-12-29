@@ -124,7 +124,7 @@ class _OsmMapPickerState extends State<OsmMapPicker> {
             ..._results.map((r) => ListTile(
                   dense: true,
                   leading: const Icon(Icons.place_outlined, size: 18),
-                  title: Text(r.displayName, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11)),
+                  title: Text(r.displayName, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13)),
                   onTap: () {
                     setState(() => _results = []);
                     final p = LatLng(r.lat, r.lng);
@@ -187,7 +187,7 @@ class _OsmMapPickerState extends State<OsmMapPicker> {
             const SizedBox(width: 4),
             Expanded(
               child: Text('موقعیت دقیق نمایش داده نمی‌شود — شعاع تقریبی ۳۵۰ متر نمایش داده می‌شود.',
-                  style: TextStyle(fontSize: 10, color: scheme.onSurfaceVariant)),
+                  style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
             ),
           ],
         ),
@@ -196,7 +196,7 @@ class _OsmMapPickerState extends State<OsmMapPicker> {
             padding: const EdgeInsets.only(top: 4),
             child: Text(
               'برای تعیین موقعیت، روی نقشه بزنید یا پین را جابه‌جا کنید.',
-              style: TextStyle(fontSize: 10, color: scheme.onSurfaceVariant),
+              style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
             ),
           ),
       ],

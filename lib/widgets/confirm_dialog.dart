@@ -13,8 +13,8 @@ Future<bool?> showConfirmDialog(
   return showDialog<bool>(
     context: context,
     builder: (ctx) => AlertDialog(
-      title: Text(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
-      content: Text(message, style: const TextStyle(fontSize: 13, height: 1.8)),
+      title: Text(title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+      content: Text(message, style: const TextStyle(fontSize: 15, height: 1.8)),
       actions: [
         TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(cancelLabel)),
         FilledButton(

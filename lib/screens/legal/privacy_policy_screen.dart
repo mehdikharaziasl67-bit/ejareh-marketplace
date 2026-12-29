@@ -25,7 +25,7 @@ class PrivacyPolicyScreen extends StatelessWidget {
             ),
             child: const Text(
               'شفافیت و حفظ حریم خصوصی کاربران در اپلیکیشن «اجاره» برای ما اولویت اول است. در این صفحه توضیح می‌دهیم چه اطلاعاتی، با چه هدفی و چگونه نگهداری می‌شود.',
-              style: TextStyle(fontSize: 12.5, height: 1.9),
+              style: TextStyle(fontSize: 14.5, height: 1.9),
             ),
           ),
           const SizedBox(height: 16),
@@ -92,9 +92,9 @@ class _PolicySection extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(title, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800)),
+            Text(title, style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800)),
             const SizedBox(height: 8),
-            Text(body, style: const TextStyle(fontSize: 12, height: 2.0)),
+            Text(body, style: const TextStyle(fontSize: 14, height: 2.0)),
           ],
         ),
       ),

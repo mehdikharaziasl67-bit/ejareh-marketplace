@@ -24,7 +24,7 @@ class TabNotifications extends StatelessWidget {
             child: Row(
               children: [
                 Text('${toPersianDigits(notifications.unreadCount.toString())} خوانده‌نشده',
-                    style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
+                    style: TextStyle(fontSize: 14, color: scheme.onSurfaceVariant)),
                 const Spacer(),
                 TextButton.icon(
                   onPressed: notifications.markAllRead,
@@ -57,22 +57,22 @@ class TabNotifications extends StatelessWidget {
                           n.read ? Icons.notifications_none_rounded : Icons.notifications_active_rounded,
                           color: n.read ? scheme.onSurfaceVariant : scheme.primary,
                         ),
-                        title: Text(n.title, style: TextStyle(fontSize: 12.5, fontWeight: n.read ? FontWeight.w500 : FontWeight.w800)),
+                        title: Text(n.title, style: TextStyle(fontSize: 14.5, fontWeight: n.read ? FontWeight.w500 : FontWeight.w800)),
                         subtitle: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(n.body, style: const TextStyle(fontSize: 11, height: 1.7)),
+                            Text(n.body, style: const TextStyle(fontSize: 13, height: 1.7)),
                             if (isPayment) ...[
                               const SizedBox(height: 6),
                               FilledButton.tonalIcon(
                                 onPressed: () => _openBilling(context, n),
                                 icon: const Icon(Icons.payments_outlined, size: 16),
-                                label: const Text('پرداخت صورتحساب', style: TextStyle(fontSize: 11.5)),
+                                label: const Text('پرداخت صورتحساب', style: TextStyle(fontSize: 13.5)),
                               ),
                             ],
                           ],
                         ),
-                        trailing: Text(n.timeAgo ?? (n.createdAt != null ? _time(n.createdAt!) : ''), style: TextStyle(fontSize: 9.5, color: scheme.onSurfaceVariant)),
+                        trailing: Text(n.timeAgo ?? (n.createdAt != null ? _time(n.createdAt!) : ''), style: TextStyle(fontSize: 11.5, color: scheme.onSurfaceVariant)),
                       );
                     },
                   ),

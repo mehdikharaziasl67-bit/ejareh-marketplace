@@ -80,7 +80,7 @@ class _MessageAlertBannerState extends State<MessageAlertBanner> {
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
-                                  fontSize: 13,
+                                  fontSize: 15,
                                   fontWeight: FontWeight.w800,
                                   color: scheme.onInverseSurface,
                                 ),
@@ -90,7 +90,7 @@ class _MessageAlertBannerState extends State<MessageAlertBanner> {
                                 alert.snippet,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: TextStyle(fontSize: 12, color: scheme.onInverseSurface.withValues(alpha: 0.85)),
+                                style: TextStyle(fontSize: 14, color: scheme.onInverseSurface.withValues(alpha: 0.85)),
                               ),
                             ],
                           ),
