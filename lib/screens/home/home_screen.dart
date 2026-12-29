@@ -120,17 +120,9 @@ class _HomeScreenState extends State<HomeScreen> {
       body: SafeArea(
         child: Column(
           children: [
-            // ---------- نوار بالا و جستجو (ثابت در بالای صفحه) ----------
-            const Padding(
-              padding: EdgeInsets.fromLTRB(16, 8, 16, 0),
-              child: Row(
-                children: [
-                  Text('اجاره', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w900, color: Color(0xFF0F766E))),
-                ],
-              ),
-            ),
+            // ---------- جستجو (ثابت در بالای صفحه؛ چیزی بالای فیلد جستجو نیست) ----------
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 6, 16, 8),
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
               child: Row(
                 children: [
                   Expanded(
