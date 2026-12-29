@@ -1,17 +1,14 @@
-import 'dart:convert';
-
 import 'package:flutter/material.dart';
-import 'package:geolocator/geolocator.dart';
-import 'package:http/http.dart' as http;
 import 'package:provider/provider.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/categories.dart';
-import '../../core/iran_locations.dart';
+import '../../core/search_city.dart';
 import '../../models/listing.dart';
+import '../../providers/auth_provider.dart';
 import '../../providers/favorites_provider.dart';
 import '../../providers/marketplace_provider.dart';
 import '../../providers/notifications_provider.dart';
+import '../../widgets/city_picker_sheet.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/error_view.dart';
 import '../../widgets/listing_card.dart';
@@ -30,90 +27,28 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  static const _cityPrefKey = 'ejareh_selected_city';
   final _queryController = TextEditingController();
-  String? _selectedCity;
 
 
   @override
   void initState() {
     super.initState();
-    _restoreCity();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
       final market = context.read<MarketplaceProvider>();
+      final user = context.read<AuthProvider>().user;
+      await market.initCities(lastSearchCity: user?.lastSearchCity, profileCity: user?.city);
+      if (!mounted) return;
       if (market.all.isEmpty && !market.loading) market.load();
     });
   }
 
-  Future<void> _restoreCity() async {
-    final prefs = await SharedPreferences.getInstance();
-    final saved = prefs.getString(_cityPrefKey);
-    if (saved != null && saved.isNotEmpty) {
-      if (mounted) setState(() => _selectedCity = saved);
-      return;
-    }
-    await _detectCityFromGps();
+  Future<void> _openCityPicker() async {
+    final market = context.read<MarketplaceProvider>();
+    final result = await showCityPicker(context, appliedCities: market.filters.cities);
+    if (result == null || !mounted) return;
+    market.setCities(result);
   }
-
-  Future<void> _detectCityFromGps() async {
-    try {
-      final enabled = await Geolocator.isLocationServiceEnabled();
-      if (!enabled) return;
-      var permission = await Geolocator.checkPermission();
-      if (permission == LocationPermission.denied) {
-        permission = await Geolocator.requestPermission();
-      }
-      if (permission == LocationPermission.denied ||
-          permission == LocationPermission.deniedForever) {
-        return;
-      }
-      final pos = await Geolocator.getCurrentPosition(
-        desiredAccuracy: LocationAccuracy.low,
-        timeLimit: const Duration(seconds: 6),
-      );
-      final uri = Uri.parse(
-        'https://nominatim.openstreetmap.org/reverse?format=json&lat=${pos.latitude}&lon=${pos.longitude}&accept-language=fa',
-      );
-      final res = await http
-          .get(uri, headers: const {'User-Agent': 'ejareh-marketplace-app'})
-          .timeout(const Duration(seconds: 5));
-      if (res.statusCode != 200) return;
-      final data = jsonDecode(res.body) as Map<String, dynamic>;
-      final addr = data['address'] as Map<String, dynamic>?;
-      final detected = (addr?['city'] ?? addr?['town'] ?? addr?['county'] ?? addr?['state'])
-          ?.toString()
-          .trim();
-      if (detected != null && detected.isNotEmpty && mounted) {
-        await _setSelectedCity(detected);
-      }
-    } catch (_) {
-      // اگر GPS خاموش یا اینترنت در دسترس نباشد، حالت «همه شهرها» فعال می‌ماند
-    }
-  }
-
-  Future<void> _setSelectedCity(String? city) async {
-    setState(() => _selectedCity = (city == null || city.isEmpty) ? null : city);
-    final prefs = await SharedPreferences.getInstance();
-    if (_selectedCity == null) {
-      await prefs.remove(_cityPrefKey);
-    } else {
-      await prefs.setString(_cityPrefKey, _selectedCity!);
-    }
-  }
-
-  Future<void> _pickCity() async {
-    final city = await showModalBottomSheet<String>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      builder: (sheetContext) => const _ProvinceCityPicker(),
-    );
-    if (city != null) {
-      await _setSelectedCity(city);
-    }
-  }
-
 
   @override
   void dispose() {
@@ -143,7 +78,7 @@ class _HomeScreenState extends State<HomeScreen> {
   void _openSearch({String? city, String? categorySlug}) {
     final market = context.read<MarketplaceProvider>();
     if (categorySlug != null) market.setCategory(categorySlug);
-    if (city != null) market.setProvinceCity(null, city);
+    if (city != null) market.setCities([city]);
     Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SearchScreen()));
   }
 
@@ -153,6 +88,13 @@ class _HomeScreenState extends State<HomeScreen> {
     final market = context.watch<MarketplaceProvider>();
     final favorites = context.watch<FavoritesProvider>();
     final notifications = context.watch<NotificationsProvider>();
+    // بازیابی انتخاب شهر ذخیره‌شده در پروفایل پس از لاگین (هم‌تراز سایت)
+    final authUser = context.watch<AuthProvider>().user;
+    if (authUser != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        market.initCities(lastSearchCity: authUser.lastSearchCity, profileCity: authUser.city);
+      });
+    }
 
     return Scaffold(
       body: SafeArea(
@@ -234,7 +176,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   borderRadius: BorderRadius.circular(14),
                   child: InkWell(
                     borderRadius: BorderRadius.circular(14),
-                    onTap: _pickCity,
+                    onTap: _openCityPicker,
                     child: Container(
                       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                       decoration: BoxDecoration(
@@ -253,22 +195,11 @@ class _HomeScreenState extends State<HomeScreen> {
                           ),
                           const SizedBox(width: 10),
                           Expanded(
-                            child: RichText(
+                            child: Text(
+                              citySelectionLabel(market.filters.cities),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              text: TextSpan(
-                                style: TextStyle(fontSize: 13, fontFamily: 'Vazirmatn', color: scheme.onSurface),
-                                children: [
-                                  TextSpan(
-                                    text: 'شهر فعال: ',
-                                    style: TextStyle(color: scheme.onSurfaceVariant, fontWeight: FontWeight.w500),
-                                  ),
-                                  TextSpan(
-                                    text: _selectedCity ?? 'همه شهرها',
-                                    style: TextStyle(color: scheme.primary, fontWeight: FontWeight.w800),
-                                  ),
-                                ],
-                              ),
+                              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: scheme.primary),
                             ),
                           ),
                         ],
@@ -407,61 +338,3 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 }
 
-class _ProvinceCityPicker extends StatefulWidget {
-  const _ProvinceCityPicker();
-
-  @override
-  State<_ProvinceCityPicker> createState() => _ProvinceCityPickerState();
-}
-
-class _ProvinceCityPickerState extends State<_ProvinceCityPicker> {
-  String _query = '';
-  String? _expanded;
-
-  @override
-  Widget build(BuildContext context) {
-    final q = _query.trim();
-    final provinces = iranProvinces
-        .where((p) => q.isEmpty || p.name.contains(q) || p.cities.any((c) => c.contains(q)))
-        .toList();
-    return Padding(
-      padding: EdgeInsets.fromLTRB(16, 16, 16, MediaQuery.of(context).viewInsets.bottom + 16),
-      child: SizedBox(
-        height: MediaQuery.of(context).size.height * 0.72,
-        child: Column(
-          children: [
-            TextField(
-              autofocus: true,
-              onChanged: (v) => setState(() => _query = v),
-              decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'جستجوی استان یا شهر…'),
-            ),
-            const SizedBox(height: 10),
-            Expanded(
-              child: ListView.builder(
-                itemCount: provinces.length,
-                itemBuilder: (context, i) {
-                  final province = provinces[i];
-                  final cities = q.isEmpty ? province.cities : province.cities.where((c) => c.contains(q)).toList();
-                  return ExpansionTile(
-                    initiallyExpanded: _expanded == province.name || q.isNotEmpty,
-                    onExpansionChanged: (v) => setState(() => _expanded = v ? province.name : null),
-                    title: Text('استان ${province.name}', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
-                    leading: const Icon(Icons.map_outlined, size: 20),
-                    children: cities
-                        .map((c) => ListTile(
-                              dense: true,
-                              title: Text(c, style: const TextStyle(fontSize: 12)),
-                              trailing: const Icon(Icons.chevron_left, size: 18),
-                              onTap: () => Navigator.of(context).pop(c),
-                            ))
-                        .toList(),
-                  );
-                },
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}

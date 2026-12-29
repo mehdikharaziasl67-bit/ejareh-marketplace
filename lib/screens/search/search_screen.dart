@@ -3,10 +3,11 @@ import 'package:provider/provider.dart';
 
 import '../../core/categories.dart';
 import '../../core/jalali.dart';
-import '../../core/iran_locations.dart';
 import '../../core/persian_format.dart';
+import '../../core/search_city.dart';
 import '../../providers/favorites_provider.dart';
 import '../../providers/marketplace_provider.dart';
+import '../../widgets/city_picker_sheet.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/error_view.dart';
 import '../../widgets/listing_row.dart';
@@ -149,8 +150,12 @@ class _SearchScreenState extends State<SearchScreen> {
                 ...market.filters.specFilters.entries.map(
                   (e) => _ActiveChip(label: '${e.key}: ${e.value}', onClose: () => market.removeSpecFilter(e.key)),
                 ),
-                if (market.filters.city != null)
-                  _ActiveChip(label: market.filters.city!, onClose: () => market.setProvinceCity(null, null)),
+                if (market.filters.cities.isNotEmpty)
+                  _ActiveChip(label: citySelectionLabel(market.filters.cities), onClose: () => market.setCities(const [])),
+                if (market.filters.maxDeposit != null)
+                  _ActiveChip(label: 'ودیعه تا ${toPersianDigits(market.filters.maxDeposit!.toString())} تومان', onClose: () => market.setMaxDeposit(null)),
+                if (market.filters.condition != null)
+                  _ActiveChip(label: market.filters.condition!, onClose: () => market.setCondition(null)),
                 if (market.filters.minPrice != null || market.filters.maxPrice != null)
                   _ActiveChip(label: 'بازه قیمت', onClose: () => market.setPriceRange(null, null)),
                 if (market.filters.verifiedOnly)
@@ -246,7 +251,7 @@ class _SearchScreenState extends State<SearchScreen> {
                             onRefresh: () => market.load(refresh: true),
                             child: ListView.separated(
                               padding: const EdgeInsets.fromLTRB(0, 2, 0, 90),
-                              itemCount: results.length,
+                              itemCount: results.length + (market.hasMorePages ? 1 : 0),
                               separatorBuilder: (context, index) => Divider(
                                 height: 1,
                                 indent: 16,
@@ -254,6 +259,32 @@ class _SearchScreenState extends State<SearchScreen> {
                                 color: scheme.outlineVariant.withValues(alpha: 0.5),
                               ),
                               itemBuilder: (context, i) {
+                                if (i >= results.length) {
+                                  return Padding(
+                                    padding: const EdgeInsets.symmetric(vertical: 18),
+                                    child: Column(
+                                      children: [
+                                        Text(
+                                          'صفحه ${toPersianDigits(market.currentPage.toString())} از ${toPersianDigits(market.totalPages.toString())}',
+                                          style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+                                        ),
+                                        const SizedBox(height: 10),
+                                        if (market.loadingMore)
+                                          const SizedBox(
+                                            width: 22,
+                                            height: 22,
+                                            child: CircularProgressIndicator(strokeWidth: 2.5),
+                                          )
+                                        else
+                                          OutlinedButton(
+                                            onPressed: market.loadMore,
+                                            style: OutlinedButton.styleFrom(minimumSize: const Size(0, 44)),
+                                            child: const Text('نمایش بیشتر'),
+                                          ),
+                                      ],
+                                    ),
+                                  );
+                                }
                                 final listing = results[i];
                                 return ListingRow(
                                   listing: listing,
@@ -347,7 +378,7 @@ class _ActiveChip extends StatelessWidget {
   }
 }
 
-/// شیت فیلتر کامل: دسته، واحد اجاره، استان/شهر، بازه قیمت، احراز و فوری
+/// شیت فیلتر کامل: دسته، واحد اجاره، شهر، بازه قیمت/ودیعه، وضعیت کالا، احراز و فوری
 class _FilterSheet extends StatefulWidget {
   const _FilterSheet();
 
@@ -360,10 +391,11 @@ class _FilterSheetState extends State<_FilterSheet> {
   late bool _verifiedOnly;
   late bool _instantOnly;
   String? _availableDate;
-  String? _province;
-  String? _city;
+  List<String> _cities = [];
+  String? _condition;
   final _minController = TextEditingController();
   final _maxController = TextEditingController();
+  final _depositController = TextEditingController();
   final Map<String, TextEditingController> _specCtrls = {};
 
   @override
@@ -374,10 +406,11 @@ class _FilterSheetState extends State<_FilterSheet> {
     _verifiedOnly = filters.verifiedOnly;
     _instantOnly = filters.instantOnly;
     _availableDate = filters.availableDate;
-    _province = filters.province;
-    _city = filters.city;
+    _cities = List<String>.from(filters.cities);
+    _condition = filters.condition;
     _minController.text = filters.minPrice != null ? toPersianDigits(filters.minPrice.toString()) : '';
     _maxController.text = filters.maxPrice != null ? toPersianDigits(filters.maxPrice.toString()) : '';
+    _depositController.text = filters.maxDeposit != null ? toPersianDigits(filters.maxDeposit.toString()) : '';
     _syncSpecControllers(filters.categorySlug, filters.specFilters);
   }
 
@@ -385,10 +418,17 @@ class _FilterSheetState extends State<_FilterSheet> {
   void dispose() {
     _minController.dispose();
     _maxController.dispose();
+    _depositController.dispose();
     for (final c in _specCtrls.values) {
       c.dispose();
     }
     super.dispose();
+  }
+
+  Future<void> _pickCities() async {
+    final result = await showCityPicker(context, appliedCities: _cities);
+    if (result == null || !mounted) return;
+    setState(() => _cities = result);
   }
 
   Future<void> _pickAvailableDate() async {
@@ -475,9 +515,6 @@ class _FilterSheetState extends State<_FilterSheet> {
   @override
   Widget build(BuildContext context) {
     final market = context.watch<MarketplaceProvider>();
-    final cities = _province == null
-        ? <String>[]
-        : iranProvinces.firstWhere((p) => p.name == _province).cities;
 
     return Padding(
       padding: EdgeInsets.fromLTRB(18, 16, 18, MediaQuery.of(context).viewInsets.bottom + 18),
@@ -548,29 +585,15 @@ class _FilterSheetState extends State<_FilterSheet> {
               ...infoForSlug(market.filters.categorySlug).specFields.map(_specField),
             ],
             const SizedBox(height: 14),
-            // استان و شهر
-            const _Label('استان و شهر'),
-            Row(
-              children: [
-                Expanded(
-                  child: DropdownButtonFormField<String>(
-                    initialValue: _province,
-                    decoration: const InputDecoration(labelText: 'استان', isDense: true),
-                    items: iranProvinces.map((p) => DropdownMenuItem(value: p.name, child: Text(p.name, style: const TextStyle(fontSize: 12)))).toList(),
-                    onChanged: (v) => setState(() { _province = v; _city = null; }),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: DropdownButtonFormField<String>(
-                    key: ValueKey<String?>('filter-city-$_province'),
-                    initialValue: _city,
-                    decoration: const InputDecoration(labelText: 'شهر', isDense: true),
-                    items: cities.map((c) => DropdownMenuItem(value: c, child: Text(c, style: const TextStyle(fontSize: 12)))).toList(),
-                    onChanged: _province == null ? null : (v) => setState(() => _city = v),
-                  ),
-                ),
-              ],
+            // شهر (انتخاب چندشهری هم‌تراز سایت)
+            const _Label('شهر'),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.location_city_outlined),
+              title: Text(citySelectionLabel(_cities), style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700)),
+              subtitle: const Text('شهرهای همسایه تا ۱۰۰ کیلومتری هم نمایش داده می‌شوند.', style: TextStyle(fontSize: 10.5)),
+              trailing: const Icon(Icons.chevron_left),
+              onTap: _pickCities,
             ),
             const SizedBox(height: 14),
             // بازه قیمت
@@ -581,6 +604,22 @@ class _FilterSheetState extends State<_FilterSheet> {
                 const Padding(padding: EdgeInsets.symmetric(horizontal: 8), child: Text('تا')),
                 Expanded(child: TextField(controller: _maxController, keyboardType: TextInputType.number, decoration: const InputDecoration(hintText: 'حداکثر', suffixText: 'تومان', isDense: true))),
               ],
+            ),
+            const SizedBox(height: 14),
+            // حداکثر ودیعه
+            const _Label('حداکثر ودیعه'),
+            TextField(controller: _depositController, keyboardType: TextInputType.number, decoration: const InputDecoration(hintText: 'بدون محدودیت', suffixText: 'تومان', isDense: true)),
+            const SizedBox(height: 14),
+            // وضعیت کالا
+            const _Label('وضعیت کالا'),
+            DropdownButtonFormField<String>(
+              initialValue: _condition,
+              decoration: const InputDecoration(labelText: 'وضعیت', isDense: true),
+              items: [
+                const DropdownMenuItem<String>(value: null, child: Text('همه وضعیت‌ها', style: TextStyle(fontSize: 12))),
+                ...kConditions.map((c) => DropdownMenuItem<String>(value: c, child: Text(c, style: const TextStyle(fontSize: 12)))),
+              ],
+              onChanged: (v) => setState(() => _condition = v),
             ),
             const SizedBox(height: 14),
             // تاریخ شروع مدنظر (فیلتر availableDate سرور: آگهی‌های آزاد در این تاریخ)
@@ -613,7 +652,9 @@ class _FilterSheetState extends State<_FilterSheet> {
             FilledButton(
               onPressed: () {
                 market.setUnit(_unit);
-                market.setProvinceCity(_province, _city);
+                market.setCities(_cities);
+                market.setMaxDeposit(parsePersianNumber(_depositController.text));
+                market.setCondition(_condition);
                 market.setPriceRange(parsePersianNumber(_minController.text), parsePersianNumber(_maxController.text));
                 market.setVerifiedOnly(_verifiedOnly);
                 market.setInstantOnly(_instantOnly);

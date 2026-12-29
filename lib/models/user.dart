@@ -6,6 +6,7 @@ class AppUser {
   final String? fullName;
   final String? email;
   final String? city;
+  final String? lastSearchCity; // انتخاب شهر ذخیره‌شده (هم‌تراز سایت)
   final String? role;
   final bool smsOptIn;
   final String kycStatus; // none | pending | verified | rejected
@@ -24,6 +25,7 @@ class AppUser {
     this.fullName,
     this.email,
     this.city,
+    this.lastSearchCity,
     this.role,
     this.smsOptIn = true,
     this.kycStatus = 'none',
@@ -59,6 +61,7 @@ class AppUser {
       fullName: asStrOrNull(m['fullName'] ?? m['full_name']),
       email: asStrOrNull(m['email']),
       city: asStrOrNull(m['city']),
+      lastSearchCity: asStrOrNull(m['lastSearchCity']),
       role: asStrOrNull(m['role']),
       smsOptIn: asBool(m['smsOptIn'] ?? m['sms_opt_in'], true),
       kycStatus: kycStatus,
@@ -77,6 +80,7 @@ class AppUser {
     String? fullName,
     String? email,
     String? city,
+    String? lastSearchCity,
     String? role,
     bool? smsOptIn,
     String? kycStatus,
@@ -89,6 +93,7 @@ class AppUser {
       fullName: fullName ?? this.fullName,
       email: email ?? this.email,
       city: city ?? this.city,
+      lastSearchCity: lastSearchCity ?? this.lastSearchCity,
       role: role ?? this.role,
       smsOptIn: smsOptIn ?? this.smsOptIn,
       kycStatus: kycStatus ?? this.kycStatus,

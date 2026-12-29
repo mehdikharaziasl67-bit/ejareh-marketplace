@@ -63,6 +63,7 @@ class EjarehApi {
     List<String>? ids,
     String? ownerId,
     String? excludeId,
+    bool nearby = false,
     bool showcase = false,
   }) async {
     if (kDemoMode) return _demo.marketplaceData();
@@ -70,6 +71,7 @@ class EjarehApi {
       if (q != null && q.trim().isNotEmpty) 'q': q.trim(),
       if (category != null && category != 'all') 'category': category,
       if (city != null && city.isNotEmpty && city != 'همه شهرها') 'city': city,
+      if (nearby) 'nearby': '1',
       if (maxPrice != null) 'maxPrice': '$maxPrice',
       if (maxDeposit != null) 'maxDeposit': '$maxDeposit',
       if (verifiedOnly) 'verifiedOnly': '1',
@@ -206,6 +208,7 @@ class EjarehApi {
     String? email,
     String? role,
     bool? smsOptIn,
+    String? lastSearchCity,
   }) async {
     if (kDemoMode) {
       final current = _demo.currentUser ?? _demo.regularUser;
@@ -215,6 +218,7 @@ class EjarehApi {
         email: email,
         role: role,
         smsOptIn: smsOptIn,
+        lastSearchCity: lastSearchCity,
       );
       _demo.currentUser = updated;
       return updated;
@@ -225,6 +229,7 @@ class EjarehApi {
     if (email != null) body['email'] = email;
     if (role != null) body['role'] = role;
     if (smsOptIn != null) body['smsOptIn'] = smsOptIn;
+    if (lastSearchCity != null) body['lastSearchCity'] = lastSearchCity;
     await client.patch('/api/me', body: body);
     // پاسخ PATCH فقط زیرمجموعه‌ی کاربر است؛ نسخه‌ی کامل را از meBundle می‌گیریم
     try {

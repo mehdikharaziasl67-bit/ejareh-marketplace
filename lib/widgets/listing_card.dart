@@ -109,26 +109,26 @@ class ListingCard extends StatelessWidget {
   /// نشان‌های تبلیغاتی — هم‌تراز وب: پله (کهربایی)، نردبان ۲۴ ساعته (فیروزه‌ای)، فوری (صورتی)
   List<Widget> get _promotionBadges {
     final badges = <Widget>[];
+    // نشان‌های توپر هم‌تراز سایت (متن سفید روی رنگ)
     Widget badge(IconData icon, String text, Color color) => Container(
           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
           decoration: BoxDecoration(
-            color: color.withValues(alpha: 0.12),
+            color: color,
             borderRadius: BorderRadius.circular(999),
-            border: Border.all(color: color.withValues(alpha: 0.45)),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(icon, size: 10, color: color),
+              Icon(icon, size: 10, color: Colors.white),
               const SizedBox(width: 3),
-              Text(text, style: TextStyle(fontSize: 10, color: color, fontWeight: FontWeight.w700)),
+              Text(text, style: const TextStyle(fontSize: 10, color: Colors.white, fontWeight: FontWeight.w700)),
             ],
           ),
         );
-    if (listing.isPelle) badges.add(badge(Icons.push_pin_outlined, 'پله', const Color(0xFFD97706)));
+    if (listing.isPelle) badges.add(badge(Icons.push_pin_outlined, 'پله', const Color(0xFFF59E0B))); // amber-500 سایت
     final ladderedAt = listing.ladderedAt;
     final ladderActive = listing.isLadder && ladderedAt != null && DateTime.now().difference(ladderedAt).inHours < 24;
-    if (ladderActive) badges.add(badge(Icons.trending_up_rounded, 'نردبان', const Color(0xFF0F766E)));
+    if (ladderActive) badges.add(badge(Icons.trending_up_rounded, 'نردبان', const Color(0xFF0D9488))); // teal-600 سایت
     if (listing.isUrgent) badges.add(badge(Icons.bolt_rounded, 'فوری', const Color(0xFFE11D48)));
     return badges;
   }

@@ -6,6 +6,7 @@ import '../api/api_exception.dart';
 import '../api/ejareh_api.dart';
 import '../core/app_config.dart';
 import '../core/categories.dart';
+import '../core/search_city.dart';
 import '../models/listing.dart';
 
 enum MarketplaceSort { promoted, urgent, pelle, ladder, newest, cheapest, popular, topRated }
@@ -53,8 +54,9 @@ class MarketplaceFilters {
   String? categorySlug;
   String? subcategory; // زیردسته (از specs آگهی؛ فیلتر سمت کلاینت)
   Map<String, String> specFilters = {}; // فیلتر مشخصات فنی دسته (کلید: نام مشخصه)
-  String? province;
-  String? city;
+  List<String> cities = []; // شهرهای انتخابی (خالی = همه شهرها؛ همسایه تا ۱۰۰ کیلومتر سمت سرور)
+  int? maxDeposit; // حداکثر ودیعه (پارامتر سرور)
+  String? condition; // وضعیت کالا: نو | در حد نو | کارکرده تمیز | خوب
   RentalUnit unit = RentalUnit.daily;
   int? minPrice;
   int? maxPrice;
@@ -68,7 +70,9 @@ class MarketplaceFilters {
       categorySlug != null ||
       subcategory != null ||
       specFilters.isNotEmpty ||
-      city != null ||
+      cities.isNotEmpty ||
+      maxDeposit != null ||
+      condition != null ||
       minPrice != null ||
       maxPrice != null ||
       verifiedOnly ||
@@ -79,7 +83,9 @@ class MarketplaceFilters {
   int get activeFilterCount =>
       (categorySlug != null ? 1 : 0) +
       (subcategory != null ? 1 : 0) +
-      (province != null || city != null ? 1 : 0) +
+      (cities.isNotEmpty ? 1 : 0) +
+      (maxDeposit != null ? 1 : 0) +
+      (condition != null ? 1 : 0) +
       ((minPrice != null || maxPrice != null) ? 1 : 0) +
       (verifiedOnly ? 1 : 0) +
       (instantOnly ? 1 : 0) +
@@ -93,8 +99,9 @@ class MarketplaceFilters {
       ..categorySlug = categorySlug
       ..subcategory = subcategory
       ..specFilters = Map<String, String>.from(specFilters)
-      ..province = province
-      ..city = city
+      ..cities = List<String>.from(cities)
+      ..maxDeposit = maxDeposit
+      ..condition = condition
       ..unit = unit
       ..minPrice = minPrice
       ..maxPrice = maxPrice
@@ -165,52 +172,88 @@ class MarketplaceProvider extends ChangeNotifier {
   }
 
   bool _reloadPending = false;
+  bool _loadingMore = false;
+  int _page = 1;
+  int _totalPages = 1;
 
-  /// بارگذاری از سرور با پارامترهای واقعی سایت (جستجو/فیلتر/مرتب‌سازی سمت سرور)
-  Future<void> _loadFromServer() async {
-    if (_loading) {
-      // لود در جریان است؛ بعد از اتمام، با آخرین فیلتر دوباره بارگذاری شود
-      _reloadPending = true;
-      return;
+  bool get loadingMore => _loadingMore;
+  bool get hasMorePages => _page < _totalPages;
+  int get currentPage => _page;
+  int get totalPages => _totalPages;
+
+  /// بارگذاری از سرور با پارامترهای واقعی سایت (جستجو/فیلتر/مرتب‌سازی/صفحه‌بندی سمت سرور)
+  Future<void> _loadFromServer({int page = 1, bool append = false}) async {
+    if (append) {
+      if (_loading || _loadingMore || page > _totalPages) return;
+      _loadingMore = true;
+      notifyListeners();
+    } else {
+      if (_loading) {
+        // لود در جریان است؛ بعد از اتمام، با آخرین فیلتر دوباره بارگذاری شود
+        _reloadPending = true;
+        return;
+      }
+      _loading = true;
+      _error = null;
+      notifyListeners();
     }
-    _loading = true;
-    _error = null;
-    notifyListeners();
     try {
       final q = filters.query.trim();
       final data = await api.getMarketplace(
         q: q.isEmpty ? null : q,
         category: filters.categorySlug,
-        city: filters.city,
-        maxPrice: filters.unit == RentalUnit.daily ? filters.maxPrice : null,
+        city: filters.cities.isEmpty ? null : filters.cities.join(','),
+        nearby: filters.cities.isNotEmpty,
+        maxPrice: (filters.unit == RentalUnit.daily && filters.maxPrice != null && filters.maxPrice! < 20000000) ? filters.maxPrice : null, // سرور روی قیمت روزانه است؛ مثل سایت فقط زیر سقف
+        maxDeposit: (filters.maxDeposit != null && filters.maxDeposit! < 100000000) ? filters.maxDeposit : null, // مثل سایت: فقط زیر سقف اسلایدر
         verifiedOnly: filters.verifiedOnly,
+        condition: filters.condition,
         rentalUnit: _serverRentalUnit,
         sort: _serverSort,
         availableDate: filters.availableDate,
-        page: 1,
-        limit: 100,
+        page: page,
+        limit: 24,
       );
-      serverCategories = data.categories;
-      _all = data.listings.where((l) => l.status == 'active' && !_isExpired(l)).toList();
+      final fetched =
+          data.listings.where((l) => l.status == 'active' && !_isExpired(l)).toList();
+      if (append) {
+        final seen = _all.map((l) => l.id).toSet();
+        _all = [..._all, ...fetched.where((l) => seen.add(l.id))];
+      } else {
+        serverCategories = data.categories;
+        _all = fetched;
+      }
+      _page = data.page ?? page;
+      _totalPages = data.totalPages ?? 1;
       _lastLoaded = DateTime.now();
     } on ApiException catch (e) {
-      _error = e.message;
+      if (!append) _error = e.message;
     } catch (e) {
-      _error = 'خطای ناشناخته در بارگذاری آگهی‌ها.';
+      if (!append) _error = 'خطای ناشناخته در بارگذاری آگهی‌ها.';
     } finally {
-      _loading = false;
+      if (append) {
+        _loadingMore = false;
+      } else {
+        _loading = false;
+      }
       notifyListeners();
-      if (_reloadPending) {
+      if (!append && _reloadPending) {
         _reloadPending = false;
         _loadFromServer();
       }
     }
   }
 
+  /// صفحه بعدی نتایج (هم‌تراز صفحه‌بندی سایت)
+  Future<void> loadMore() {
+    if (!hasMorePages) return Future.value();
+    return _loadFromServer(page: _page + 1, append: true);
+  }
+
   void _scheduleServerReload() {
     if (kDemoMode) return;
     _reloadTimer?.cancel();
-    _reloadTimer = Timer(const Duration(milliseconds: 350), _loadFromServer);
+    _reloadTimer = Timer(const Duration(milliseconds: 250), _loadFromServer); // دیبانس ۲۵۰ms هم‌تراز سایت
   }
 
   Future<void> load({bool refresh = false}) async {
@@ -219,21 +262,7 @@ class MarketplaceProvider extends ChangeNotifier {
     if (!refresh && _lastLoaded != null && DateTime.now().difference(_lastLoaded!).inSeconds < 15) {
       return;
     }
-    _loading = true;
-    _error = null;
-    notifyListeners();
-    try {
-      final data = await api.getMarketplace();
-      _all = data.listings.where((l) => l.status == 'active' || l.status == 'pending_review').toList();
-      _lastLoaded = DateTime.now();
-    } on ApiException catch (e) {
-      _error = e.message;
-    } catch (e) {
-      _error = 'خطای ناشناخته در بارگذاری آگهی‌ها.';
-    } finally {
-      _loading = false;
-      notifyListeners();
-    }
+    await _loadFromServer();
   }
 
   /// آگهی منقضی (expiresAt گذشته) — هم‌رفتار سرور: در فید عمومی پنهان می‌شود
@@ -266,19 +295,23 @@ class MarketplaceProvider extends ChangeNotifier {
 
   List<Listing> get filtered {
     var out = _all.where((l) => l.status == 'active' && !_isExpired(l)).toList();
-    final q = filters.query.trim();
-    if (q.isNotEmpty) {
-      out = out.where((l) =>
-          l.title.contains(q) ||
-          l.description.contains(q) ||
-          l.city.contains(q) ||
-          (l.neighborhood ?? '').contains(q) ||
-          (l.brand ?? '').contains(q) ||
-          (l.subcategory ?? '').contains(q) ||
-          l.ownerName.contains(q)).toList();
-    }
-    if (filters.categorySlug != null) {
-      out = out.where((l) => l.categorySlug == filters.categorySlug).toList();
+    // جستجو و دسته در حالت واقعی سمت سرور اعمال می‌شوند (هم‌تراز سایت)؛
+    // فیلتر کلاینتی فقط در حالت دمو (بدون بارگذاری سروری) باقی می‌ماند
+    if (kDemoMode) {
+      final q = filters.query.trim();
+      if (q.isNotEmpty) {
+        out = out.where((l) =>
+            l.title.contains(q) ||
+            l.description.contains(q) ||
+            l.city.contains(q) ||
+            (l.neighborhood ?? '').contains(q) ||
+            (l.brand ?? '').contains(q) ||
+            (l.subcategory ?? '').contains(q) ||
+            l.ownerName.contains(q)).toList();
+      }
+      if (filters.categorySlug != null) {
+        out = out.where((l) => l.categorySlug == filters.categorySlug).toList();
+      }
     }
     if (filters.subcategory != null) {
       out = out.where((l) => l.subcategory == filters.subcategory).toList();
@@ -291,11 +324,12 @@ class MarketplaceProvider extends ChangeNotifier {
             return v.contains(q) || q.contains(v);
           })).toList();
     }
-    if (filters.province != null) {
-      out = out.where((l) => (l.province ?? '') == filters.province).toList();
+    // شهر سمت سرور فیلتر می‌شود (city + nearby=1)؛ این‌جا فیلتر دقیق شهری اعمال نمی‌کنیم
+    if (filters.maxDeposit != null) {
+      out = out.where((l) => (l.deposit ?? 0) <= filters.maxDeposit!).toList();
     }
-    if (filters.city != null) {
-      out = out.where((l) => l.city == filters.city).toList();
+    if (filters.condition != null) {
+      out = out.where((l) => l.condition == filters.condition).toList();
     }
     if (filters.minPrice != null || filters.maxPrice != null) {
       out = out.where((l) {
@@ -394,18 +428,59 @@ class MarketplaceProvider extends ChangeNotifier {
 
   List<Listing> get myListingsCache => _all;
 
+  bool _citiesDeviceInitDone = false;
+  bool _citiesProfileInitDone = false;
+
+  void _applyInitCities(List<String> resolved) {
+    if (resolved.isNotEmpty && filters.cities.isEmpty) {
+      filters.cities = resolved;
+      notifyListeners();
+      _scheduleServerReload();
+    }
+  }
+
+  /// مقداردهی اولیه شهرهای انتخابی: اول پروفایل (هم‌تراز سایت)، وگرنه حافظه دستگاه.
+  /// فراخوانی مکرر بعد از لاگین هم پشتیبانی می‌شود (با پرچم جداگانه).
+  Future<void> initCities({String? lastSearchCity, String? profileCity}) async {
+    if (lastSearchCity != null || profileCity != null) {
+      if (_citiesProfileInitDone) return;
+      _citiesProfileInitDone = true;
+      _applyInitCities(resolveDefaultSearchCities(
+        lastSearchCity: lastSearchCity,
+        profileCity: profileCity,
+      ));
+      return;
+    }
+    if (_citiesDeviceInitDone) return;
+    _citiesDeviceInitDone = true;
+    _applyInitCities(parseCityList((await loadStoredCities()).join(',')));
+  }
+
   // ---------- جهنده‌های فیلتر ----------
   void setQuery(String v) { filters.query = v; notifyListeners(); _scheduleServerReload(); }
   void setCategory(String? slug) { filters.categorySlug = slug; filters.subcategory = null; filters.specFilters.clear(); notifyListeners(); _scheduleServerReload(); }
   void setSubcategory(String? sub) { filters.subcategory = sub; notifyListeners(); }
   void setSpecFilters(Map<String, String> specs) { filters.specFilters = Map<String, String>.from(specs); notifyListeners(); }
   void removeSpecFilter(String key) { filters.specFilters.remove(key); notifyListeners(); }
-  void setProvinceCity(String? province, String? city) {
-    filters.province = province;
-    filters.city = city;
+  /// انتخاب شهرها (خالی = همه شهرها)؛ روی دستگاه و پروفایل هم ذخیره می‌شود (هم‌تراز سایت)
+  void setCities(List<String> cities) {
+    filters.cities = parseCityList(cities.join(','));
+    saveStoredCities(filters.cities);
+    unawaited(_saveCitiesToProfile());
     notifyListeners();
     _scheduleServerReload();
   }
+
+  Future<void> _saveCitiesToProfile() async {
+    try {
+      await api.updateMe(lastSearchCity: formatCityList(filters.cities));
+    } catch (_) {
+      // مهمان یا خطای شبکه: انتخاب فقط روی دستگاه می‌ماند (هم‌تراز سایت)
+    }
+  }
+
+  void setMaxDeposit(int? v) { filters.maxDeposit = v; notifyListeners(); _scheduleServerReload(); }
+  void setCondition(String? v) { filters.condition = (v == null || v == 'all') ? null : v; notifyListeners(); _scheduleServerReload(); }
   void setUnit(RentalUnit u) { filters.unit = u; notifyListeners(); _scheduleServerReload(); }
   void setPriceRange(int? min, int? max) { filters.minPrice = min; filters.maxPrice = max; notifyListeners(); _scheduleServerReload(); }
   void setVerifiedOnly(bool v) { filters.verifiedOnly = v; notifyListeners(); _scheduleServerReload(); }
@@ -419,8 +494,9 @@ class MarketplaceProvider extends ChangeNotifier {
       ..categorySlug = null
       ..subcategory = null
       ..specFilters = <String, String>{}
-      ..province = null
-      ..city = null
+      ..cities = <String>[]
+      ..maxDeposit = null
+      ..condition = null
       ..unit = unit
       ..minPrice = null
       ..maxPrice = null
@@ -428,6 +504,7 @@ class MarketplaceProvider extends ChangeNotifier {
       ..instantOnly = false
       ..availableDate = null
       ..sort = MarketplaceSort.promoted;
+    saveStoredCities(filters.cities);
     notifyListeners();
     _scheduleServerReload();
   }
