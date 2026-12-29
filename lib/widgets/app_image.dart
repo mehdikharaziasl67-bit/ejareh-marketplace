@@ -51,10 +51,18 @@ class AppImage extends StatelessWidget {
   }
 
   /// عرض هدف decode برحسب پیکسل فیزیکی؛ کاورها معمولاً نیم‌صفحه‌اند.
+  /// توجه: بعضی فراخوان‌ها (مثل ListingCard) عرض را double.infinity می‌دهند
+  /// که برای چیدمان درست است ولی برای محاسبه کش نباید round شود.
   int _cacheWidth(BuildContext context) {
-    final double logical = width ?? (height != null ? height! * 1.4 : 420);
-    final dpr = MediaQuery.devicePixelRatioOf(context);
-    return (logical * dpr).round().clamp(80, 1600);
+    final double? logical = (width != null && width!.isFinite)
+        ? width
+        : (height != null && height!.isFinite ? height! * 1.4 : null);
+    final double base = logical ?? 420;
+    final double dprRaw = MediaQuery.devicePixelRatioOf(context);
+    final double dpr = (dprRaw.isFinite && dprRaw > 0) ? dprRaw : 2.0;
+    final double px = base * dpr;
+    if (!px.isFinite) return 900;
+    return px.round().clamp(80, 1600);
   }
 
   Widget _placeholder(BuildContext context) {
