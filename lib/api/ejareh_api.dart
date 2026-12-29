@@ -9,6 +9,7 @@ import '../models/marketplace.dart';
 import '../models/request.dart';
 import '../models/chat.dart';
 import '../models/app_settings.dart';
+import '../models/listing_stats.dart';
 
 /// بسته‌ی کامل داده‌ی کاربر از `GET /api/me` سایت.
 /// سرور مسیرهای جداگانه‌ی فهرست گفتگو/پیام/درخواست ندارد؛ همه‌چیز همین‌جاست.
@@ -384,6 +385,27 @@ class EjarehApi {
     final idValue = int.tryParse(listingId) ?? listingId;
     final r = await client.post('/api/favorites/toggle', body: {'listingId': idValue});
     return asMap(r);
+  }
+
+  /// آمار خصوصی آگهی‌های مالکِ واردشده — GET /api/me/listing-stats
+  Future<List<MyListingStatsItem>> getMyListingStats() async {
+    if (kDemoMode) return List.unmodifiable(_demo.myListingStats);
+    final data = asMap(await client.get('/api/me/listing-stats'));
+    return asList(data['listings'])
+        .map((e) => MyListingStatsItem.fromJson(asMap(e)))
+        .toList();
+  }
+
+  /// ثبت بازدید آگهی — POST /api/listings/:id/view
+  /// حذف تکراری (مالک/بازدید مجدد همان روز) سمت سرور انجام می‌شود؛
+  /// خطای شبکه نباید UX صفحه جزئیات را خراب کند، پس بی‌صدا ignore می‌شود.
+  Future<void> recordListingView(String listingId) async {
+    if (kDemoMode) return;
+    try {
+      await client.post('/api/listings/$listingId/view', body: const {});
+    } catch (_) {
+      // عمداً بی‌صدا: ثبت بازدید نباید جریان کاربر را مختل کند.
+    }
   }
 
   /// نظرات آگهی: سایت مسیر GET جدا ندارد؛ نظرات داخل جزئیات آگهی جاسازی شده‌اند.
@@ -775,10 +797,10 @@ class EjarehApi {
 
   // ---------- کیف پول ----------
 
-  /// شارژ کیف پول — POST /api/me/wallet/topup
-  /// پاسخ سرور ممکن است لینک پرداخت آنلاین باشد یا اطلاعات کارت‌به‌کارت؛
-  /// هر دو مسیر در UI (BillingProvider/BillingScreen) مدیریت می‌شوند.
-  /// شکل دقیق بدنه/پاسخ در گزارش تحویل برای چک با بک‌اند ذکر شده است.
+  /// شارژ کیف پول — POST /api/me/wallet/topup با بدنه {amount}
+  /// پاسخ سرور: {order} (سفارش شارژ)؛ پرداخت آن مثل بقیه فاکتورها با درگاه
+  /// آنلاین (POST /api/payments/initiate) یا کارت‌به‌کارت انجام می‌شود.
+  /// اگر سرور روزی لینک مستقیم بدهد (url/…) هم defensive پشتیبانی می‌شود.
   Future<Map<String, dynamic>> topupWallet(int amount) async {
     if (kDemoMode) return {'ok': true};
     final r = await client.post('/api/me/wallet/topup', body: {'amount': amount});

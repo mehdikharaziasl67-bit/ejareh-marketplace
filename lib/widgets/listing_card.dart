@@ -49,6 +49,10 @@ class ListingCard extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
                   ),
+                  if (_promotionBadges.isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    Wrap(spacing: 4, runSpacing: 4, children: _promotionBadges),
+                  ],
                   const SizedBox(height: 6),
                   Row(
                     children: [
@@ -102,6 +106,33 @@ class ListingCard extends StatelessWidget {
     return card;
   }
 
+  /// نشان‌های تبلیغاتی — هم‌تراز وب: پله (کهربایی)، نردبان ۲۴ ساعته (فیروزه‌ای)، فوری (صورتی)
+  List<Widget> get _promotionBadges {
+    final badges = <Widget>[];
+    Widget badge(IconData icon, String text, Color color) => Container(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+          decoration: BoxDecoration(
+            color: color.withValues(alpha: 0.12),
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(color: color.withValues(alpha: 0.45)),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 10, color: color),
+              const SizedBox(width: 3),
+              Text(text, style: TextStyle(fontSize: 10, color: color, fontWeight: FontWeight.w700)),
+            ],
+          ),
+        );
+    if (listing.isPelle) badges.add(badge(Icons.push_pin_outlined, 'پله', const Color(0xFFD97706)));
+    final ladderedAt = listing.ladderedAt;
+    final ladderActive = listing.isLadder && ladderedAt != null && DateTime.now().difference(ladderedAt).inHours < 24;
+    if (ladderActive) badges.add(badge(Icons.trending_up_rounded, 'نردبان', const Color(0xFF0F766E)));
+    if (listing.isUrgent) badges.add(badge(Icons.bolt_rounded, 'فوری', const Color(0xFFE11D48)));
+    return badges;
+  }
+
   String _priceLine() {
     final parts = <String>[];
     if (listing.isLongTerm) {
@@ -137,18 +168,6 @@ class _ImageSection extends StatelessWidget {
                   width: double.infinity,
                 ),
         ),
-        // نشان‌های تبلیغاتی
-        Positioned(
-          top: 8,
-          right: 8,
-          child: Row(
-            children: [
-              if (listing.isPelle) _badge('پله', const Color(0xFF0F766E)),
-              if (listing.isLadder && !listing.isPelle) _badge('نردبان', const Color(0xFF0369A1)),
-              if (listing.isUrgent) _badge('فوری', const Color(0xFFF43F5E)),
-            ],
-          ),
-        ),
         if (onToggleFavorite != null)
           Positioned(
             top: 6,
@@ -169,13 +188,6 @@ class _ImageSection extends StatelessWidget {
       ],
     );
   }
-
-  Widget _badge(String text, Color color) => Container(
-        margin: const EdgeInsets.only(left: 4),
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-        decoration: BoxDecoration(color: color.withValues(alpha: 0.92), borderRadius: BorderRadius.circular(8)),
-        child: Text(text, style: const TextStyle(fontSize: 10, color: Colors.white, fontWeight: FontWeight.w700)),
-      );
 
   Widget _fallback(ColorScheme scheme) => Container(
         color: scheme.surfaceContainerHighest,

@@ -6,6 +6,7 @@ import 'package:ejareh_marketplace/models/marketplace.dart';
 import 'package:ejareh_marketplace/models/request.dart';
 import 'package:ejareh_marketplace/models/user.dart';
 import 'package:ejareh_marketplace/models/app_settings.dart';
+import 'package:ejareh_marketplace/models/listing_stats.dart';
 import 'package:ejareh_marketplace/core/categories.dart';
 
 void main() {
@@ -241,4 +242,69 @@ void main() {
       expect(orderTypeTitle('listing_fee'), 'هزینه ثبت آگهی');
     });
   });
+  group('آمار آگهی مالک (listing-stats)', () {
+    test('پارس کامل پاسخ سرور', () {
+      final item = MyListingStatsItem.fromJson({
+        'id': '42',
+        'title': 'ویلای شمال',
+        'status': 'active',
+        'image': 'https://example.com/a.jpg',
+        'viewsTotal': 137,
+        'viewsLast7Days': 21,
+        'dailySeries': [
+          {'date': '2026-12-22', 'count': 3},
+          {'date': '2026-12-23', 'count': 0},
+        ],
+        'requestsCount': 5,
+        'favoritesCount': 9,
+        'avgRating': 4.5,
+        'reviewCount': 3,
+        'conversionRate': 18.8,
+        'expiresAt': '2027-01-01T00:00:00Z',
+      });
+      expect(item.id, '42');
+      expect(item.title, 'ویلای شمال');
+      expect(item.viewsTotal, 137);
+      expect(item.viewsLast7Days, 21);
+      expect(item.dailySeries.length, 2);
+      expect(item.dailySeries[0].count, 3);
+      expect(item.dailySeries[1].date, '2026-12-23');
+      expect(item.requestsCount, 5);
+      expect(item.favoritesCount, 9);
+      expect(item.avgRating, 4.5);
+      expect(item.reviewCount, 3);
+      expect(item.conversionRate, 18.8);
+      expect(item.expiresAt, startsWith('2027-01-01'));
+    });
+
+    test('نبودن فیلدها کرش نمی‌کند و پیش‌فرض امن می‌دهد', () {
+      final item = MyListingStatsItem.fromJson({'id': 7});
+      expect(item.id, '7');
+      expect(item.title, '');
+      expect(item.viewsTotal, 0);
+      expect(item.dailySeries, isEmpty);
+      expect(item.image, isNull);
+      expect(item.conversionRate, 0);
+    });
+  });
+
+  group('ladderedAt آگهی (نشان نردبان ۲۴ ساعته)', () {
+    test('زمان نردبان از سرور خوانده می‌شود', () {
+      final l = Listing.fromJson({
+        'id': 1,
+        'title': 'تست',
+        'category': 'villa',
+        'isLadder': true,
+        'ladderedAt': '2026-12-27T10:00:00Z',
+      });
+      expect(l.ladderedAt, DateTime.utc(2026, 12, 27, 10));
+      expect(l.isLadder, isTrue);
+    });
+
+    test('نبودن ladderedAt = null (نشان نردبان نمایش داده نمی‌شود)', () {
+      final l = Listing.fromJson({'id': 2, 'title': 'تست', 'category': 'villa'});
+      expect(l.ladderedAt, isNull);
+    });
+  });
+
 }

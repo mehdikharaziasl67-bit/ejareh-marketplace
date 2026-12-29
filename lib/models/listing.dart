@@ -46,6 +46,7 @@ class Listing {
   final int reviewCount;
   final bool isLongTerm;
   final DateTime? createdAt;
+  final DateTime? ladderedAt; // زمان آخرین نردبان (برای نشان «نردبان» ۲۴ ساعته)
   final List<String> unavailableDates; // روزهای رزروشده، فرمت ISO
   final List<int> unavailableDayOffsets; // unavailableDays سرور: آفست روز نسبت به امروز (۰..۲۷)
   final String? artType;
@@ -100,6 +101,7 @@ class Listing {
     this.reviewCount = 0,
     this.isLongTerm = false,
     this.createdAt,
+    this.ladderedAt,
     this.unavailableDates = const [],
     this.unavailableDayOffsets = const [],
     this.artType,
@@ -160,6 +162,7 @@ class Listing {
       reviewCount: asInt(m['reviewCount'] ?? m['ratingCount']) ?? 0,
       isLongTerm: asBool(m['isLongTerm'] ?? m['long_term']),
       createdAt: asDateTime(m['createdAt'] ?? m['created_at']),
+      ladderedAt: asDateTime(m['ladderedAt'] ?? m['ladder_at']),
       unavailableDates: _unavailableIsoDates(m['unavailableDates'] ?? m['booked_dates']),
       unavailableDayOffsets: _unavailableOffsets(m['unavailableDays']),
       artType: asStrOrNull(m['artType']),

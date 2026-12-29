@@ -13,6 +13,7 @@ import 'tab_my_listings.dart';
 import 'tab_notifications.dart';
 import 'tab_overview.dart';
 import 'tab_profile.dart';
+import 'tab_stats.dart';
 import 'tab_requests.dart';
 
 class DashboardScreen extends StatelessWidget {
@@ -21,6 +22,7 @@ class DashboardScreen extends StatelessWidget {
   static const _tabs = <Tab>[
     Tab(text: 'نمای کلی'),
     Tab(text: 'آگهی‌های من'),
+    Tab(text: 'آمار آگهی‌ها'),
     Tab(text: 'درخواست‌ها'),
     Tab(text: 'تاریخچه'),
     Tab(text: 'صورت‌حساب'),
@@ -102,6 +104,7 @@ class DashboardScreen extends StatelessWidget {
                 children: [
                   TabOverview(),
                   TabMyListings(),
+                  TabStats(),
                   TabRequests(),
                   TabHistory(),
                   TabBilling(),

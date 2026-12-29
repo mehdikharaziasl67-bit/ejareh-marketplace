@@ -4,6 +4,7 @@ import '../models/listing.dart';
 import '../models/marketplace.dart';
 import '../models/request.dart';
 import '../models/user.dart';
+import '../models/listing_stats.dart';
 
 /// داده‌های نمونه برای حالت دمو (DEMO_MODE=true) — تست کامل روی گوشی واقعی بدون نیاز به بک‌اند.
 class DemoDataStore {
@@ -28,6 +29,7 @@ class DemoDataStore {
   final List<AppNotification> notifications = [];
   final Map<String, List<ListingReview>> reviewsByListing = {};
   final List<Map<String, dynamic>> activePromos = [];
+  final List<MyListingStatsItem> myListingStats = [];
   final List<SafetyReport> reports = [];
   late MonetizationSettings monetizationSettings;
 

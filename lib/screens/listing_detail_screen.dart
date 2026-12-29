@@ -38,6 +38,8 @@ class _ListingDetailScreenState extends State<ListingDetailScreen> {
   @override
   void initState() {
     super.initState();
+    // ثبت بازدید برای آمار مالک — حذف تکراری و بازدید مالک سمت سرور است.
+    context.read<EjarehApi>().recordListingView(listing.id);
     _loadReviews();
   }
 

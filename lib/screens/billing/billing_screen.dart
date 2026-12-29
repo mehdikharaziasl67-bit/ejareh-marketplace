@@ -70,7 +70,7 @@ class _BillingScreenState extends State<BillingScreen> {
                         proPackageListings: proListings,
                         agencyPackageListings: agencyListings,
                         onPay: () => _openCardToCard(context, highlight),
-                        onPayWallet: () => _payFromWallet(context, highlight),
+                        onPayWallet: highlight.orderType == 'wallet_topup' ? null : () => _payFromWallet(context, highlight),
                       ),
                       const SizedBox(height: 14),
                     ],
@@ -91,7 +91,7 @@ class _BillingScreenState extends State<BillingScreen> {
                             agencyPackageListings: agencyListings,
                             attemptsLeft: BillingProvider.maxAttempts - billing.attemptsUsedSync(o.id),
                             onPay: o.isPendingPayment ? () => _openCardToCard(context, o) : null,
-                            onPayWallet: o.isPendingPayment ? () => _payFromWallet(context, o) : null,
+                            onPayWallet: o.isPendingPayment && o.orderType != 'wallet_topup' ? () => _payFromWallet(context, o) : null,
                           )),
                   ],
                 ),
@@ -177,8 +177,10 @@ class _BillingScreenState extends State<BillingScreen> {
     );
     if (!context.mounted) return;
     if (amount == null) return;
-    if (amount <= 0) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('مبلغ شارژ معتبر نیست.')));
+    // کران‌های شارژ کیف پول (هم‌تراز billingPolicy سرور: حداقل ۱۰٬۰۰۰، حداکثر ۱۰۰٬۰۰۰٬۰۰۰)
+    if (amount < 10000 || amount > 100000000) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('مبلغ شارژ کیف پول باید حداقل ${formatToman(10000)} و حداکثر ${formatToman(100000000)} باشد.')));
       return;
     }
     final result = await billing.topupWallet(amount);
@@ -215,7 +217,7 @@ class _BillingScreenState extends State<BillingScreen> {
       );
       return;
     }
-    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('درخواست شارژ کیف پول ثبت شد؛ موجودی پس از پرداخت به‌روز می‌شود.')));
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('سفارش شارژ کیف پول صادر شد؛ پرداخت آن از بخش فاکتورها با درگاه آنلاین یا کارت‌به‌کارت انجام می‌شود.')));
   }
 }
 

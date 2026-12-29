@@ -182,6 +182,8 @@ class BillingProvider extends ChangeNotifier {
   Future<({String? url, Map<String, dynamic>? data, String? error})> topupWallet(int amount) async {
     try {
       final r = await api.topupWallet(amount);
+      // سرور: {order} برمی‌گرداند — لینک درگاه مستقیم در پاسخ شارژ نیست؛
+      // پرداخت سفارش شارژ (درگاه/کارت‌به‌کارت) از بخش فاکتورها انجام می‌شود.
       final url = (r['url'] ?? r['gatewayUrl'] ?? r['paymentUrl'] ?? r['redirectUrl'])?.toString();
       await load();
       if (url != null && url.isNotEmpty) return (url: url, data: r, error: null);
