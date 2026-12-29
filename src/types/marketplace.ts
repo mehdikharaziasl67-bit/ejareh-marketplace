@@ -428,8 +428,27 @@ export interface MyListingStatsItem {
   expiresAt?: string;
 }
 
+export interface IncomeTrendBucket {
+  /** Jalali year-month key, e.g. "1404-02". */
+  key: string;
+  label: string;
+  amount: number;
+  requests: number;
+}
+
+export interface MyIncomeTrend {
+  series: IncomeTrendBucket[];
+  totalAllTime: number;
+  thisMonthAmount: number;
+  previousMonthAmount: number;
+  /** Month-over-month change in percent; null when previous month is 0. */
+  growthPercent: number | null;
+  months: number;
+}
+
 export interface MyListingStatsPayload {
   listings: MyListingStatsItem[];
+  income: MyIncomeTrend;
 }
 
 export interface PaymentOrder {

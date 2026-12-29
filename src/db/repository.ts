@@ -48,6 +48,7 @@ import {
   getLastNDayKeys,
   getUtcDayKey,
 } from '../lib/listingStats.ts';
+import { buildIncomeTrend } from '../lib/incomeTrend.ts';
 
 /** Thrown when an owner tries to edit a listing beyond the per-listing edit cap. */
 export class ListingEditLimitError extends Error {
@@ -2875,11 +2876,13 @@ export async function getMyListingStats(userId: number) {
       .from(listings)
       .where(and(eq(listings.ownerId, userId), ne(listings.status, 'deleted')))
       .orderBy(desc(listings.createdAt));
-    if (myListings.length === 0) return { listings: [] as ReturnType<typeof buildStats>[] };
+    if (myListings.length === 0) {
+      return { listings: [] as ReturnType<typeof buildStats>[], income: buildIncomeTrend([]) };
+    }
 
     const listingIds = myListings.map((l) => l.id);
     const sinceKey = getLastNDayKeys(LISTING_STATS_TREND_DAYS)[0];
-    const [viewsTotalRows, viewsDailyRows, requestsRows, favoritesRows, reviewsRows] =
+    const [viewsTotalRows, viewsDailyRows, requestsRows, favoritesRows, reviewsRows, incomeRows] =
       await Promise.all([
         db
           .select({ listingId: listingViews.listingId, value: count() })
@@ -2918,6 +2921,22 @@ export async function getMyListingStats(userId: number) {
           .from(reviews)
           .where(inArray(reviews.listingId, listingIds))
           .groupBy(reviews.listingId),
+        // Owner rental income: rent amount (rentalFee, without refundable
+        // deposit) of approved rentals, bucketed later by approval month.
+        db
+          .select({
+            rentalFee: rentalRequests.rentalFee,
+            approvedAt: rentalRequests.approvedAt,
+            createdAt: rentalRequests.createdAt,
+          })
+          .from(rentalRequests)
+          .where(
+            and(
+              eq(rentalRequests.ownerId, userId),
+              inArray(rentalRequests.status, ['تایید شده', 'در حال اجاره', 'پایان‌یافته']),
+              isNotNull(rentalRequests.approvedAt)
+            )
+          ),
       ]);
 
     const viewsTotalMap = new Map(viewsTotalRows.map((r) => [r.listingId, Number(r.value)]));
@@ -2958,7 +2977,14 @@ export async function getMyListingStats(userId: number) {
       };
     }
 
-    return { listings: myListings.map(buildStats) };
+    const income = buildIncomeTrend(
+      incomeRows.map((r) => ({
+        at: r.approvedAt ?? r.createdAt,
+        amount: Number(r.rentalFee ?? 0),
+      }))
+    );
+
+    return { listings: myListings.map(buildStats), income };
   } catch (error) {
     handleDbError('getMyListingStats', error);
   }
