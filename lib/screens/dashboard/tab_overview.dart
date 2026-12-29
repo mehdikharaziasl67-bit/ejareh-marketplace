@@ -45,21 +45,21 @@ class _TabOverviewState extends State<TabOverview> {
           // ---------- آمار سریع ----------
           Row(
             children: [
-              Expanded(child: _StatCard(icon: Icons.campaign_outlined, label: 'آگهی فعال', value: toPersianDigits(dash.activeCount.toString()), color: const Color(0xFF10B981))),
+              Expanded(child: _StatCard(icon: Icons.campaign_outlined, label: 'آگهی فعال', value: toPersianDigits(dash.activeCount.toString()), color: const Color(0xFF10B981), onTap: () => DefaultTabController.of(context).animateTo(1))),
               const SizedBox(width: 10),
-              Expanded(child: _StatCard(icon: Icons.hourglass_top_rounded, label: 'در انتظار بررسی', value: toPersianDigits(dash.pendingCount.toString()), color: const Color(0xFFF59E0B))),
+              Expanded(child: _StatCard(icon: Icons.hourglass_top_rounded, label: 'در انتظار بررسی', value: toPersianDigits(dash.pendingCount.toString()), color: const Color(0xFFF59E0B), onTap: () => DefaultTabController.of(context).animateTo(1))),
               const SizedBox(width: 10),
-              Expanded(child: _StatCard(icon: Icons.block_outlined, label: 'رد شده', value: toPersianDigits(dash.rejectedCount.toString()), color: const Color(0xFFF43F5E))),
+              Expanded(child: _StatCard(icon: Icons.block_outlined, label: 'رد شده', value: toPersianDigits(dash.rejectedCount.toString()), color: const Color(0xFFF43F5E), onTap: () => DefaultTabController.of(context).animateTo(1))),
             ],
           ),
           const SizedBox(height: 10),
           Row(
             children: [
-              Expanded(child: _StatCard(icon: Icons.pending_actions_outlined, label: 'فاکتور باز', value: toPersianDigits(billing.pendingOrders.length.toString()), color: const Color(0xFF0EA5E9))),
+              Expanded(child: _StatCard(icon: Icons.pending_actions_outlined, label: 'فاکتور باز', value: toPersianDigits(billing.pendingOrders.length.toString()), color: const Color(0xFF0EA5E9), onTap: () => DefaultTabController.of(context).animateTo(5))),
               const SizedBox(width: 10),
-              Expanded(child: _StatCard(icon: Icons.notifications_active_outlined, label: 'اعلان خوانده‌نشده', value: toPersianDigits(notifications.unreadCount.toString()), color: const Color(0xFF8B5CF6))),
+              Expanded(child: _StatCard(icon: Icons.notifications_active_outlined, label: 'اعلان خوانده‌نشده', value: toPersianDigits(notifications.unreadCount.toString()), color: const Color(0xFF8B5CF6), onTap: () => DefaultTabController.of(context).animateTo(7))),
               const SizedBox(width: 10),
-              Expanded(child: _StatCard(icon: Icons.confirmation_number_outlined, label: 'اعتبار آگهی', value: toPersianDigits((auth.user?.adCredits ?? 0).toString()), color: const Color(0xFF0F766E))),
+              Expanded(child: _StatCard(icon: Icons.confirmation_number_outlined, label: 'اعتبار آگهی', value: toPersianDigits((auth.user?.adCredits ?? 0).toString()), color: const Color(0xFF0F766E), onTap: () => DefaultTabController.of(context).animateTo(5))),
             ],
           ),
           const SizedBox(height: 16),
@@ -124,20 +124,31 @@ class _StatCard extends StatelessWidget {
   final String label;
   final String value;
   final Color color;
-  const _StatCard({required this.icon, required this.label, required this.value, required this.color});
+  final VoidCallback? onTap;
+  const _StatCard({required this.icon, required this.label, required this.value, required this.color, this.onTap});
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 10),
-      decoration: BoxDecoration(color: color.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(14), border: Border.all(color: color.withValues(alpha: 0.3))),
-      child: Column(
-        children: [
-          Icon(icon, color: color, size: 20),
-          const SizedBox(height: 4),
-          Text(value, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: color)),
-          Text(label, textAlign: TextAlign.center, style: const TextStyle(fontSize: 9.5, height: 1.5)),
-        ],
+    return Material(
+      color: color.withValues(alpha: 0.1),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(color: color.withValues(alpha: 0.3)),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 10),
+          child: Column(
+            children: [
+              Icon(icon, color: color, size: 20),
+              const SizedBox(height: 4),
+              Text(value, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: color)),
+              Text(label, textAlign: TextAlign.center, style: const TextStyle(fontSize: 9.5, height: 1.5)),
+            ],
+          ),
+        ),
       ),
     );
   }
