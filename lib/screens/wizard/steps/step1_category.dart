@@ -62,6 +62,23 @@ class Step1Category extends StatelessWidget {
             );
           }).toList(),
         ),
+        if (w.categoryInfo != null && w.categoryInfo!.subcategories.isNotEmpty) ...[
+          const SizedBox(height: 18),
+          const Text('نوع وسیله / زیردسته (اختیاری)', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: w.categoryInfo!.subcategories.map((sub) {
+              final selected = w.specs[kSubcategorySpecKey] == sub;
+              return ChoiceChip(
+                label: Text(sub, style: const TextStyle(fontSize: 12.5)),
+                selected: selected,
+                onSelected: (v) => w.setSpec(kSubcategorySpecKey, v ? sub : ''),
+              );
+            }).toList(),
+          ),
+        ],
         const SizedBox(height: 10),
         Text(
           'دسته «املاک و اجاره» حالت اجاره بلندمدت (ماهانه/سالانه) را هم فعال می‌کند.',

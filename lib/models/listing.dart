@@ -1,3 +1,4 @@
+import '../core/categories.dart';
 import 'chat.dart';
 import 'json_helpers.dart';
 
@@ -113,6 +114,12 @@ class Listing {
   });
 
   bool get isPromoted => isPelle || isLadder;
+
+  /// زیردسته انتخاب‌شده هنگام ثبت آگهی (در specs با کلید «زیردسته» ذخیره می‌شود)
+  String? get subcategory {
+    final v = specs[kSubcategorySpecKey]?.trim();
+    return (v == null || v.isEmpty) ? null : v;
+  }
 
   factory Listing.fromJson(Map<String, dynamic> json) {
     final m = asMap(json['listing'] ?? json);

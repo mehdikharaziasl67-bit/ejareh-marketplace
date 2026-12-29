@@ -75,6 +75,7 @@ class WizardProvider extends ChangeNotifier {
     categorySlug = slug;
     // پیش‌تنظیم قالب‌های مشخصات فنی دسته انتخابی
     specs.clear();
+    specs[kSubcategorySpecKey] = '';
     for (final field in infoForSlug(slug).specFields) {
       specs[field.key] = '';
     }

@@ -9,7 +9,7 @@ import '../../providers/favorites_provider.dart';
 import '../../providers/marketplace_provider.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/error_view.dart';
-import '../../widgets/listing_card.dart';
+import '../../widgets/listing_row.dart';
 import '../../widgets/loading_skeleton.dart';
 import '../listing_detail_screen.dart';
 
@@ -95,7 +95,51 @@ class _SearchScreenState extends State<SearchScreen> {
                   ),
                 ),
                 const SizedBox(width: 8),
-                IconButton.filledTonal(tooltip: 'فیلترها', onPressed: _openFilterSheet, icon: const Icon(Icons.tune_rounded)),
+                Badge(
+                  isLabelVisible: market.filters.activeFilterCount > 0,
+                  label: Text(toPersianDigits(market.filters.activeFilterCount.toString())),
+                  child: IconButton.filledTonal(tooltip: 'فیلترها', onPressed: _openFilterSheet, icon: const Icon(Icons.tune_rounded)),
+                ),
+              ],
+            ),
+          ),
+          // چیپ‌های سریع
+          SizedBox(
+            height: 42,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              children: [
+                _QuickChip(
+                  label: 'تحویل فوری',
+                  icon: Icons.bolt_rounded,
+                  selected: market.filters.instantOnly,
+                  onSelected: market.setInstantOnly,
+                ),
+                _QuickChip(
+                  label: 'مالک احراز‌شده',
+                  icon: Icons.verified_rounded,
+                  selected: market.filters.verifiedOnly,
+                  onSelected: market.setVerifiedOnly,
+                ),
+                _QuickChip(
+                  label: 'اجاره روزانه',
+                  icon: Icons.today_outlined,
+                  selected: market.filters.unit == RentalUnit.daily,
+                  onSelected: (v) { if (v) market.setUnit(RentalUnit.daily); },
+                ),
+                _QuickChip(
+                  label: 'اجاره هفتگی',
+                  icon: Icons.view_week_outlined,
+                  selected: market.filters.unit == RentalUnit.weekly,
+                  onSelected: (v) { if (v) market.setUnit(RentalUnit.weekly); },
+                ),
+                _QuickChip(
+                  label: 'اجاره ماهانه',
+                  icon: Icons.calendar_month_outlined,
+                  selected: market.filters.unit == RentalUnit.monthly,
+                  onSelected: (v) { if (v) market.setUnit(RentalUnit.monthly); },
+                ),
               ],
             ),
           ),
@@ -109,6 +153,8 @@ class _SearchScreenState extends State<SearchScreen> {
                 children: [
                   if (market.filters.categorySlug != null)
                     _ActiveChip(label: infoForSlug(market.filters.categorySlug).title, onClose: () => market.setCategory(null)),
+                  if (market.filters.subcategory != null)
+                    _ActiveChip(label: market.filters.subcategory!, onClose: () => market.setSubcategory(null)),
                   if (market.filters.city != null)
                     _ActiveChip(label: market.filters.city!, onClose: () => market.setProvinceCity(null, null)),
                   if (market.filters.minPrice != null || market.filters.maxPrice != null)
@@ -135,7 +181,7 @@ class _SearchScreenState extends State<SearchScreen> {
               children: [
                 Text(
                   '${toPersianDigits(results.length.toString())} آگهی',
-                  style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant, fontWeight: FontWeight.w600),
+                  style: TextStyle(fontSize: 13.5, color: scheme.onSurface, fontWeight: FontWeight.w800),
                 ),
                 const Spacer(),
                 PopupMenuButton<MarketplaceSort>(
@@ -145,7 +191,7 @@ class _SearchScreenState extends State<SearchScreen> {
                       .toList(),
                   child: Row(
                     children: [
-                      Text(marketplaceSortLabel(market.filters.sort), style: TextStyle(fontSize: 12, color: scheme.primary, fontWeight: FontWeight.w700)),
+                      Text(marketplaceSortLabel(market.filters.sort), style: TextStyle(fontSize: 13.5, color: scheme.primary, fontWeight: FontWeight.w700)),
                       Icon(Icons.arrow_drop_down, color: scheme.primary),
                     ],
                   ),
@@ -167,18 +213,18 @@ class _SearchScreenState extends State<SearchScreen> {
                           )
                         : RefreshIndicator(
                             onRefresh: () => market.load(refresh: true),
-                            child: GridView.builder(
-                              padding: const EdgeInsets.fromLTRB(14, 4, 14, 90),
-                              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                                crossAxisCount: 2,
-                                childAspectRatio: 0.6,
-                                crossAxisSpacing: 10,
-                                mainAxisSpacing: 10,
-                              ),
+                            child: ListView.separated(
+                              padding: const EdgeInsets.fromLTRB(0, 2, 0, 90),
                               itemCount: results.length,
+                              separatorBuilder: (context, index) => Divider(
+                                height: 1,
+                                indent: 16,
+                                endIndent: 16,
+                                color: scheme.outlineVariant.withValues(alpha: 0.5),
+                              ),
                               itemBuilder: (context, i) {
                                 final listing = results[i];
-                                return ListingCard(
+                                return ListingRow(
                                   listing: listing,
                                   isFavorite: favorites.isFavorite(listing.id),
                                   onToggleFavorite: () => favorites.toggle(listing.id),
@@ -196,6 +242,31 @@ class _SearchScreenState extends State<SearchScreen> {
   }
 }
 
+/// چیپ سریع بالای نتایج (فوری، احراز، واحد اجاره)
+class _QuickChip extends StatelessWidget {
+  final String label;
+  final IconData icon;
+  final bool selected;
+  final ValueChanged<bool> onSelected;
+  const _QuickChip({required this.label, required this.icon, required this.selected, required this.onSelected});
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.only(left: 8),
+      child: FilterChip(
+        avatar: Icon(icon, size: 15, color: selected ? scheme.onSecondaryContainer : scheme.onSurfaceVariant),
+        label: Text(label, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+        selected: selected,
+        showCheckmark: false,
+        visualDensity: VisualDensity.compact,
+        onSelected: onSelected,
+      ),
+    );
+  }
+}
+
 class _ActiveChip extends StatelessWidget {
   final String label;
   final VoidCallback onClose;
@@ -203,12 +274,19 @@ class _ActiveChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     return Padding(
       padding: const EdgeInsets.only(left: 8),
       child: Chip(
-        label: Text(label, style: const TextStyle(fontSize: 11)),
-        deleteIcon: const Icon(Icons.close, size: 16),
+        label: Text(
+          label,
+          style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: scheme.onPrimaryContainer),
+        ),
+        deleteIcon: Icon(Icons.close, size: 16, color: scheme.onPrimaryContainer),
         onDeleted: onClose,
+        backgroundColor: scheme.primaryContainer,
+        side: BorderSide(color: scheme.primary.withValues(alpha: 0.35)),
+        visualDensity: VisualDensity.compact,
       ),
     );
   }
@@ -323,6 +401,22 @@ class _FilterSheetState extends State<_FilterSheet> {
                 );
               }).toList(),
             ),
+            if (market.filters.categorySlug != null &&
+                infoForSlug(market.filters.categorySlug).subcategories.isNotEmpty) ...[
+              const SizedBox(height: 14),
+              const _Label('زیردسته'),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: infoForSlug(market.filters.categorySlug).subcategories.map((sub) {
+                  return ChoiceChip(
+                    label: Text(sub, style: const TextStyle(fontSize: 11.5)),
+                    selected: market.filters.subcategory == sub,
+                    onSelected: (v) => market.setSubcategory(v ? sub : null),
+                  );
+                }).toList(),
+              ),
+            ],
             const SizedBox(height: 14),
             // استان و شهر
             const _Label('استان و شهر'),

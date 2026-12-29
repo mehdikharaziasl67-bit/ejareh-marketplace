@@ -22,13 +22,19 @@ class CategoryInfo {
   final IconData icon;
   /// قالب‌های مشخصات فنی تطبیقی (کلید پیش‌فرض، نوع ورودی)
   final List<CategorySpecField> specFields;
+  /// زیر‌دسته‌های این دسته (انتخاب اختیاری در ثبت آگهی و فیلتر جستجو)
+  final List<String> subcategories;
   const CategoryInfo({
     required this.slug,
     required this.title,
     required this.icon,
     required this.specFields,
+    this.subcategories = const [],
   });
 }
+
+/// کلید مشخصه‌ی «زیردسته» در specs آگهی (ثبت در ویزارد، فیلتر در جستجو)
+const String kSubcategorySpecKey = 'زیردسته';
 
 class CategorySpecField {
   final String key;
@@ -41,6 +47,15 @@ const Map<AppCategory, CategoryInfo> kCategories = {
     slug: 'cameras',
     title: 'دوربین و عکاسی',
     icon: Icons.photo_camera_outlined,
+    subcategories: [
+      'دوربین عکاسی',
+      'دوربین فیلم‌برداری',
+      'لنز',
+      'تجهیزات نور',
+      'سه‌پایه و پایه',
+      'تجهیزات صدا',
+      'گیمبال و استابلایزر',
+    ],
     specFields: [
       CategorySpecField('نوع دوربین', 'مثلاً DSLR / بدون میرور'),
       CategorySpecField('رزولوشن', 'مثلاً 24MP'),
@@ -53,6 +68,15 @@ const Map<AppCategory, CategoryInfo> kCategories = {
     slug: 'tools',
     title: 'ابزار و تجهیزات فنی',
     icon: Icons.construction_outlined,
+    subcategories: [
+      'ابزار برقی',
+      'ابزار شارژی',
+      'ابزار دستی',
+      'ابزار باغبانی',
+      'تجهیزات جوشکاری',
+      'نردبان و داربست',
+      'کمپرسور و پمپ باد',
+    ],
     specFields: [
       CategorySpecField('نوع ابزار', 'مثلاً دریل / بتن‌کن'),
       CategorySpecField('نوع عملکرد', 'برقی / شارژی / دستی'),
@@ -64,6 +88,14 @@ const Map<AppCategory, CategoryInfo> kCategories = {
     slug: 'vehicles',
     title: 'خودرو و وسایل نقلیه',
     icon: Icons.directions_car_filled_outlined,
+    subcategories: [
+      'خودروی سواری',
+      'خودروی باری و وانت',
+      'موتورسیکلت',
+      'دوچرخه',
+      'ماشین‌آلات راه‌سازی',
+      'تریلر و کمپرسی',
+    ],
     specFields: [
       CategorySpecField('نوع وسیله', 'خودرو / موتور / اسکوتر'),
       CategorySpecField('سال ساخت', 'مثلاً ۱۴۰۲'),
@@ -76,6 +108,14 @@ const Map<AppCategory, CategoryInfo> kCategories = {
     slug: 'real-estate',
     title: 'املاک و اجاره',
     icon: Icons.apartment_outlined,
+    subcategories: [
+      'آپارتمان',
+      'خانه و ویلا',
+      'سوئیت',
+      'مغازه و فضای تجاری',
+      'دفتر کار',
+      'اتاق و خوابگاه',
+    ],
     specFields: [
       CategorySpecField('متراژ', 'مثلاً ۹۵ متر'),
       CategorySpecField('تعداد اتاق', 'مثلاً ۲ اتاق'),
@@ -89,6 +129,14 @@ const Map<AppCategory, CategoryInfo> kCategories = {
     slug: 'electronics',
     title: 'الکترونیک و گجت',
     icon: Icons.devices_other_outlined,
+    subcategories: [
+      'گوشی موبایل و تبلت',
+      'لپ‌تاپ و کامپیوتر',
+      'تلویزیون و سیستم صوتی',
+      'کنسول بازی',
+      'دوربین مداربسته',
+      'گجت هوشمند',
+    ],
     specFields: [
       CategorySpecField('نوع دستگاه', 'مثلاً لپ‌تاپ / پروژکتور'),
       CategorySpecField('حافظه', 'مثلاً 512GB SSD'),
@@ -100,6 +148,14 @@ const Map<AppCategory, CategoryInfo> kCategories = {
     slug: 'events',
     title: 'تجهیزات مراسم و همایش',
     icon: Icons.celebration_outlined,
+    subcategories: [
+      'سیستم صوتی',
+      'نورپردازی مراسم',
+      'میز و صندلی',
+      'تجهیزات کنفرانس',
+      'وسایل پذیرایی',
+      'صحنه و سازه',
+    ],
     specFields: [
       CategorySpecField('نوع تجهیزات', 'مثلاً پاورمیکروفون / نور'),
       CategorySpecField('تعداد', 'مثلاً ۲ دستگاه'),
@@ -110,6 +166,11 @@ const Map<AppCategory, CategoryInfo> kCategories = {
     slug: 'other',
     title: 'سایر',
     icon: Icons.folder_open_outlined,
+    subcategories: [
+      'تجهیزات عمومی',
+      'اقلام مناسبتی',
+      'سایر اقلام',
+    ],
     specFields: [
       CategorySpecField('نوع وسیله', 'مثلاً چادر / کولر گازی ۱۲V'),
       CategorySpecField('ظرفیت', 'مثلاً ۴ نفره'),
@@ -120,6 +181,13 @@ const Map<AppCategory, CategoryInfo> kCategories = {
     slug: 'sports',
     title: 'ورزشی و تفریحی',
     icon: Icons.sports_soccer_outlined,
+    subcategories: [
+      'دوچرخه',
+      'تجهیزات کوهنوردی و کمپینگ',
+      'وسایل ورزشی',
+      'تجهیزات آبی و قایق',
+      'اسکوتر و اسکیت',
+    ],
     specFields: [
       CategorySpecField('نوع ورزش', 'مثلاً تنیس / کوهنوردی'),
       CategorySpecField('سایز', 'مثلاً L'),
@@ -130,6 +198,13 @@ const Map<AppCategory, CategoryInfo> kCategories = {
     slug: 'office',
     title: 'اداری و کسب‌وکار',
     icon: Icons.business_center_outlined,
+    subcategories: [
+      'مبلمان اداری',
+      'پرینتر و اسکنر',
+      'تجهیزات کنفرانس اداری',
+      'میز و صندلی کار',
+      'تجهیزات شبکه و سرور',
+    ],
     specFields: [
       CategorySpecField('نوع تجهیزات', 'مثلاً چاپگر / فکس'),
       CategorySpecField('مدل', 'مثلاً Canon IR'),
@@ -140,6 +215,13 @@ const Map<AppCategory, CategoryInfo> kCategories = {
     slug: 'home-appliances',
     title: 'لوازم خانگی و سایر',
     icon: Icons.kitchen_outlined,
+    subcategories: [
+      'یخچال و فریزر',
+      'ماشین لباسشویی و ظرفشویی',
+      'اجاق و فر',
+      'وسایل برقی آشپزخانه',
+      'جاروبرقی و تجهیزات نظافت',
+    ],
     specFields: [
       CategorySpecField('نوع دستگاه', 'مثلاً یخچال / چرخ‌خیاطی'),
       CategorySpecField('مدل', 'مثلاً سامسونگ RT62'),

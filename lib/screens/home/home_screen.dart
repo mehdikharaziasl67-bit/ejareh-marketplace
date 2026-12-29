@@ -8,15 +8,14 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/categories.dart';
 import '../../core/iran_locations.dart';
-import '../../core/persian_format.dart';
 import '../../models/listing.dart';
 import '../../providers/favorites_provider.dart';
 import '../../providers/marketplace_provider.dart';
 import '../../providers/notifications_provider.dart';
-import '../../widgets/app_image.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/error_view.dart';
 import '../../widgets/listing_card.dart';
+import '../../widgets/listing_row.dart';
 import '../../widgets/loading_skeleton.dart';
 import '../../widgets/section_header.dart';
 import '../listing_detail_screen.dart';
@@ -373,7 +372,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       final listing = market.newest[i];
                       return Column(
                         children: [
-                          _NewestListingRow(
+                          ListingRow(
                             listing: listing,
                             isFavorite: favorites.isFavorite(listing.id),
                             onToggleFavorite: () => favorites.toggle(listing.id),
@@ -405,142 +404,6 @@ class _HomeScreenState extends State<HomeScreen> {
 
   void _openDetail(Listing listing) {
     Navigator.of(context).push(MaterialPageRoute(builder: (_) => ListingDetailScreen(listing: listing)));
-  }
-}
-
-/// ردیف تک‌ستونه جدیدترین آگهی‌ها: جزئیات در راست، تصویر در چپ
-class _NewestListingRow extends StatelessWidget {
-  final Listing listing;
-  final bool isFavorite;
-  final VoidCallback onToggleFavorite;
-  final VoidCallback onTap;
-
-  const _NewestListingRow({
-    required this.listing,
-    required this.isFavorite,
-    required this.onToggleFavorite,
-    required this.onTap,
-  });
-
-  String _priceText() {
-    if (listing.priceDaily != null && listing.priceDaily! > 0) {
-      return 'اجاره روزانه: ${formatToman(listing.priceDaily!)}';
-    }
-    if (listing.priceMonthly != null && listing.priceMonthly! > 0) {
-      return 'اجاره ماهانه: ${formatToman(listing.priceMonthly!)}';
-    }
-    if (listing.priceWeekly != null && listing.priceWeekly! > 0) {
-      return 'اجاره هفتگی: ${formatToman(listing.priceWeekly!)}';
-    }
-    if (listing.priceYearly != null && listing.priceYearly! > 0) {
-      return 'اجاره سالانه: ${formatToman(listing.priceYearly!)}';
-    }
-    return 'توافقی';
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final cover = listing.images.isNotEmpty ? listing.images.first : null;
-    final location = [listing.province, listing.city, listing.neighborhood]
-        .whereType<String>()
-        .where((s) => s.isNotEmpty)
-        .join('، ');
-
-    return InkWell(
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // در RTL اولین فرزند در سمت راست نمایش داده می‌شود (جزئیات)
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    listing.title,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, height: 1.5),
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    _priceText(),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: scheme.primary),
-                  ),
-                  if ((listing.deposit ?? 0) > 0) ...[
-                    const SizedBox(height: 3),
-                    Text(
-                      'ودیعه: ${formatToman(listing.deposit)}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant),
-                    ),
-                  ],
-                  const SizedBox(height: 6),
-                  Row(
-                    children: [
-                      Icon(Icons.location_on_outlined, size: 13, color: scheme.onSurfaceVariant),
-                      const SizedBox(width: 3),
-                      Expanded(
-                        child: Text(
-                          location,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(fontSize: 10.5, color: scheme.onSurfaceVariant),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 12),
-            // دومین فرزند در RTL در سمت چپ نمایش داده می‌شود (تصویر)
-            Stack(
-              children: [
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(12),
-                  child: SizedBox(
-                    width: 112,
-                    height: 112,
-                    child: cover != null && cover.isNotEmpty
-                        ? AppImage(imageUrl: cover, fit: BoxFit.cover)
-                        : Container(
-                            color: scheme.surfaceContainerHighest,
-                            child: Icon(Icons.image_outlined, color: scheme.onSurfaceVariant, size: 28),
-                          ),
-                  ),
-                ),
-                Positioned(
-                  top: 6,
-                  left: 6,
-                  child: InkWell(
-                    onTap: onToggleFavorite,
-                    child: Container(
-                      padding: const EdgeInsets.all(5),
-                      decoration: BoxDecoration(
-                        color: Colors.black.withValues(alpha: 0.45),
-                        shape: BoxShape.circle,
-                      ),
-                      child: Icon(
-                        isFavorite ? Icons.favorite_rounded : Icons.favorite_border_rounded,
-                        size: 16,
-                        color: isFavorite ? const Color(0xFFF43F5E) : Colors.white,
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
   }
 }
 

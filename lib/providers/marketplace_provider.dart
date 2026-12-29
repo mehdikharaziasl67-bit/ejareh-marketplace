@@ -34,6 +34,7 @@ String marketplaceSortLabel(MarketplaceSort s) {
 class MarketplaceFilters {
   String query = '';
   String? categorySlug;
+  String? subcategory; // زیردسته (از specs آگهی؛ فیلتر سمت کلاینت)
   String? province;
   String? city;
   RentalUnit unit = RentalUnit.daily;
@@ -47,6 +48,7 @@ class MarketplaceFilters {
   bool get hasActiveFilters =>
       query.trim().isNotEmpty ||
       categorySlug != null ||
+      subcategory != null ||
       city != null ||
       minPrice != null ||
       maxPrice != null ||
@@ -54,11 +56,22 @@ class MarketplaceFilters {
       instantOnly ||
       availableDate != null;
 
+  /// تعداد گروه‌های فیلتر فعال (برای بج دکمه فیلتر)
+  int get activeFilterCount =>
+      (categorySlug != null ? 1 : 0) +
+      (subcategory != null ? 1 : 0) +
+      (province != null || city != null ? 1 : 0) +
+      ((minPrice != null || maxPrice != null) ? 1 : 0) +
+      (verifiedOnly ? 1 : 0) +
+      (instantOnly ? 1 : 0) +
+      (availableDate != null ? 1 : 0);
+
   MarketplaceFilters copy() {
     final f = MarketplaceFilters();
     f
       ..query = query
       ..categorySlug = categorySlug
+      ..subcategory = subcategory
       ..province = province
       ..city = city
       ..unit = unit
@@ -240,10 +253,14 @@ class MarketplaceProvider extends ChangeNotifier {
           l.city.contains(q) ||
           (l.neighborhood ?? '').contains(q) ||
           (l.brand ?? '').contains(q) ||
+          (l.subcategory ?? '').contains(q) ||
           l.ownerName.contains(q)).toList();
     }
     if (filters.categorySlug != null) {
       out = out.where((l) => l.categorySlug == filters.categorySlug).toList();
+    }
+    if (filters.subcategory != null) {
+      out = out.where((l) => l.subcategory == filters.subcategory).toList();
     }
     if (filters.province != null) {
       out = out.where((l) => (l.province ?? '') == filters.province).toList();
@@ -350,7 +367,8 @@ class MarketplaceProvider extends ChangeNotifier {
 
   // ---------- جهنده‌های فیلتر ----------
   void setQuery(String v) { filters.query = v; notifyListeners(); _scheduleServerReload(); }
-  void setCategory(String? slug) { filters.categorySlug = slug; notifyListeners(); _scheduleServerReload(); }
+  void setCategory(String? slug) { filters.categorySlug = slug; filters.subcategory = null; notifyListeners(); _scheduleServerReload(); }
+  void setSubcategory(String? sub) { filters.subcategory = sub; notifyListeners(); }
   void setProvinceCity(String? province, String? city) {
     filters.province = province;
     filters.city = city;
@@ -368,6 +386,7 @@ class MarketplaceProvider extends ChangeNotifier {
     filters
       ..query = ''
       ..categorySlug = null
+      ..subcategory = null
       ..province = null
       ..city = null
       ..unit = unit
