@@ -599,9 +599,23 @@ class _CardToCardSheetState extends State<_CardToCardSheet> {
             const SizedBox(height: 10),
             Row(
               children: [
-                OutlinedButton.icon(onPressed: () => _pickReceipt(ImageSource.gallery), icon: const Icon(Icons.photo_library_outlined, size: 18), label: const Text('رسید از گالری')),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () => _pickReceipt(ImageSource.gallery),
+                    style: OutlinedButton.styleFrom(minimumSize: const Size(0, 48)),
+                    icon: const Icon(Icons.photo_library_outlined, size: 18),
+                    label: const Text('رسید از گالری'),
+                  ),
+                ),
                 const SizedBox(width: 8),
-                OutlinedButton.icon(onPressed: () => _pickReceipt(ImageSource.camera), icon: const Icon(Icons.photo_camera_outlined, size: 18), label: const Text('رسید با دوربین')),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () => _pickReceipt(ImageSource.camera),
+                    style: OutlinedButton.styleFrom(minimumSize: const Size(0, 48)),
+                    icon: const Icon(Icons.photo_camera_outlined, size: 18),
+                    label: const Text('رسید با دوربین'),
+                  ),
+                ),
               ],
             ),
             if (_receiptData != null) ...[

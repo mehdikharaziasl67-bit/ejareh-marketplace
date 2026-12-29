@@ -180,6 +180,7 @@ class _RequestList extends StatelessWidget {
                   children: [
                     OutlinedButton.icon(
                       onPressed: () => _openProtocol(context, r, asOwner),
+                      style: OutlinedButton.styleFrom(minimumSize: const Size(0, 40)),
                       icon: const Icon(Icons.layers_outlined, size: 15),
                       label: const Text('پروتکل ۵ لایه', style: TextStyle(fontSize: 11)),
                     ),
@@ -198,18 +199,21 @@ class _RequestList extends StatelessWidget {
                     if (asOwner && r.status == 'approved')
                       FilledButton.tonalIcon(
                         onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => HandoverScreen(request: r))),
+                      style: FilledButton.styleFrom(minimumSize: const Size(0, 40)),
                         icon: const Icon(Icons.handshake_outlined, size: 16),
                         label: const Text('تحویل کالا', style: TextStyle(fontSize: 11)),
                       ),
                     if (!asOwner && r.status == 'active')
                       FilledButton.tonalIcon(
                         onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => ReturnScreen(request: r))),
+                      style: FilledButton.styleFrom(minimumSize: const Size(0, 40)),
                         icon: const Icon(Icons.assignment_return_outlined, size: 16),
                         label: const Text('ثبت بازگشت', style: TextStyle(fontSize: 11)),
                       ),
                     if (asOwner && r.status == 'active')
                       OutlinedButton.icon(
                         onPressed: () => _remind(context, r),
+                      style: OutlinedButton.styleFrom(minimumSize: const Size(0, 40)),
                         icon: const Icon(Icons.notification_add_outlined, size: 15),
                         label: const Text('یادآوری', style: TextStyle(fontSize: 11)),
                       ),
@@ -223,6 +227,7 @@ class _RequestList extends StatelessWidget {
                       ),
                       FilledButton.tonalIcon(
                         onPressed: () => _openCommissionPayment(context, r),
+                      style: FilledButton.styleFrom(minimumSize: const Size(0, 40)),
                         icon: const Icon(Icons.payments_outlined, size: 15),
                         label: const Text('پرداخت کارمزد', style: TextStyle(fontSize: 11)),
                       ),
@@ -252,18 +257,20 @@ class _RequestList extends StatelessWidget {
                         r.extensionStatus != 'pending')
                       OutlinedButton.icon(
                         onPressed: () => _extend(context, r),
+                      style: OutlinedButton.styleFrom(minimumSize: const Size(0, 40)),
                         icon: const Icon(Icons.event_repeat_outlined, size: 15),
                         label: const Text('درخواست تمدید', style: TextStyle(fontSize: 11)),
                       ),
                     if (r.status == 'completed')
                       OutlinedButton.icon(
                         onPressed: () => _rate(context, r, asOwner),
+                      style: OutlinedButton.styleFrom(minimumSize: const Size(0, 40)),
                         icon: const Icon(Icons.star_rate_rounded, size: 15),
                         label: Text(asOwner ? 'امتیاز به اجاره‌گیرنده' : 'امتیاز به مالک', style: const TextStyle(fontSize: 11)),
                       ),
                     if (!asOwner && r.status == 'approved')
                       OutlinedButton(
-                        style: OutlinedButton.styleFrom(foregroundColor: const Color(0xFFF43F5E)),
+                        style: OutlinedButton.styleFrom(minimumSize: const Size(0, 40), foregroundColor: const Color(0xFFF43F5E)),
                         onPressed: () => _setStatus(context, r, 'cancelled'),
                         child: const Text('لغو درخواست', style: TextStyle(fontSize: 11)),
                       ),
