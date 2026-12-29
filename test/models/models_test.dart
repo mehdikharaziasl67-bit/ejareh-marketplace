@@ -360,13 +360,13 @@ void main() {
     });
 
     test('استخراج کد سفارش جدید INV-ده‌رقمی و فرمت قدیمی خط‌تیره‌دار', () {
-      final modern = AppNotification(
+      const modern = AppNotification(
         id: '1',
         title: 'فاکتور INV-1234567890 در انتظار پرداخت است',
         body: '',
       );
       expect(modern.orderCode, 'INV-1234567890');
-      final legacy = AppNotification(
+      const legacy = AppNotification(
         id: '2',
         title: '',
         body: 'کد سفارش INV-12-3456',

@@ -111,7 +111,7 @@ class _ActiveSessionsCardState extends State<ActiveSessionsCard> {
     final dt = iso == null ? null : DateTime.tryParse(iso);
     if (dt == null) return '—';
     final local = dt.toLocal();
-    final j = JalaliDate.fromDateTime(local);
+    final j = JalaliDate.fromGregorian(local);
     final hh = local.hour.toString().padLeft(2, '0');
     final mm = local.minute.toString().padLeft(2, '0');
     return JalaliDate.toPersianDigits('${j.toMediumString()} • ساعت $hh:$mm');
