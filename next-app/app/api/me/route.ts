@@ -71,7 +71,7 @@ const patchMeSchema = z.object({
   fullName: z.string().trim().min(2).max(100).optional(),
   email: z.string().trim().email().max(120).or(z.literal('')).optional(),
   city: z.string().trim().min(2).max(60).optional(),
-  lastSearchCity: z.string().trim().min(2).max(60).optional(),
+  lastSearchCity: z.string().trim().min(2).max(300).optional(),
   role: z.enum(['renter', 'owner']).optional(),
   smsOptIn: z.boolean().optional(),
 });

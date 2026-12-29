@@ -1,28 +1,52 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ALL_CITIES_LABEL, resolveDefaultSearchCity } from '../src/lib/searchCity.ts';
+import {
+  ALL_CITIES_LABEL,
+  formatCityList,
+  parseCityList,
+  resolveDefaultSearchCities,
+  splitCityList,
+} from '../src/lib/searchCity.ts';
 
-describe('default search city', () => {
-  test('last chosen search city wins over profile city', () => {
-    assert.equal(
-      resolveDefaultSearchCity({ lastSearchCity: 'مشهد', city: 'تهران' }),
-      'مشهد'
+describe('city list parsing', () => {
+  test('splitCityList: comma list, "all" and empty', () => {
+    assert.deepEqual(splitCityList('مشهد,دهدشت'), ['مشهد', 'دهدشت']);
+    assert.deepEqual(splitCityList(ALL_CITIES_LABEL), []);
+    assert.deepEqual(splitCityList(''), []);
+    assert.deepEqual(splitCityList(null), []);
+  });
+
+  test('parseCityList keeps only known cities, in canonical order, unique', () => {
+    assert.deepEqual(parseCityList('مشهد,ناشناخته,مشهد'), ['مشهد']);
+  });
+
+  test('formatCityList: empty selection means all cities', () => {
+    assert.equal(formatCityList([]), ALL_CITIES_LABEL);
+    assert.equal(formatCityList(['مشهد', 'کرج']), 'مشهد,کرج');
+  });
+});
+
+describe('default search cities', () => {
+  test('saved multi-city selection wins over profile city', () => {
+    assert.deepEqual(
+      resolveDefaultSearchCities({ lastSearchCity: 'مشهد,کرج', city: 'تهران' }),
+      ['کرج', 'مشهد']
     );
   });
 
-  test('"all cities" as last choice is respected (not replaced by profile city)', () => {
-    assert.equal(
-      resolveDefaultSearchCity({ lastSearchCity: ALL_CITIES_LABEL, city: 'تهران' }),
-      ALL_CITIES_LABEL
+  test('saved "all cities" is respected (not replaced by profile city)', () => {
+    assert.deepEqual(
+      resolveDefaultSearchCities({ lastSearchCity: ALL_CITIES_LABEL, city: 'تهران' }),
+      []
     );
   });
 
   test('first login falls back to profile city', () => {
-    assert.equal(resolveDefaultSearchCity({ lastSearchCity: null, city: 'اصفهان' }), 'اصفهان');
+    assert.deepEqual(resolveDefaultSearchCities({ lastSearchCity: null, city: 'اصفهان' }), ['اصفهان']);
   });
 
-  test('unknown city values fall back to all cities', () => {
-    assert.equal(resolveDefaultSearchCity({ lastSearchCity: 'شهر نامعتبر', city: 'بی‌نام' }), ALL_CITIES_LABEL);
-    assert.equal(resolveDefaultSearchCity({}), ALL_CITIES_LABEL);
+  test('unknown values fall back to all cities', () => {
+    assert.deepEqual(resolveDefaultSearchCities({ lastSearchCity: 'شهر نامعتبر', city: 'بی‌نام' }), []);
+    assert.deepEqual(resolveDefaultSearchCities({}), []);
   });
 });

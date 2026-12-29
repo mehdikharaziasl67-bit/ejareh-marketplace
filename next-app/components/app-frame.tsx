@@ -45,7 +45,7 @@ import {
 } from '@shared/lib/api.ts';
 import { sortNotificationsForDisplay } from '@shared/lib/notificationsSort.ts';
 import { AuthModal } from '@shared/components/auth/AuthModal';
-import { resolveDefaultSearchCity } from '@shared/lib/searchCity.ts';
+import { formatCityList, resolveDefaultSearchCities, splitCityList } from '@shared/lib/searchCity.ts';
 import type {
   AppView,
   Category,
@@ -294,16 +294,27 @@ function useAppShellState() {
   const [searchCity, setSearchCity] = useState('همه شهرها');
   // City shown in the home hero selector: starts from the user's last choice
   // (or profile city on first login) and is saved for the next login.
-  const [homeCity, setHomeCity] = useState('همه شهرها');
-  // Mirrors homeCity for callbacks that must read the latest value without re-binding.
-  const homeCityRef = useRef('همه شهرها');
-  const handleHomeCityChange = (city: string) => {
-    if (city === homeCityRef.current) return;
-    homeCityRef.current = city;
-    setHomeCity(city);
+  // Cities applied to listings and search (empty = all cities).
+  const [homeCities, setHomeCities] = useState<string[]>([]);
+  // Mirrors homeCities for callbacks that must read the latest value without re-binding.
+  const homeCitiesRef = useRef<string[]>([]);
+  const handleHomeCitiesChange = (cities: string[]) => {
+    if (formatCityList(cities) === formatCityList(homeCitiesRef.current)) return;
+    homeCitiesRef.current = cities;
+    setHomeCities(cities);
     void reloadMarketplace(false);
     if (hasCookieSessionRef.current) {
-      void apiUpdateProfile({ lastSearchCity: city }).catch(() => undefined);
+      void apiUpdateProfile({ lastSearchCity: formatCityList(cities) }).catch(() => undefined);
+    }
+  };
+  // Header selector: also re-runs an open results view with the new cities.
+  const handleHeaderCitiesChange = (cities: string[]) => {
+    handleHomeCitiesChange(cities);
+    if (currentView === 'search') {
+      const nextCity = formatCityList(cities);
+      searchFiltersRef.current = { ...searchFiltersRef.current, city: nextCity };
+      setSearchCity(nextCity);
+      setSearchSession((n) => n + 1);
     }
   };
   const [searchAdvanced, setSearchAdvanced] = useState(DEFAULT_ADVANCED_SEARCH_FILTERS);
@@ -333,7 +344,7 @@ function useAppShellState() {
   /** Receives in-session filter edits from SearchResultsView (no remount, no history spam). */
   const handleSearchFiltersChange = useCallback((next: SearchFiltersSnapshot) => {
     if (isSameSearchFilters(searchFiltersRef.current, next)) return;
-    if (next.city !== searchFiltersRef.current.city) handleHomeCityChange(next.city);
+    if (next.city !== searchFiltersRef.current.city) handleHomeCitiesChange(splitCityList(next.city));
     searchFiltersRef.current = next;
     setSearchQuery(next.query);
     setSearchCategory(next.categoryId);
@@ -393,13 +404,13 @@ function useAppShellState() {
   // into the cache on demand.
   const reloadMarketplace = async (hydrateShowcase = true) => {
     try {
-      const selectedCity = homeCityRef.current;
+      const selectedCities = homeCitiesRef.current;
       const data = await fetchMarketplace({
         showcase: hydrateShowcase,
         sort: 'priority',
         page: 1,
         limit: 24,
-        city: selectedCity !== 'همه شهرها' ? selectedCity : undefined,
+        city: selectedCities.length ? formatCityList(selectedCities) : undefined,
         nearby: true,
       });
       setCategories(data.categories);
@@ -488,10 +499,10 @@ function useAppShellState() {
       smsOptIn: data.user.smsOptIn,
       role: data.user.role,
     });
-    const defaultCity = resolveDefaultSearchCity(data.user);
-    if (defaultCity !== homeCityRef.current) {
-      homeCityRef.current = defaultCity;
-      setHomeCity(defaultCity);
+    const defaultCities = resolveDefaultSearchCities(data.user);
+    if (formatCityList(defaultCities) !== formatCityList(homeCitiesRef.current)) {
+      homeCitiesRef.current = defaultCities;
+      setHomeCities(defaultCities);
       void reloadMarketplace(false);
     }
     setRole(data.user.role);
@@ -651,8 +662,8 @@ function useAppShellState() {
     hasCookieSessionRef.current = false;
     await apiLogout().catch(() => undefined);
     setAuthUser(null);
-    homeCityRef.current = 'همه شهرها';
-    setHomeCity('همه شهرها');
+    homeCitiesRef.current = [];
+    setHomeCities([]);
     void reloadMarketplace(true);
     showToast('از حساب کاربری خارج شدید.');
   };
@@ -661,8 +672,8 @@ function useAppShellState() {
     hasCookieSessionRef.current = false;
     await apiLogoutAll().catch(() => undefined);
     setAuthUser(null);
-    homeCityRef.current = 'همه شهرها';
-    setHomeCity('همه شهرها');
+    homeCitiesRef.current = [];
+    setHomeCities([]);
     void reloadMarketplace(true);
     showToast('از همه دستگاه‌ها با موفقیت خارج شدید.');
   };
@@ -855,7 +866,7 @@ function useAppShellState() {
   }) => {
     // A fresh search intent (Home chips/form): reset advanced filters and
     // remount the results view under a new session.
-    handleHomeCityChange(params.city);
+    handleHomeCitiesChange(splitCityList(params.city));
     applyExternalSearchFilters(params);
     navigate('search');
   };
@@ -1505,8 +1516,8 @@ function useAppShellState() {
     setSearchQuery,
     setSearchCategory,
     setSearchCity,
-    homeCity,
-    handleHomeCityChange,
+    homeCities,
+    handleHeaderCitiesChange,
     handleSearchFiltersChange,
     selectedListingId,
     activeGuideSlug,
@@ -1658,8 +1669,8 @@ export function AppFrame({ children }: { children: ReactNode }) {
       )}
       <Header
         currentView={currentView}
-        selectedCity={shell.homeCity}
-        onCityChange={shell.handleHomeCityChange}
+        selectedCities={shell.homeCities}
+        onCitiesChange={shell.handleHeaderCitiesChange}
         onNavigate={navigate}
         concept={concept}
         darkMode={darkMode || concept === 'dark'}

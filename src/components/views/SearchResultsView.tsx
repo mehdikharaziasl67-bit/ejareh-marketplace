@@ -397,6 +397,7 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
           className="w-full h-10 px-3 rounded-xl bg-slate-50 dark:bg-slate-900 border border-[#E2E8F0] dark:border-[#1E293B] outline-none"
         >
           <option value="همه شهرها">همه شهرها</option>
+          {city.includes(',') && <option value={city}>{city.split(',').length} شهر انتخاب‌شده</option>}
           {IRAN_PROVINCES.map((prov) => (
             <optgroup key={prov} label={prov}>
               {IRAN_CITIES.filter((c) => c.province === prov).map((c) => (

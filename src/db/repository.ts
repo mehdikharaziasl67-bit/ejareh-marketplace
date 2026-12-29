@@ -49,7 +49,7 @@ import {
   getUtcDayKey,
 } from '../lib/listingStats.ts';
 import { buildIncomeTrend } from '../lib/incomeTrend.ts';
-import { ALL_CITIES_LABEL, getCityNamesWithin } from '../lib/searchCity.ts';
+import { getCityNamesWithin, splitCityList } from '../lib/searchCity.ts';
 import {
   describeUserAgent,
   shouldAlertNewLogin,
@@ -763,12 +763,13 @@ function buildMarketplaceConditions(params: MarketplaceQueryParams) {
   if (params.category && params.category !== 'all') {
     conditions.push(eq(listings.categoryId, params.category));
   }
-  if (params.city && params.city !== ALL_CITIES_LABEL) {
-    conditions.push(
-      params.nearby
-        ? inArray(listings.city, getCityNamesWithin(params.city))
-        : eq(listings.city, params.city)
-    );
+  // `city` may hold several names ("مشهد,دهدشت"); "همه شهرها" means no filter.
+  const cities = splitCityList(params.city);
+  if (cities.length > 0) {
+    const names = params.nearby
+      ? [...new Set(cities.flatMap((c) => getCityNamesWithin(c)))]
+      : cities;
+    conditions.push(inArray(listings.city, names));
   }
   if (params.maxPrice !== undefined) {
     conditions.push(lte(listings.priceDaily, params.maxPrice));
