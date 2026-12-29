@@ -572,6 +572,16 @@ class EjarehApi {
           status: status,
           createdAt: old.createdAt,
           lateFeeAmount: old.lateFeeAmount,
+          rentalFee: old.rentalFee,
+          commissionAmount: old.commissionAmount,
+          commissionStatus: old.commissionStatus,
+          commissionOrderCode: old.commissionOrderCode,
+          monthlyApprovedCount: old.monthlyApprovedCount,
+          freeMonthlyApprovedLimit: old.freeMonthlyApprovedLimit,
+          commissionPercent: old.commissionPercent,
+          appliedCommissionPercent: old.appliedCommissionPercent,
+          renterCommissionPercent: old.renterCommissionPercent,
+          renterCommissionAmount: old.renterCommissionAmount,
         );
         _demo.requests[idx] = updated;
         return updated;
@@ -584,16 +594,18 @@ class EjarehApi {
       return RentalRequest.fromJson(asMap(r));
     } on ApiException catch (e) {
       // کارمزد تأیید اجاره ماهانه (۴۰۲) — پرداخت کارمزد شرط نهایی شدن تأیید است
+      // همه‌ی فیلدها additive و nullable پارس می‌شوند؛ درصدی در اپ هاردکد نمی‌شود.
       final d = e.details;
       if (e.statusCode == 402 && d is Map && d['requiresCommissionPayment'] == true) {
+        final m = asMap(d);
         throw RentalCommissionRequiredException(
           message: e.message,
-          orderId: d['orderId']?.toString() ?? '',
-          orderCode: d['orderCode']?.toString() ?? '',
-          commissionAmount: (d['commissionAmount'] as num?)?.toInt() ?? 0,
-          commissionPercent: (d['commissionPercent'] as num?)?.toDouble() ?? 3,
-          monthlyApprovedCount: (d['monthlyApprovedCount'] as num?)?.toInt() ?? 0,
-          freeMonthlyLimit: (d['freeMonthlyLimit'] as num?)?.toInt() ?? 5,
+          orderId: m['orderId']?.toString() ?? '',
+          orderCode: m['orderCode']?.toString() ?? '',
+          commissionAmount: asInt(m['commissionAmount']) ?? 0,
+          commissionPercent: asDouble(m['appliedCommissionPercent'] ?? m['commissionPercent']),
+          monthlyApprovedCount: asInt(m['monthlyApprovedCount']) ?? 0,
+          freeMonthlyLimit: asInt(m['freeMonthlyApprovedLimit'] ?? m['freeMonthlyLimit']) ?? 0,
         );
       }
       rethrow;
@@ -759,6 +771,27 @@ class EjarehApi {
       if (provider != null) 'provider': provider,
     });
     return asMap(r); // { provider, trackingId, redirectUrl }
+  }
+
+  // ---------- کیف پول ----------
+
+  /// شارژ کیف پول — POST /api/me/wallet/topup
+  /// پاسخ سرور ممکن است لینک پرداخت آنلاین باشد یا اطلاعات کارت‌به‌کارت؛
+  /// هر دو مسیر در UI (BillingProvider/BillingScreen) مدیریت می‌شوند.
+  /// شکل دقیق بدنه/پاسخ در گزارش تحویل برای چک با بک‌اند ذکر شده است.
+  Future<Map<String, dynamic>> topupWallet(int amount) async {
+    if (kDemoMode) return {'ok': true};
+    final r = await client.post('/api/me/wallet/topup', body: {'amount': amount});
+    return asMap(r);
+  }
+
+  /// پرداخت سفارش از کیف پول — POST /api/me/wallet/pay
+  Future<Map<String, dynamic>> payOrderFromWallet(String orderId) async {
+    if (kDemoMode) return {'ok': true};
+    final r = await client.post('/api/me/wallet/pay', body: {
+      'orderId': int.tryParse(orderId) ?? orderId,
+    });
+    return asMap(r);
   }
 
   // ---------- ابزار کمکی: لیست‌های اختیاری با fallback خالی ----------

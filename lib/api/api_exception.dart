@@ -19,7 +19,9 @@ class RentalCommissionRequiredException extends ApiException {
   final String orderId;
   final String orderCode;
   final int commissionAmount;
-  final double commissionPercent;
+
+  /// درصد کارمزد؛ اگر سرور نفرستاده باشد null می‌ماند (در اپ هاردکد نمی‌شود)
+  final double? commissionPercent;
   final int monthlyApprovedCount;
   final int freeMonthlyLimit;
 
@@ -28,7 +30,7 @@ class RentalCommissionRequiredException extends ApiException {
     required this.orderId,
     required this.orderCode,
     required this.commissionAmount,
-    required this.commissionPercent,
+    this.commissionPercent,
     required this.monthlyApprovedCount,
     required this.freeMonthlyLimit,
   }) : super(402, message);

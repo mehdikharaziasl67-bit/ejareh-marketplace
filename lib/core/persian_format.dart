@@ -55,6 +55,15 @@ String formatWithSeparator(int value) {
 /// «۶۵۰٬۰۰۰ تومان»
 String formatToman(int? value) => value == null ? '—' : '${formatWithSeparator(value)} تومان';
 
+/// درصد فارسی: ۵ → «۵٪»، ۳٫۵ → «۳٫۵٪»، null → «—»
+String formatPercent(double? value) {
+  if (value == null) return '—';
+  final s = value == value.truncateToDouble()
+      ? value.toInt().toString()
+      : value.toString();
+  return '${toPersianDigits(s).replaceAll('.', '٫')}٪';
+}
+
 /// متن خام فیلد را به عدد صحیح تبدیل می‌کند (پذیرش کیبورد فارسی/عربی/انگلیسی)
 int? parsePersianNumber(String input) {
   final latin = toLatinDigits(input).replaceAll(RegExp(r'[٬,\s]'), '');

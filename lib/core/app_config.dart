@@ -3,13 +3,20 @@
 /// نمونه‌های اجرا روی گوشی واقعی در VS Code / ترمینال:
 ///   1) تست آفلاین بدون بک‌اند:
 ///      flutter run --dart-define=DEMO_MODE=true
-///   2) اتصال به بک‌اند لوکال روی Wi-Fi مشترک:
-///      flutter run --dart-define=API_BASE_URL=http://192.168.1.10:4000
+///   2) اتصال به بک‌اند لوکال روی Wi-Fi مشترک (پورت ۳۰۰۰ — آی‌پی LAN کامپیوتر
+///      ممکن است عوض شود، پس همیشه با فلگ تزریق کنید، نه هاردکد):
+///      flutter run --dart-define=API_BASE_URL=http://192.168.x.x:3000
+///      قبلش با مرورگر گوشی تست کنید: GET http://192.168.x.x:3000/api/health
+///      باید {"ok":true,"db":"connected"} برگرداند.
 ///   3) انتشار روی کافه‌بازار (AAB):
 ///      flutter build appbundle --release --dart-define=API_BASE_URL=https://api.yourdomain.ir
+///
+/// مقدار پیش‌فرض امن (بدون فلگ): فقط روی امولاتور اندروید کار می‌کند
+/// (10.0.2.2 به میزبان لوکال اشاره دارد) و روی گوشی واقعی بدون فلگ
+/// به سرور لوکال وصل نمی‌شود — برای گوشی واقعی حتماً --dart-define بدهید.
 const String kApiBaseUrl = String.fromEnvironment(
   'API_BASE_URL',
-  defaultValue: 'http://192.168.0.114:3000',
+  defaultValue: 'http://10.0.2.2:3000',
 );
 
 /// حالت دمو / تست آفلاین (بدون نیاز به روشن کردن بک‌اند Node.js یا دیتابیس).

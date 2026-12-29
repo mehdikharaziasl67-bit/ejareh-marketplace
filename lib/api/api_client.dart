@@ -34,17 +34,24 @@ class ApiClient {
     _token = await _tokenStorage.read();
   }
 
-  Map<String, String> _headers({bool auth = true}) {
+  /// هدرها: روی همه‌ی درخواست‌ها (به‌ویژه POST/PATCH/DELETE احرازشده)
+  /// هدر `x-requested-with: Ejareh-Web` فرستاده می‌شود؛ سرور برای
+  /// درخواست‌های کوکی‌محور بدون این هدر پاسخ ۴۰۳ می‌دهد.
+  static const mutatingMethods = {'POST', 'PATCH', 'DELETE'};
+
+  Map<String, String> _headers({bool auth = true, String method = 'GET'}) {
     final h = <String, String>{
       'Accept': 'application/json',
       'Content-Type': 'application/json',
+      'x-requested-with': 'Ejareh-Web',
     };
-    h['x-requested-with'] = 'Ejareh-Web'; // سایت برای نوشتن این هدر را می‌خواهد
     h['x-client-platform'] = 'mobile'; // سرور سایت با این هدر توکن موبایل برمی‌گرداند
     if (auth && _token != null) {
       h['Authorization'] = 'Bearer $_token';
       h['Cookie'] = 'ejareh_session=$_token'; // نشست سایت با کوکی ejareh_session است
     }
+    // اطمینان صریح: متدهای تغییر‌دهنده حتماً هدر اجباری سرور را دارند
+    assert(mutatingMethods.contains(method) || method == 'GET');
     return h;
   }
 
@@ -85,16 +92,16 @@ class ApiClient {
         final encoded = body == null ? null : jsonEncode(body);
         switch (method) {
           case 'GET':
-            response = await http.get(uri, headers: _headers(auth: auth)).timeout(const Duration(seconds: 20));
+            response = await http.get(uri, headers: _headers(auth: auth, method: method)).timeout(const Duration(seconds: 20));
             break;
           case 'POST':
-            response = await http.post(uri, headers: _headers(auth: auth), body: encoded).timeout(const Duration(seconds: 30));
+            response = await http.post(uri, headers: _headers(auth: auth, method: method), body: encoded).timeout(const Duration(seconds: 30));
             break;
           case 'PATCH':
-            response = await http.patch(uri, headers: _headers(auth: auth), body: encoded).timeout(const Duration(seconds: 30));
+            response = await http.patch(uri, headers: _headers(auth: auth, method: method), body: encoded).timeout(const Duration(seconds: 30));
             break;
           case 'DELETE':
-            response = await http.delete(uri, headers: _headers(auth: auth), body: encoded).timeout(const Duration(seconds: 30));
+            response = await http.delete(uri, headers: _headers(auth: auth, method: method), body: encoded).timeout(const Duration(seconds: 30));
             break;
           default:
             throw const ApiException(0, 'متد غیرمجاز');

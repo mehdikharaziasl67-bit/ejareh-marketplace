@@ -15,6 +15,7 @@ class BillingProvider extends ChangeNotifier {
   MonetizationSettings? settings;
   String? monetizationPlan;
   int adCreditBalance = 0;
+  int walletBalance = 0; // موجودی کیف پول از GET /api/me/billing
   bool freeListingEligible = false; // سهمیه ثبت آگهی رایگان کاربر (از سرور)
   int? listingFeePreview;
   int? shortStayFee;
@@ -57,6 +58,7 @@ class BillingProvider extends ChangeNotifier {
       orders = overview.orders;
       monetizationPlan = overview.monetizationPlan;
       adCreditBalance = overview.adCreditBalance;
+      walletBalance = overview.walletBalance;
       freeListingEligible = overview.freeListingEligible;
       for (final o in orders) {
         final used = await attemptsUsed(o.id);
@@ -171,6 +173,33 @@ class BillingProvider extends ChangeNotifier {
     await prefs.setInt(_attemptsKey(orderId), used);
     await load();
     return null;
+  }
+
+  /// شارژ کیف پول — خروجی یکی از این سه حالت:
+  /// - url: لینک درگاه آنلاین در پاسخ سرور بود (UI آن را باز می‌کند)
+  /// - data: پاسخ سرور بدون لینک (مثلاً اطلاعات کارت‌به‌کارت) برای نمایش در UI
+  /// - error: پیام خطای فارسی
+  Future<({String? url, Map<String, dynamic>? data, String? error})> topupWallet(int amount) async {
+    try {
+      final r = await api.topupWallet(amount);
+      final url = (r['url'] ?? r['gatewayUrl'] ?? r['paymentUrl'] ?? r['redirectUrl'])?.toString();
+      await load();
+      if (url != null && url.isNotEmpty) return (url: url, data: r, error: null);
+      return (url: null, data: r, error: null);
+    } on ApiException catch (e) {
+      return (url: null, data: null, error: e.message);
+    }
+  }
+
+  /// پرداخت یک سفارش از موجودی کیف پول؛ خروجی: پیام خطا یا null در صورت موفقیت
+  Future<String?> payOrderFromWallet(String orderId) async {
+    try {
+      await api.payOrderFromWallet(orderId);
+      await load();
+      return null;
+    } on ApiException catch (e) {
+      return e.message;
+    }
   }
 
   /// تلاش برای باز کردن درگاه آنلاین؛ خروجی: URL درگاه یا پیام خطا

@@ -6,6 +6,7 @@ import 'package:ejareh_marketplace/models/marketplace.dart';
 import 'package:ejareh_marketplace/models/request.dart';
 import 'package:ejareh_marketplace/models/user.dart';
 import 'package:ejareh_marketplace/models/app_settings.dart';
+import 'package:ejareh_marketplace/core/categories.dart';
 
 void main() {
   group('json_helpers', () {
@@ -157,6 +158,87 @@ void main() {
       expect(s.ladderPrice, 70000);
       expect(s.gatewayMode, 'zarinpal');
       expect(s.cardNumber, '6037991122334455');
+    });
+
+    test('فیلدهای جدید قرارداد: نبودن فیلد کرش نمی‌کند و پیش‌فرض سرور اعمال می‌شود', () {
+      final s = MonetizationSettings.fromJson({});
+      expect(s.renterCommissionPercent, 0);
+      expect(s.proCommissionPercent, isNull);
+      expect(s.agencyCommissionPercent, isNull);
+      // null یعنی همان درصد استاندارد
+      expect(s.effectiveProCommissionPercent, s.rentalCommissionPercent);
+      expect(s.effectiveAgencyCommissionPercent, s.rentalCommissionPercent);
+      expect(s.proPackageListings, 10);
+      expect(s.agencyPackageListings, 35);
+    });
+
+    test('فیلدهای جدید قرارداد: مقادیر سرور خوانده می‌شوند', () {
+      final s = MonetizationSettings.fromJson({
+        'shortStayListingFee': 30000,
+        'longTermListingFee': 50000,
+        'rentalCommissionPercent': 5,
+        'renterCommissionPercent': 0,
+        'proCommissionPercent': 3.5,
+        'agencyCommissionPercent': null,
+        'proPackageListings': 12,
+        'agencyPackageListings': 40,
+      });
+      expect(s.shortStayListingFee, 30000);
+      expect(s.longTermListingFee, 50000);
+      expect(s.rentalCommissionPercent, 5);
+      expect(s.effectiveProCommissionPercent, 3.5);
+      expect(s.effectiveAgencyCommissionPercent, 5);
+      expect(s.proPackageListings, 12);
+      expect(s.agencyPackageListings, 40);
+    });
+  });
+
+  group('صورت‌حساب شفاف درخواست و کیف پول', () {
+    test('فیلدهای کارمزد مالک و سهم اجاره‌گیرنده از /api/me خوانده می‌شوند', () {
+      final r = RentalRequest.fromJson({
+        'id': 'R1',
+        'listingId': 'L1',
+        'status': 'approved',
+        'rentalFee': 2000000,
+        'appliedCommissionPercent': 5,
+        'commissionAmount': 100000,
+        'commissionStatus': 'paid',
+        'renterCommissionPercent': 0,
+        'renterCommissionAmount': 0,
+        'monthlyApprovedCount': 6,
+        'freeMonthlyApprovedLimit': 5,
+      });
+      expect(r.rentalFee, 2000000);
+      expect(r.appliedCommissionPercent, 5);
+      expect(r.commissionPercent, 5);
+      expect(r.commissionAmount, 100000);
+      expect(r.commissionStatus, 'paid');
+      expect(r.renterCommissionPercent, 0);
+      expect(r.renterCommissionAmount, 0);
+      expect(r.monthlyApprovedCount, 6);
+      expect(r.freeMonthlyApprovedLimit, 5);
+      expect(commissionStatusLabel('pending_payment'), 'در انتظار پرداخت');
+    });
+
+    test('نبودن فیلدهای جدید کرش نمی‌کند', () {
+      final r = RentalRequest.fromJson({'id': 'R2', 'listingId': 'L1'});
+      expect(r.appliedCommissionPercent, isNull);
+      expect(r.renterCommissionPercent, isNull);
+      expect(r.renterCommissionAmount, isNull);
+      expect(r.commissionAmount, 0);
+    });
+
+    test('موجودی کیف پول از billing (و شکل توکار wallet هم پشتیبانی می‌شود)', () {
+      expect(BillingOverview.fromJson({'walletBalance': 75000}).walletBalance, 75000);
+      expect(BillingOverview.fromJson({'wallet': {'balance': 25000}}).walletBalance, 25000);
+      expect(BillingOverview.fromJson({}).walletBalance, 0);
+    });
+
+    test('عنوان بسته‌ها پویا از settings است، نه ثابت', () {
+      expect(orderTypeTitle('package_pro', proPackageListings: 12), contains('۱۲'));
+      expect(orderTypeTitle('package_agency', agencyPackageListings: 40), contains('۴۰'));
+      expect(orderTypeTitle('package_pro'), 'بسته حرفه‌ای');
+      expect(orderTypeTitle('listing_fee'), 'هزینه ثبت آگهی');
     });
   });
 }

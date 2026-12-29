@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'persian_format.dart';
+
 /// دسته‌بندی‌های اصلی اپ «اجاره»
 enum AppCategory {
   cameras,
@@ -255,11 +257,20 @@ const List<OrderTypeInfo> kOrderTypes = [
   OrderTypeInfo('pelle', 'پله (جایگاه ویژه)'),
   OrderTypeInfo('urgent', 'آگهی فوری'),
   OrderTypeInfo('renew', 'تمدید آگهی'),
-  OrderTypeInfo('package_pro', 'بسته حرفه‌ای (۱۰ آگهی)'),
-  OrderTypeInfo('package_agency', 'بسته آژانسی (۳۵ آگهی)'),
+  // تعداد آگهی بسته‌ها ثابت نیست و پویا از settings سرور می‌آید (نگاه کنید به orderTypeTitle)
+  OrderTypeInfo('package_pro', 'بسته حرفه‌ای'),
+  OrderTypeInfo('package_agency', 'بسته آژانسی'),
 ];
 
-String orderTypeTitle(String type) {
+/// عنوان نوع سفارش؛ برای بسته‌ها تعداد آگهی از settings سرور
+/// (`proPackageListings` / `agencyPackageListings`) به‌صورت پویا نمایش داده می‌شود.
+String orderTypeTitle(String type, {int? proPackageListings, int? agencyPackageListings}) {
+  if (type == 'package_pro' && proPackageListings != null) {
+    return 'بسته حرفه‌ای (${toPersianDigits(proPackageListings.toString())} آگهی)';
+  }
+  if (type == 'package_agency' && agencyPackageListings != null) {
+    return 'بسته آژانسی (${toPersianDigits(agencyPackageListings.toString())} آگهی)';
+  }
   for (final o in kOrderTypes) {
     if (o.type == type) return o.title;
   }

@@ -2,11 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/categories.dart';
 import '../../core/persian_format.dart';
 import '../../models/request.dart';
 import '../../providers/billing_provider.dart';
+import '../../providers/dashboard_provider.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/error_view.dart';
 import '../../widgets/loading_skeleton.dart';
@@ -41,6 +43,8 @@ class _BillingScreenState extends State<BillingScreen> {
     final highlight = billing.highlightedOrder;
     final officialCard = billing.settings?.cardNumber;
     final officialOwner = billing.settings?.cardOwner;
+    final proListings = billing.settings?.proPackageListings;
+    final agencyListings = billing.settings?.agencyPackageListings;
 
     final body = RefreshIndicator(
       onRefresh: billing.load,
@@ -51,9 +55,23 @@ class _BillingScreenState extends State<BillingScreen> {
               : ListView(
                   padding: const EdgeInsets.fromLTRB(16, 14, 16, 32),
                   children: [
+                    // ---------- کیف پول ----------
+                    _WalletCard(
+                      balance: billing.walletBalance,
+                      onTopup: () => _openWalletTopup(context),
+                    ),
+                    const SizedBox(height: 14),
                     // ---------- فاکتور برجسته ----------
                     if (highlight != null) ...[
-                      _HighlightedInvoiceCard(order: highlight, officialCard: officialCard, officialOwner: officialOwner, onPay: () => _openCardToCard(context, highlight)),
+                      _HighlightedInvoiceCard(
+                        order: highlight,
+                        officialCard: officialCard,
+                        officialOwner: officialOwner,
+                        proPackageListings: proListings,
+                        agencyPackageListings: agencyListings,
+                        onPay: () => _openCardToCard(context, highlight),
+                        onPayWallet: () => _payFromWallet(context, highlight),
+                      ),
                       const SizedBox(height: 14),
                     ],
                     // ---------- کارت‌به‌کارت برای فاکتورهای باز دیگر ----------
@@ -85,12 +103,157 @@ class _BillingScreenState extends State<BillingScreen> {
 
   void _openCardToCard(BuildContext context, Order order) {
     final billing = context.read<BillingProvider>();
+    final settings = billing.settings;
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      builder: (_) => _CardToCardSheet(order: order),
-    ).then((_) => billing.load());
+      builder: (_) => _CardToCardSheet(
+        order: order,
+        proPackageListings: settings?.proPackageListings,
+        agencyPackageListings: settings?.agencyPackageListings,
+      ),
+    ).then((_) {
+      billing.load();
+      // پرداخت کارمزد/فاکتور انجام شده باشد، لیست درخواست‌ها هم تازه شود
+      context.read<DashboardProvider>().load();
+    });
+  }
+
+  /// پرداخت یک فاکتور از موجودی کیف پول
+  Future<void> _payFromWallet(BuildContext context, Order order) async {
+    final billing = context.read<BillingProvider>();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('پرداخت از کیف پول'),
+        content: Text(
+          'مبلغ ${formatToman(order.amount)} از موجودی کیف پول شما (${formatToman(billing.walletBalance)}) پرداخت می‌شود.',
+          style: const TextStyle(fontSize: 12.5, height: 1.9),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('انصراف')),
+          FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('پرداخت از کیف پول')),
+        ],
+      ),
+    );
+    if (ok != true || !context.mounted) return;
+    final error = await billing.payOrderFromWallet(order.id);
+    if (!context.mounted) return;
+    if (error == null) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('پرداخت از کیف پول انجام شد.')));
+      await context.read<DashboardProvider>().load();
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error)));
+    }
+  }
+
+  /// شارژ کیف پول: پاسخ سرور می‌تواند لینک درگاه آنلاین یا کارت‌به‌کارت باشد
+  Future<void> _openWalletTopup(BuildContext context) async {
+    final billing = context.read<BillingProvider>();
+    final controller = TextEditingController();
+    final amount = await showDialog<int>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('شارژ کیف پول'),
+        content: TextField(
+          controller: controller,
+          keyboardType: TextInputType.number,
+          inputFormatters: [PersianNumberFormatter()],
+          decoration: const InputDecoration(labelText: 'مبلغ شارژ (تومان)'),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('انصراف')),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(parsePersianNumber(controller.text)),
+            child: const Text('ادامه و پرداخت'),
+          ),
+        ],
+      ),
+    );
+    if (!context.mounted) return;
+    if (amount == null) return;
+    if (amount <= 0) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('مبلغ شارژ معتبر نیست.')));
+      return;
+    }
+    final result = await billing.topupWallet(amount);
+    if (!context.mounted) return;
+    if (result.error != null) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(result.error!)));
+      return;
+    }
+    if (result.url != null && result.url!.isNotEmpty) {
+      final launched = await launchUrl(Uri.parse(result.url!), mode: LaunchMode.externalApplication);
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(launched ? 'درگاه پرداخت شارژ کیف پول باز شد؛ پس از پرداخت، موجودی به‌روز می‌شود.' : 'درگاه پرداخت باز نشد؛ دوباره تلاش کنید.'),
+      ));
+      return;
+    }
+    // فال‌بک کارت‌به‌کارت: اگر سرور اطلاعات کارت فرستاده باشد نمایش می‌دهیم
+    final data = result.data;
+    final card = data?['cardNumber']?.toString();
+    if (card != null && card.isNotEmpty && context.mounted) {
+      final owner = data?['cardOwner']?.toString();
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('شارژ کیف پول — کارت‌به‌کارت'),
+          content: Text(
+            'مبلغ ${formatToman(amount)} را به کارت زیر واریز و رسید را از بخش پرداخت فاکتور ثبت کنید.\n\nکارت: $card${owner != null && owner.isNotEmpty ? '\nبه نام: $owner' : ''}',
+            style: const TextStyle(fontSize: 12.5, height: 1.9),
+          ),
+          actions: [
+            FilledButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('متوجه شدم')),
+          ],
+        ),
+      );
+      return;
+    }
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('درخواست شارژ کیف پول ثبت شد؛ موجودی پس از پرداخت به‌روز می‌شود.')));
+  }
+}
+
+/// کارت موجودی کیف پول و شارژ
+class _WalletCard extends StatelessWidget {
+  final int balance;
+  final VoidCallback onTopup;
+  const _WalletCard({required this.balance, required this.onTopup});
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Row(
+          children: [
+            CircleAvatar(
+              backgroundColor: scheme.primary.withValues(alpha: 0.12),
+              child: Icon(Icons.account_balance_wallet_outlined, color: scheme.primary),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('موجودی کیف پول', style: TextStyle(fontSize: 11)),
+                  const SizedBox(height: 2),
+                  Text(formatToman(balance), style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: scheme.primary)),
+                ],
+              ),
+            ),
+            FilledButton.tonalIcon(
+              onPressed: onTopup,
+              style: FilledButton.styleFrom(minimumSize: const Size(0, 36)),
+              icon: const Icon(Icons.add_rounded, size: 16),
+              label: const Text('شارژ کیف پول', style: TextStyle(fontSize: 11)),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }
 
@@ -99,8 +262,11 @@ class _HighlightedInvoiceCard extends StatelessWidget {
   final Order order;
   final String? officialCard;
   final String? officialOwner;
+  final int? proPackageListings;
+  final int? agencyPackageListings;
   final VoidCallback onPay;
-  const _HighlightedInvoiceCard({required this.order, required this.officialCard, this.officialOwner, required this.onPay});
+  final VoidCallback? onPayWallet;
+  const _HighlightedInvoiceCard({required this.order, required this.officialCard, this.officialOwner, this.proPackageListings, this.agencyPackageListings, required this.onPay, this.onPayWallet});
 
   String _formatCard(String raw) {
     final digits = toLatinDigits(raw).replaceAll(RegExp(r'[^0-9]'), '');
@@ -138,7 +304,7 @@ class _HighlightedInvoiceCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 12),
-          Text(orderTypeTitle(order.orderType), style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600)),
+          Text(orderTypeTitle(order.orderType, proPackageListings: proPackageListings, agencyPackageListings: agencyPackageListings), style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600)),
           const SizedBox(height: 2),
           Text(formatToman(order.amount), style: const TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.w900)),
           const SizedBox(height: 12),
@@ -180,6 +346,18 @@ class _HighlightedInvoiceCard extends StatelessWidget {
               label: const Text('پرداخت و ثبت رسید کارت‌به‌کارت'),
             ),
           ),
+          if (onPayWallet != null) ...[
+            const SizedBox(height: 8),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed: onPayWallet,
+                style: OutlinedButton.styleFrom(foregroundColor: Colors.white, side: const BorderSide(color: Colors.white70)),
+                icon: const Icon(Icons.account_balance_wallet_outlined),
+                label: const Text('پرداخت از کیف پول'),
+              ),
+            ),
+          ],
           const SizedBox(height: 6),
           const Text('پس از واریز، کد رهگیری و رسید را ثبت کنید؛ فعال‌سازی فقط پس از تایید مدیر انجام می‌شود.',
               style: TextStyle(color: Colors.white70, fontSize: 9.5, height: 1.7)),
@@ -213,9 +391,12 @@ class _PendingOthersCard extends StatelessWidget {
 class _OrderTile extends StatelessWidget {
   final Order order;
   final int attemptsLeft;
+  final int? proPackageListings;
+  final int? agencyPackageListings;
   final VoidCallback? onPay;
+  final VoidCallback? onPayWallet;
 
-  const _OrderTile({required this.order, required this.attemptsLeft, this.onPay});
+  const _OrderTile({required this.order, required this.attemptsLeft, this.proPackageListings, this.agencyPackageListings, this.onPay, this.onPayWallet});
 
   @override
   Widget build(BuildContext context) {
@@ -233,7 +414,7 @@ class _OrderTile extends StatelessWidget {
           backgroundColor: statusColor.withValues(alpha: 0.15),
           child: Icon(Icons.receipt_long_outlined, color: statusColor),
         ),
-        title: Text(orderTypeTitle(order.orderType), style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
+        title: Text(orderTypeTitle(order.orderType, proPackageListings: proPackageListings, agencyPackageListings: agencyPackageListings), style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
         subtitle: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -244,9 +425,21 @@ class _OrderTile extends StatelessWidget {
               Text('تلاش باقی‌مانده: ${toPersianDigits(attemptsLeft.clamp(0, 3).toString())} از ۳', style: const TextStyle(fontSize: 10, color: Color(0xFFB45309))),
           ],
         ),
-        trailing: onPay == null
+        trailing: onPay == null && onPayWallet == null
             ? null
-            : TextButton(onPressed: onPay, child: const Text('پرداخت', style: TextStyle(fontSize: 12))),
+            : Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (onPayWallet != null)
+                    IconButton(
+                      tooltip: 'پرداخت از کیف پول',
+                      icon: const Icon(Icons.account_balance_wallet_outlined, size: 20),
+                      onPressed: onPayWallet,
+                    ),
+                  if (onPay != null)
+                    TextButton(onPressed: onPay, child: const Text('پرداخت', style: TextStyle(fontSize: 12))),
+                ],
+              ),
       ),
     );
   }
@@ -255,7 +448,9 @@ class _OrderTile extends StatelessWidget {
 /// فرم ضدفاک کارت‌به‌کارت
 class _CardToCardSheet extends StatefulWidget {
   final Order order;
-  const _CardToCardSheet({required this.order});
+  final int? proPackageListings;
+  final int? agencyPackageListings;
+  const _CardToCardSheet({required this.order, this.proPackageListings, this.agencyPackageListings});
 
   @override
   State<_CardToCardSheet> createState() => _CardToCardSheetState();
@@ -352,7 +547,7 @@ class _CardToCardSheetState extends State<_CardToCardSheet> {
               decoration: BoxDecoration(color: scheme.surfaceContainerHighest.withValues(alpha: 0.4), borderRadius: BorderRadius.circular(12)),
               child: Row(
                 children: [
-                  Expanded(child: Text(orderTypeTitle(order.orderType), style: const TextStyle(fontSize: 12))),
+                  Expanded(child: Text(orderTypeTitle(order.orderType, proPackageListings: widget.proPackageListings, agencyPackageListings: widget.agencyPackageListings), style: const TextStyle(fontSize: 12))),
                   Text(formatToman(order.amount), style: TextStyle(fontWeight: FontWeight.w800, color: scheme.primary)),
                 ],
               ),

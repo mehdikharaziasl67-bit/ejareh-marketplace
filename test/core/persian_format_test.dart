@@ -16,6 +16,10 @@ void main() {
       expect(formatWithSeparator(0), '۰');
       expect(formatToman(null), '—');
       expect(formatToman(650000), '۶۵۰٬۰۰۰ تومان');
+      expect(formatPercent(null), '—');
+      expect(formatPercent(5), '۵٪');
+      expect(formatPercent(0), '۰٪');
+      expect(formatPercent(3.5), '۳٫۵٪');
     });
 
     test('parsePersianNumber کیبورد فارسی و عربی و لاتین را می‌خواند', () {

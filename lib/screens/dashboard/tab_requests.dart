@@ -128,6 +128,51 @@ class _RequestList extends StatelessWidget {
                 Row(children: [const Icon(Icons.payments_outlined, size: 13), const SizedBox(width: 4), Text('${formatToman(r.totalPrice)} • ودیعه: ${formatToman(r.deposit)}', style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant))]),
                 if (r.lateFeeAmount != null && r.lateFeeAmount! > 0)
                   Padding(padding: const EdgeInsets.only(top: 3), child: Text('جریمه دیرکرد: ${formatToman(r.lateFeeAmount)}', style: const TextStyle(fontSize: 10.5, color: Color(0xFFF43F5E)))),
+                // ---------- صورت‌حساب شفاف درخواست ----------
+                if (r.rentalFee != null ||
+                    r.appliedCommissionPercent != null ||
+                    r.commissionAmount > 0 ||
+                    r.commissionStatus != 'none' ||
+                    r.renterCommissionPercent != null ||
+                    r.renterCommissionAmount != null ||
+                    (asOwner && r.freeMonthlyApprovedLimit != null)) ...[
+                  const SizedBox(height: 8),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: scheme.surfaceContainerHighest.withValues(alpha: 0.5),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        if (r.rentalFee != null)
+                          _invoiceRow(context, Icons.payments_outlined, 'مبلغ اجاره: ${formatToman(r.rentalFee)}'),
+                        if (r.appliedCommissionPercent != null || r.commissionAmount > 0 || r.commissionStatus != 'none')
+                          _invoiceRow(
+                            context,
+                            Icons.percent_outlined,
+                            'کارمزد مالک: ${formatPercent(r.appliedCommissionPercent)} • ${formatToman(r.commissionAmount)}${r.commissionStatus != 'none' ? ' • ${commissionStatusLabel(r.commissionStatus)}' : ''}',
+                          ),
+                        if (r.renterCommissionPercent != null || r.renterCommissionAmount != null)
+                          _invoiceRow(
+                            context,
+                            Icons.person_outline,
+                            (r.renterCommissionPercent ?? 0) == 0 && (r.renterCommissionAmount ?? 0) == 0
+                                ? 'سهم اجاره‌گیرنده: رایگان'
+                                : 'سهم اجاره‌گیرنده: ${formatPercent(r.renterCommissionPercent)} • ${formatToman(r.renterCommissionAmount)}',
+                          ),
+                        if (asOwner && r.freeMonthlyApprovedLimit != null)
+                          _invoiceRow(
+                            context,
+                            Icons.event_available_outlined,
+                            'تأیید رایگان ماهانه شما: ${toPersianDigits((r.monthlyApprovedCount ?? 0).toString())} از ${toPersianDigits(r.freeMonthlyApprovedLimit.toString())} (به‌ازای هر مالک)',
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 8),
                 Wrap(
                   spacing: 6,
@@ -172,7 +217,7 @@ class _RequestList extends StatelessWidget {
                       Padding(
                         padding: const EdgeInsets.symmetric(vertical: 4),
                         child: Text(
-                          'کارمزد تأیید اجاره ${formatToman(r.commissionAmount)} در انتظار پرداخت است؛ پس از پرداخت، درخواست نهایی می‌شود.',
+                          'کارمزد تأیید اجاره ${formatToman(r.commissionAmount)} در انتظار پرداخت است${r.commissionOrderCode != null && r.commissionOrderCode!.isNotEmpty ? ' (کد سفارش: ${toPersianDigits(r.commissionOrderCode!)})' : ''}؛ پس از پرداخت، درخواست نهایی می‌شود.',
                           style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: scheme.error),
                         ),
                       ),
@@ -232,6 +277,20 @@ class _RequestList extends StatelessWidget {
     );
   }
 
+  Widget _invoiceRow(BuildContext context, IconData icon, String text) {
+    final scheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 3),
+      child: Row(
+        children: [
+          Icon(icon, size: 13, color: scheme.onSurfaceVariant),
+          const SizedBox(width: 4),
+          Expanded(child: Text(text, style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant, height: 1.7))),
+        ],
+      ),
+    );
+  }
+
   String _faDate(String? value) {
     if (value == null || value.isEmpty) return '—';
     // سرور لیبل جلالی کامل می‌فرستد (مثل «۲۷ آذر ۱۴۰۵»)؛ ISOهای قدیمی دمو هم پشتیبانی می‌شوند
@@ -281,17 +340,16 @@ class _RequestList extends StatelessWidget {
 
   /// دیالوگ پرداخت کارمزد پس از پاسخ ۴۰۲ سرور هنگام تأیید درخواست
   Future<void> _showCommissionDialog(BuildContext context, RentalCommissionRequiredException e) async {
-    final pct = e.commissionPercent == e.commissionPercent.truncateToDouble()
-        ? e.commissionPercent.toInt().toString()
-        : e.commissionPercent.toString();
+    final pctText = e.commissionPercent == null ? '' : ' ${formatPercent(e.commissionPercent)} از مبلغ اجاره';
+    final codeText = e.orderCode.isNotEmpty ? '\n\nکد سفارش کارمزد: ${toPersianDigits(e.orderCode)}' : '';
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('پرداخت کارمزد تأیید اجاره'),
         content: Text(
-          'تأییدهای رایگان این آگهی در ماه جاری تکمیل شده است (${toPersianDigits(e.freeMonthlyLimit.toString())} تأیید رایگان). '
-          'برای نهایی شدن تأیید، کارمزد سایت (${toPersianDigits(pct)}٪ از مبلغ اجاره) به مبلغ ${formatToman(e.commissionAmount)} باید پرداخت شود.\n\n'
-          'پس از پرداخت از بخش صورتحساب، درخواست به‌صورت خودکار تأیید می‌شود.',
+          'سهمیه تأیید رایگان ماهانه شما به‌ازای هر مالک تکمیل شده است (${toPersianDigits(e.freeMonthlyLimit.toString())} تأیید رایگان). '
+          'برای نهایی شدن تأیید، کارمزد سایت$pctText به مبلغ ${formatToman(e.commissionAmount)} باید پرداخت شود.$codeText\n\n'
+          'پس از پرداخت از بخش صورتحساب (کارت‌به‌کارت یا کیف پول)، درخواست به‌صورت خودکار تأیید می‌شود.',
           style: const TextStyle(fontSize: 12.5, height: 1.9),
         ),
         actions: [

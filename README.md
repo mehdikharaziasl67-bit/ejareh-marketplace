@@ -66,7 +66,9 @@ flutter analyze
 flutter test
 
 # 4) اجرا (روی امولاتور Android، localhost به‌صورت خودکار 10.0.2.2 است)
-flutter run --dart-define=API_BASE_URL=http://10.0.2.2:4000
+flutter run --dart-define=API_BASE_URL=http://10.0.2.2:3000
+# روی گوشی واقعی با وای‌فای مشترک:
+# flutter run -d <device> --dart-define=API_BASE_URL=http://192.168.x.x:3000
 
 # 5) بیلد APK انتشار
 flutter build apk --release --dart-define=API_BASE_URL=https://api.example.com

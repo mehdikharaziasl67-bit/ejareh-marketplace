@@ -38,14 +38,18 @@ class RentalRequest {
   final String extensionStatus; // none | pending | approved | rejected
   final bool reminderSent;
   final bool renterReviewed;
-  // کارمزد تأیید اجاره ماهانه (سهمیه رایگان ماهانه هر آگهی؛ مازاد با پرداخت کارمزد)
+  // کارمزد تأیید اجاره ماهانه (سهمیه رایگان ماهانه به‌ازای هر مالک؛ مازاد با پرداخت کارمزد)
   final String? approvedAt;
   final int commissionAmount;
   final String commissionStatus; // none | pending_payment | paid | waived
   final String? commissionOrderCode;
-  final int? monthlyApprovedCount; // فقط مالک
-  final int? freeMonthlyApprovedLimit; // فقط مالک
+  final int? monthlyApprovedCount; // فقط مالک (از GET /api/me)
+  final int? freeMonthlyApprovedLimit; // فقط مالک (از GET /api/me)
   final double? commissionPercent; // فقط مالک
+  // صورت‌حساب شفاف درخواست (از GET /api/me → requests) — همه additive و nullable
+  final double? appliedCommissionPercent; // درصد اعمال‌شده کارمزد مالک
+  final double? renterCommissionPercent; // سهم اجاره‌گیرنده (پیش‌فرض سرور ۰)
+  final int? renterCommissionAmount; // مبلغ سهم اجاره‌گیرنده (تومان)
 
   const RentalRequest({
     required this.id,
@@ -90,6 +94,9 @@ class RentalRequest {
     this.monthlyApprovedCount,
     this.freeMonthlyApprovedLimit,
     this.commissionPercent,
+    this.appliedCommissionPercent,
+    this.renterCommissionPercent,
+    this.renterCommissionAmount,
   });
 
   /// نقش کاربر فعلی در این درخواست: مالک است یا اجاره‌گیرنده؟
@@ -155,8 +162,29 @@ class RentalRequest {
       commissionOrderCode: asStrOrNull(m['commissionOrderCode']),
       monthlyApprovedCount: asInt(m['monthlyApprovedCount']),
       freeMonthlyApprovedLimit: asInt(m['freeMonthlyApprovedLimit']),
-      commissionPercent: asDouble(m['commissionPercent']),
+      commissionPercent: asDouble(m['commissionPercent'] ?? m['appliedCommissionPercent']),
+      appliedCommissionPercent:
+          asDouble(m['appliedCommissionPercent'] ?? m['commissionPercent']),
+      renterCommissionPercent:
+          asDouble(m['renterCommissionPercent'] ?? m['renter_commission_percent']),
+      renterCommissionAmount:
+          asInt(m['renterCommissionAmount'] ?? m['renter_commission_amount']),
     );
+  }
+}
+
+String commissionStatusLabel(String status) {
+  switch (status) {
+    case 'pending_payment':
+      return 'در انتظار پرداخت';
+    case 'paid':
+      return 'پرداخت شده';
+    case 'waived':
+      return 'معاف';
+    case 'none':
+      return '—';
+    default:
+      return status;
   }
 }
 
@@ -442,6 +470,7 @@ class BillingOverview {
   final List<ListingMeta> listingsMeta;
   final String monetizationPlan; // free | pro | agency
   final int adCreditBalance;
+  final int walletBalance; // موجودی کیف پول (تومان) — additive از سرور
   final bool smsOptIn;
   final String kycStatus;
   final String? nationalCodeMasked;
@@ -463,6 +492,7 @@ class BillingOverview {
     this.listingsMeta = const [],
     this.monetizationPlan = 'free',
     this.adCreditBalance = 0,
+    this.walletBalance = 0,
     this.smsOptIn = true,
     this.kycStatus = 'unverified',
     this.nationalCodeMasked,
@@ -490,6 +520,11 @@ class BillingOverview {
           .toList(),
       monetizationPlan: asStr(m['monetizationPlan'], 'free'),
       adCreditBalance: asInt(m['adCreditBalance']) ?? 0,
+      walletBalance: asInt(m['walletBalance'] ??
+              m['wallet_balance'] ??
+              asMap(m['wallet'])['balance'] ??
+              m['balance']) ??
+          0,
       smsOptIn: asBool(m['smsOptIn'], true),
       kycStatus: asStr(m['kycStatus'], 'unverified'),
       nationalCodeMasked: asStrOrNull(m['nationalCodeMasked']),

@@ -8,8 +8,10 @@ class MonetizationSettings {
   final int pellePrice;
   final int urgentPrice;
   final int renewPrice;
-  final int packageProPrice;   // بسته ۱۰ آگهی
-  final int packageAgencyPrice; // بسته ۳۵ آگهی
+  final int packageProPrice;   // قیمت بسته حرفه‌ای (از سرور)
+  final int packageAgencyPrice; // قیمت بسته آژانسی (از سرور)
+  final int proPackageListings; // تعداد آگهی بسته حرفه‌ای (پیش‌فرض سرور: ۱۰)
+  final int agencyPackageListings; // تعداد آگهی بسته آژانسی (پیش‌فرض سرور: ۳۵)
   final int validityDays;
   final int pelleDays; // مدت پله (روز) — سرور (پیش‌فرض ۵)
   final int freeListingDays;
@@ -24,9 +26,11 @@ class MonetizationSettings {
   final int freeRenewCount;
   final int freeApprovedRentalsPerMonth;
   final double rentalCommissionPercent;
-  final double renterCommissionPercent;
-  final double proCommissionPercent;
-  final double agencyCommissionPercent;
+  final double renterCommissionPercent; // پیش‌فرض سرور: ۰
+  /// درصد کارمزد حرفه‌ای؛ null یعنی همان درصد استاندارد (rentalCommissionPercent)
+  final double? proCommissionPercent;
+  /// درصد کارمزد آژانسی؛ null یعنی همان درصد استاندارد (rentalCommissionPercent)
+  final double? agencyCommissionPercent;
   final bool autoApproveVerified;
   final int reportThreshold;
   final List<String> bannedKeywords;
@@ -44,6 +48,8 @@ class MonetizationSettings {
     this.renewPrice = 20000,
     this.packageProPrice = 150000,
     this.packageAgencyPrice = 400000,
+    this.proPackageListings = 10,
+    this.agencyPackageListings = 35,
     this.validityDays = 30,
     this.pelleDays = 5,
     this.freeListingDays = 30,
@@ -59,8 +65,8 @@ class MonetizationSettings {
     this.freeApprovedRentalsPerMonth = 5,
     this.rentalCommissionPercent = 5,
     this.renterCommissionPercent = 0,
-    this.proCommissionPercent = 3.5,
-    this.agencyCommissionPercent = 2.5,
+    this.proCommissionPercent,
+    this.agencyCommissionPercent,
     this.autoApproveVerified = false,
     this.reportThreshold = 5,
     this.bannedKeywords = const [],
@@ -75,6 +81,14 @@ class MonetizationSettings {
   /// تعرفه ثبت آگهی بر اساس نوع مدت (کوتاه‌مدت/بلندمدت) — مطابق سرور
   int feeForTier({required bool longTerm}) =>
       longTerm ? longTermListingFee : shortStayListingFee;
+
+  /// درصد مؤثر حرفه‌ای: اگر سرور null داده باشد، همان درصد استاندارد است
+  double get effectiveProCommissionPercent =>
+      proCommissionPercent ?? rentalCommissionPercent;
+
+  /// درصد مؤثر آژانسی: اگر سرور null داده باشد، همان درصد استاندارد است
+  double get effectiveAgencyCommissionPercent =>
+      agencyCommissionPercent ?? rentalCommissionPercent;
 
   factory MonetizationSettings.fromJson(Map<String, dynamic> json) {
     final m = asMap(json['settings'] ?? json['monetization'] ?? json);
@@ -96,6 +110,8 @@ class MonetizationSettings {
       renewPrice: asInt(m['renewPrice'] ?? m['renew'] ?? m['renewFee']) ?? 20000,
       packageProPrice: asInt(m['packageProPrice'] ?? m['package_pro'] ?? m['proPackagePrice']) ?? 150000,
       packageAgencyPrice: asInt(m['packageAgencyPrice'] ?? m['package_agency'] ?? m['agencyPackagePrice']) ?? 400000,
+      proPackageListings: asInt(m['proPackageListings'] ?? m['pro_package_listings'] ?? m['packageProListings']) ?? 10,
+      agencyPackageListings: asInt(m['agencyPackageListings'] ?? m['agency_package_listings'] ?? m['packageAgencyListings']) ?? 35,
       validityDays: asInt(m['validityDays'] ?? m['validity_days'] ?? m['listingValidityDays']) ?? 30,
       pelleDays: asInt(m['pelleDays'] ?? m['pelle_days']) ?? 5,
       freeListingDays: asInt(m['freeListingDays'] ?? m['free_listing_days']) ?? 30,
@@ -111,8 +127,9 @@ class MonetizationSettings {
       freeApprovedRentalsPerMonth: asInt(m['freeApprovedRentalsPerMonth'] ?? m['free_approved_rentals_per_month']) ?? 5,
       rentalCommissionPercent: asDouble(m['rentalCommissionPercent'] ?? m['rental_commission_percent']) ?? 5,
       renterCommissionPercent: asDouble(m['renterCommissionPercent'] ?? m['renter_commission_percent']) ?? 0,
-      proCommissionPercent: asDouble(m['proCommissionPercent'] ?? m['pro_commission_percent']) ?? 3.5,
-      agencyCommissionPercent: asDouble(m['agencyCommissionPercent'] ?? m['agency_commission_percent']) ?? 2.5,
+      // nullable: نبودن فیلد = null = «همان درصد استاندارد» (بدون هاردکد درصد)
+      proCommissionPercent: asDouble(m['proCommissionPercent'] ?? m['pro_commission_percent']),
+      agencyCommissionPercent: asDouble(m['agencyCommissionPercent'] ?? m['agency_commission_percent']),
       autoApproveVerified: asBool(m['autoApproveVerified'] ?? m['auto_approve_verified'] ?? m['autoApproveVerifiedUsers']),
       reportThreshold: asInt(m['reportThreshold'] ?? m['report_threshold'] ?? m['autoPauseReportThreshold']) ?? 5,
       bannedKeywords: _splitKeywords(m['bannedKeywords'] ?? m['banned_keywords']),
@@ -129,6 +146,8 @@ class MonetizationSettings {
     int? renewPrice,
     int? packageProPrice,
     int? packageAgencyPrice,
+    int? proPackageListings,
+    int? agencyPackageListings,
     int? validityDays,
     bool? autoApproveVerified,
     int? reportThreshold,
@@ -182,6 +201,8 @@ class MonetizationSettings {
       renewPrice: renewPrice ?? this.renewPrice,
       packageProPrice: packageProPrice ?? this.packageProPrice,
       packageAgencyPrice: packageAgencyPrice ?? this.packageAgencyPrice,
+      proPackageListings: proPackageListings ?? this.proPackageListings,
+      agencyPackageListings: agencyPackageListings ?? this.agencyPackageListings,
       validityDays: validityDays ?? this.validityDays,
       autoApproveVerified: autoApproveVerified ?? this.autoApproveVerified,
       reportThreshold: reportThreshold ?? this.reportThreshold,
