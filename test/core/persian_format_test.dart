@@ -33,7 +33,7 @@ void main() {
 
   group('اعتبارسنجی کد رهگیری بانکی', () {
     test('کدهای سالم پذیرفته می‌شوند', () {
-      expect(validateTrackingRef('9876543210'), isNull);
+      expect(validateTrackingRef('508732194065'), isNull); // غیرترتیبی و غیرتکراری
       expect(validateTrackingRef('999000111222'), isNull);
       expect(validateTrackingRef('abc123456'), isNull);
     });
@@ -57,13 +57,13 @@ void main() {
 
   group('اعتبارسنجی کد ملی', () {
     test('کدهای معتبر با رقم کنترلی درست', () {
-      expect(isValidNationalCode('001049705'), isTrue);
-      expect(isValidNationalCode('212000001'), isTrue);
-      expect(isValidNationalCode('350123453'), isTrue);
+      expect(isValidNationalCode('0010497056'), isTrue);
+      expect(isValidNationalCode('2120000018'), isTrue);
+      expect(isValidNationalCode('3501234538'), isTrue);
     });
 
     test('رقم کنترلی غلط و الگوهای غیرمجاز رد می‌شود', () {
-      expect(isValidNationalCode('001049706'), isFalse);
+      expect(isValidNationalCode('0010497057'), isFalse); // رقم کنترلی اشتباه
       expect(isValidNationalCode('1111111111'), isFalse);
       expect(isValidNationalCode('123'), isFalse);
       expect(isValidNationalCode('۱۲۳۴۵۶۷۸۹۰'), isFalse); // طول ۹؟ بررسی: ۱۰ رقم فارسی است اما کنترلی اشتباه است

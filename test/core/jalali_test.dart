@@ -41,7 +41,7 @@ void main() {
     test('toIso و toMediumString فرمت درست دارند', () {
       final j = JalaliDate(1405, 10, 3);
       expect(j.toIso(), '1405-10-03');
-      expect(j.toMediumString(), contains('10')); // روز ماه (رقم لاتین داخلی)
+      expect(j.toMediumString(), contains('دی')); // نام ماه (ماه ۱۰ = دی)
       expect(j.toMediumString(), contains('1405')); // سال
     });
 
