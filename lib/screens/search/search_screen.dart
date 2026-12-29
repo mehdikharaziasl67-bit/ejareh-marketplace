@@ -116,6 +116,8 @@ class _SearchScreenState extends State<SearchScreen> {
                           : 'فیلتر',
                     ),
                     style: FilledButton.styleFrom(
+                      // بدون این، minimumSize پیش‌فرض تم عرض بی‌نهایت می‌خواهد و در لیست افقی کرش می‌کند
+                      minimumSize: const Size(0, 36),
                       visualDensity: VisualDensity.compact,
                       padding: const EdgeInsets.symmetric(horizontal: 12),
                     ),
