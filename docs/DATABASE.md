@@ -2,7 +2,7 @@
 
 > **منبع حقیقت اسکیما:** `src/db/schema.ts` — تنها فایلی در پروژه که جدول تعریف می‌کند (`pgTable`).
 > موتور: PostgreSQL با Drizzle ORM ‏(`drizzle-orm/node-postgres` + درایور `pg`).
-> **۲۴ جدول** در اسکیمای `public`. فایل‌های migration/SQL در ریپو وجود ندارد؛ اسکیما مستقیم روی دیتابیس اعمال می‌شود (`npm run db:push`).
+> **۲۵ جدول** در اسکیمای `public`. مهاجرت‌های Drizzle در پوشه `drizzle/` نگهداری می‌شوند و روی دیتابیس تازه با `npm run db:migrate` اعمال می‌شوند؛ `npm run db:push` فقط برای دیتابیس‌های قدیمی موجود (ساخته‌شده پیش از مهاجرت‌ها) به‌عنوان مسیر سازگاری باقی مانده است.
 
 ---
 
@@ -10,11 +10,11 @@
 
 | فایل | نقش |
 |---|---|
-| `src/db/schema.ts` | تعریف هر ۲۴ جدول، ستون‌ها، کلیدهای خارجی، ایندکس‌ها و Relations |
+| `src/db/schema.ts` | تعریف هر ۲۵ جدول، ستون‌ها، کلیدهای خارجی، ایندکس‌ها و Relations |
 | `src/db/index.ts` | ساخت Pool اتصال و خروجی `db` — اول `DATABASE_URL` (اگر با `postgres://` یا `postgresql://` شروع شود) وگرنه `SQL_*`؛ `dotenv` قبل از ساخت Pool لود می‌شود؛ timezone روی UTC تنظیم است؛ حداکثر ۱۰ کانکشن |
-| `src/db/drizzle.config.ts` | کانفیگ drizzle-kit برای `db:push` (schemaFilter روی `public`؛ برای push از `SQL_ADMIN_USER/SQL_ADMIN_PASSWORD` وگرنه `SQL_USER/SQL_PASSWORD` استفاده می‌کند) |
-| `src/db/repository.ts` | ریپوی هسته مارکت‌پلیس (~۲۰۵۰ خط): users، categories، listings، listingSpecs، favorites، rentalRequests، reviews، conversations، messages، notifications، safetyReports، otpCodes، userSessions، renterReviews |
-| `src/db/trustAndRevenueRepo.ts` | اعتماد و درآمد (~۲۲۱۰ خط): paymentOrders (ساخت/بررسی/تأیید پرداخت و یادآوری پرداخت معوق)، blacklistEntries، KYC کاربران، monetizationSettings، smsLogs، انقضا و ارتقای آگهی‌ها |
+| `src/db/drizzle.config.ts` | کانفیگ drizzle-kit برای `db:push`/`db:migrate`/`db:generate` (schemaFilter روی `public`؛ خروجی مهاجرت‌ها در `drizzle/`؛ برای اتصال از `SQL_ADMIN_USER/SQL_ADMIN_PASSWORD` وگرنه `SQL_USER/SQL_PASSWORD` استفاده می‌کند) |
+| `src/db/repository.ts` | ریپوی هسته مارکت‌پلیس (~۲۴۵۵ خط): users، categories، listings، listingSpecs، favorites، rentalRequests، reviews، conversations، messages، notifications، safetyReports، otpCodes، userSessions، renterReviews |
+| `src/db/trustAndRevenueRepo.ts` | اعتماد و درآمد (~۲۷۳۰ خط): paymentOrders (ساخت/بررسی/تأیید پرداخت و یادآوری پرداخت معوق)، blacklistEntries، KYC کاربران، monetizationSettings، smsLogs، انقضا و ارتقای آگهی‌ها |
 | `src/db/promoAndSmsRepo.ts` | تبلیغات و پیامک: discountCodes، discountRedemptions، smsLogs (+ صف retry)، monetizationSettings |
 | `src/db/cmsRepo.ts` | محتوای سایت: siteSettings، siteRules، siteGuides و سید محتوای پیش‌فرض (`seedDefaultCmsContent`) |
 | `src/server/rateLimit.ts` | کار با جدول `rate_limit_hits` (SQL خام upsert اتمیک؛ بین همه پروسس‌ها مشترک) |
@@ -27,10 +27,14 @@
 
 **دستورات:**
 ```bash
-npm run db:push         # اعمال schema.ts روی دیتابیس (بدون migration)
+npm run db:migrate      # اعمال مهاجرت‌های ثبت‌شده drizzle/ روی دیتابیس تازه/خالی
+npm run db:generate     # ساخت مهاجرت جدید از روی تغییرات schema.ts (بعد از هر تغییر اسکیما)
+npm run db:push         # سازگاری قدیمی: همگام‌سازی مستقیم schema.ts (فقط دیتابیس موجود قدیمی)
 npm run db:seed         # داده آزمایشی
 npm run db:seed:prod    # داده تمیز پروداکشن
 ```
+
+> ⚠️ `db:migrate` روی دیتابیس خالی اجرا می‌شود. دیتابیس‌های موجودی که قبلاً با `db:push` ساخته شده‌اند مهاجرت ثبت‌شده ندارند؛ روی آن‌ها یا `db:push` را ادامه دهید یا یک دیتابیس تازه بسازید و با `db:migrate` مهاجرت کنید (اول در pgAdmin بکاپ بگیرید و روی دیتابیس تستی مثل `ejareh_test` امتحان کنید).
 
 **قراردادهای کلی ستون‌ها:**
 - مبالغ (اجاره، ودیعه، کارمزدها، سفارش‌ها) از نوع `bigint` با `{ mode: 'number' }` هستند و واحدشان **تومان** است.
@@ -67,6 +71,7 @@ npm run db:seed:prod    # داده تمیز پروداکشن
 | `kyc_status` | text | NOT NULL، پیش‌فرض `unverified` — `unverified` \| `pending` \| `verified` \| `rejected` |
 | `is_blacklisted` | boolean | NOT NULL، پیش‌فرض `false` |
 | `blacklist_reason` | text | nullable |
+| `deleted_at` | timestamp | nullable — زمان حذف نرم حساب توسط خود کاربر (`DELETE /api/me`) |
 | `renter_rating` | real | NOT NULL، پیش‌فرض `5` |
 | `renter_review_count` | integer | NOT NULL، پیش‌فرض `0` |
 | `is_admin` | boolean | NOT NULL، پیش‌فرض `false` — دسترسی پنل مدیریت |

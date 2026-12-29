@@ -5,8 +5,10 @@ import {
   PAYMENT_REMINDER_INTERVAL_MS,
   PAYMENT_REMINDER_MAX_COUNT,
   buildOrderPaymentReminder,
+  extractOrderCodeFromNotification,
   extractOrderCodeFromReminderDescription,
   getPayableOrderLabel,
+  isPaymentActionNotification,
   shouldSendPaymentReminder,
 } from '../src/lib/paymentReminderPolicy.ts';
 
@@ -22,6 +24,7 @@ describe('getPayableOrderLabel', () => {
     assert.equal(getPayableOrderLabel('urgent'), 'هزینه آگهی فوری');
     assert.equal(getPayableOrderLabel('package_pro'), 'بسته پرو');
     assert.equal(getPayableOrderLabel('package_agency'), 'بسته آژانس');
+    assert.equal(getPayableOrderLabel('rental_commission'), 'کارمزد تأیید اجاره');
   });
 
   test('falls back to generic label for unknown types', () => {
@@ -99,6 +102,70 @@ describe('extractOrderCodeFromReminderDescription', () => {
     assert.equal(extractOrderCodeFromReminderDescription(''), null);
     assert.equal(extractOrderCodeFromReminderDescription(null), null);
     assert.equal(extractOrderCodeFromReminderDescription(undefined), null);
+  });
+
+  test('extractOrderCodeFromNotification matches marker or INV code in title/description', () => {
+    assert.equal(
+      extractOrderCodeFromNotification(
+        'پرداخت هزینه ثبت آگهی باقی مانده است',
+        'کد سفارش: INV-89366-3823',
+      ),
+      'INV-89366-3823',
+    );
+    assert.equal(
+      extractOrderCodeFromNotification('سفارش مالی INV-12345-6789 ثبت شد', 'در انتظار تسویه'),
+      'INV-12345-6789',
+    );
+    assert.equal(extractOrderCodeFromNotification('خوش آمدید', 'اعلان معمولی'), null);
+  });
+});
+
+describe('isPaymentActionNotification', () => {
+  test('matches explicit payment notifications and legacy unpaid system notifications', () => {
+    assert.equal(isPaymentActionNotification({ type: 'payment', title: 'سفارش' }), true);
+    assert.equal(
+      isPaymentActionNotification({
+        type: 'system',
+        title: 'آگهی «دریل» در انتظار پرداخت هزینه ثبت',
+        description: 'هزینه ثبت را تسویه کنید.',
+      }),
+      true,
+    );
+    assert.equal(
+      isPaymentActionNotification({
+        type: 'system',
+        title: 'پرداخت هزینه ثبت آگهی «طظظظظ» باقی مانده است',
+        description: 'کد سفارش: INV-89366-3823',
+      }),
+      true,
+    );
+  });
+
+  test('excludes already settled, approved, published, or free notifications', () => {
+    assert.equal(
+      isPaymentActionNotification({
+        type: 'system',
+        title: 'پرداخت آگهی «دریل» تأیید و منتشر شد',
+        description: 'آگهی شما منتشر شد.',
+      }),
+      false,
+    );
+    assert.equal(
+      isPaymentActionNotification({
+        type: 'system',
+        title: 'رسید کارت‌به‌کارت INV-123 ثبت شد',
+        description: 'پس از تطبیق با گردش حساب فعال می‌شود.',
+      }),
+      false,
+    );
+    assert.equal(
+      isPaymentActionNotification({
+        type: 'system',
+        title: 'پله رایگان آگهی «دریل» فعال شد',
+        description: 'آگهی شما فعال شد.',
+      }),
+      false,
+    );
   });
 });
 

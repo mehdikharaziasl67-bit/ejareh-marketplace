@@ -1,10 +1,12 @@
 import { randomBytes } from 'crypto';
-import { and, asc, count, desc, eq, gt, ilike, inArray, isNotNull, isNull, lt, lte, ne, or, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gt, gte, ilike, inArray, isNotNull, isNull, lt, lte, ne, or, sql } from 'drizzle-orm';
 import { db } from './index.ts';
 import {
   categories,
   conversations,
   favorites,
+  listingMonthlyRentalStats,
+  listingViews,
   listings,
   listingSpecs,
   messages,
@@ -21,8 +23,76 @@ import {
 import { dispatchSmsNotification } from './promoAndSmsRepo.ts';
 import { doRentalDateRangesOverlap } from '../utils/jalali.ts';
 import { evaluateListingModeration } from '../lib/autoModeration.ts';
-import { getRemainingListingFreeCount } from '../lib/billingPolicy.ts';
-import { getMonetizationSettingsRow, isIdentityBlacklisted, makeOrderCode } from './trustAndRevenueRepo.ts';
+import {
+  DEFAULT_FREE_APPROVED_RENTALS_PER_MONTH,
+  DEFAULT_RENTAL_COMMISSION_PERCENT,
+  MAX_LISTING_OWNER_EDITS,
+  evaluateRentalApprovalCommission,
+  resolveRentalCommissionPercent,
+  isPrePublishListingStatus,
+  getJalaliYearMonthKey,
+  getRemainingListingFreeCount,
+} from '../lib/billingPolicy.ts';
+import {
+  ensureRenterCommissionInvoice,
+  getMonetizationSettingsRow,
+  isIdentityBlacklisted,
+  makeOrderCode,
+} from './trustAndRevenueRepo.ts';
+import { getBlacklistRejectionMessage, hashSessionToken } from '../lib/session.ts';
+import {
+  LISTING_STATS_TREND_DAYS,
+  buildDailySeries,
+  buildUserViewerKey,
+  computeConversionRate,
+  getLastNDayKeys,
+  getUtcDayKey,
+} from '../lib/listingStats.ts';
+
+/** Thrown when an owner tries to edit a listing beyond the per-listing edit cap. */
+export class ListingEditLimitError extends Error {
+  readonly listingId: number;
+  readonly usedEdits: number;
+  readonly maxEdits: number;
+  constructor(listingId: number, usedEdits: number) {
+    super('ویرایش این آگهی به پایان رسیده است؛ حداکثر ۳ بار امکان ویرایش وجود دارد.');
+    this.name = 'ListingEditLimitError';
+    this.listingId = listingId;
+    this.usedEdits = usedEdits;
+    this.maxEdits = MAX_LISTING_OWNER_EDITS;
+  }
+}
+
+export class RentalCommissionRequiredError extends Error {
+  readonly orderId: string;
+  readonly orderCode: string;
+  readonly commissionAmount: number;
+  readonly commissionPercent: number;
+  readonly monthlyApprovedCount: number;
+  readonly freeMonthlyLimit: number;
+  readonly periodKey: string;
+
+  constructor(params: {
+    message: string;
+    orderId: string;
+    orderCode: string;
+    commissionAmount: number;
+    commissionPercent: number;
+    monthlyApprovedCount: number;
+    freeMonthlyLimit: number;
+    periodKey: string;
+  }) {
+    super(params.message);
+    this.name = 'RentalCommissionRequiredError';
+    this.orderId = params.orderId;
+    this.orderCode = params.orderCode;
+    this.commissionAmount = params.commissionAmount;
+    this.commissionPercent = params.commissionPercent;
+    this.monthlyApprovedCount = params.monthlyApprovedCount;
+    this.freeMonthlyLimit = params.freeMonthlyLimit;
+    this.periodKey = params.periodKey;
+  }
+}
 
 function handleDbError(context: string, error: unknown): never {
   console.error(`Database error [${context}]:`, error);
@@ -156,6 +226,207 @@ export async function updateUserProfile(
   }
 }
 
+/** Display name every read path (conversations, orders, owners) shows after deletion. */
+export const DELETED_USER_NAME = 'کاربر حذف‌شده';
+export const ACCOUNT_DELETED_BLACKLIST_REASON = 'حذف حساب توسط کاربر';
+
+/**
+ * Rental-request statuses that block account deletion (the app stores these
+ * Persian labels in rental_requests.status): pending owner approval,
+ * approved, and currently rented out.
+ */
+export const ACTIVE_RENTAL_REQUEST_STATUSES = [
+  'در انتظار تایید',
+  'تایید شده',
+  'در حال اجاره',
+] as const;
+
+/** Listing statuses taken offline when the owner deletes their account. */
+const LISTING_STATUSES_TO_PAUSE_ON_DELETE = ['active', 'pending_payment', 'pending_review'] as const;
+
+export type AccountDeletionBlocker = 'ACTIVE_RENTAL_REQUEST' | 'UNPAID_ORDER';
+
+/** Pure blocker precedence: an active rental is reported before unpaid orders. */
+export function getAccountDeletionBlocker(input: {
+  hasActiveRentalRequest: boolean;
+  hasUnpaidOrder: boolean;
+}): AccountDeletionBlocker | null {
+  if (input.hasActiveRentalRequest) return 'ACTIVE_RENTAL_REQUEST';
+  if (input.hasUnpaidOrder) return 'UNPAID_ORDER';
+  return null;
+}
+
+/**
+ * Anonymization patch applied to the users row on self-deletion.
+ *
+ * - phone becomes the unique placeholder `deleted-<id>`, freeing the real
+ *   number (unique index users_phone_idx) for re-registration.
+ * - OTP accounts derive uid from the phone (`phone:<number>`), so the uid
+ *   is replaced too — otherwise getOrCreateUser would resurrect the deleted
+ *   row on the next OTP login instead of registering a fresh account.
+ *   Firebase uids are kept as-is (stable external identity).
+ * - email column is NOT NULL, so it is set to '' — the same "no email"
+ *   value OTP accounts already use — rather than NULL.
+ */
+export function buildDeletedUserAnonymization(
+  user: { id: number; uid: string },
+  now = new Date(),
+): Partial<typeof users.$inferInsert> {
+  return {
+    uid: user.uid.startsWith('phone:') ? `deleted-${user.id}` : user.uid,
+    phone: `deleted-${user.id}`,
+    fullName: DELETED_USER_NAME,
+    avatarInitials: makeInitials(DELETED_USER_NAME),
+    email: '',
+    nationalCode: null,
+    bankCardLast4: null,
+    kycStatus: 'unverified',
+    verified: false,
+    verificationNote: null,
+    isBlacklisted: true,
+    blacklistReason: ACCOUNT_DELETED_BLACKLIST_REASON,
+    deletedAt: now,
+    updatedAt: now,
+  };
+}
+
+export type DeleteMyAccountResult =
+  | { ok: true }
+  | {
+      ok: false;
+      code: 'NOT_FOUND' | 'ALREADY_INACTIVE' | 'ACTIVE_RENTAL_REQUEST' | 'UNPAID_ORDER';
+      status: number;
+      message: string;
+    };
+
+/**
+ * Self-service account deletion (soft delete), shared by both route stacks.
+ *
+ * The user row and financial history (payment_orders) are kept; standing is
+ * closed via is_blacklisted + deleted_at, PII (phone, name, KYC, email) is
+ * anonymized, every session is revoked, favorites/notifications and pending
+ * OTP codes are removed, public listings are paused, and the payer snapshot
+ * on retained orders is anonymized. Conversations/reviews stay and read the
+ * anonymized users row, so counterparts see «کاربر حذف‌شده» automatically.
+ *
+ * Blocked (409, no writes) while the user is party to an active rental
+ * request or has an unpaid order (status pending/rejected with amount > 0 —
+ * the same definition the unpaid-payment reminder sweep uses).
+ */
+export async function deleteMyAccountRecord(userId: number): Promise<DeleteMyAccountResult> {
+  try {
+    const now = new Date();
+    return await db.transaction(async (tx) => {
+      const [user] = await tx.select().from(users).where(eq(users.id, userId)).limit(1);
+      if (!user) {
+        return {
+          ok: false,
+          code: 'NOT_FOUND',
+          status: 404,
+          message: 'حساب کاربری یافت نشد.',
+        } as const;
+      }
+
+      const inactiveMessage = getBlacklistRejectionMessage(user);
+      if (user.deletedAt || inactiveMessage) {
+        return {
+          ok: false,
+          code: 'ALREADY_INACTIVE',
+          status: 403,
+          message:
+            inactiveMessage ??
+            'حساب کاربری شما غیرفعال شده است. برای بررسی و فعال‌سازی مجدد با مدیریت/پشتیبانی تماس بگیرید.',
+        } as const;
+      }
+
+      const [activeRental] = await tx
+        .select({ id: rentalRequests.id })
+        .from(rentalRequests)
+        .where(
+          and(
+            or(eq(rentalRequests.renterId, userId), eq(rentalRequests.ownerId, userId)),
+            inArray(rentalRequests.status, [...ACTIVE_RENTAL_REQUEST_STATUSES]),
+          ),
+        )
+        .limit(1);
+      const [unpaidOrder] = await tx
+        .select({ id: paymentOrders.id })
+        .from(paymentOrders)
+        .where(
+          and(
+            eq(paymentOrders.userId, userId),
+            inArray(paymentOrders.status, ['pending', 'rejected']),
+            gt(paymentOrders.amount, 0),
+          ),
+        )
+        .limit(1);
+
+      const blocker = getAccountDeletionBlocker({
+        hasActiveRentalRequest: Boolean(activeRental),
+        hasUnpaidOrder: Boolean(unpaidOrder),
+      });
+      if (blocker === 'ACTIVE_RENTAL_REQUEST') {
+        return {
+          ok: false,
+          code: blocker,
+          status: 409,
+          message:
+            'ابتدا درخواست‌های فعال خود را تعیین تکلیف کنید؛ تا زمانی که درخواست اجاره فعال دارید امکان حذف حساب وجود ندارد.',
+        } as const;
+      }
+      if (blocker === 'UNPAID_ORDER') {
+        return {
+          ok: false,
+          code: blocker,
+          status: 409,
+          message:
+            'سفارش پرداخت‌نشده دارید؛ ابتدا آن را پرداخت کنید یا از پشتیبانی تعیین تکلیف آن را بخواهید.',
+        } as const;
+      }
+
+      const anonymization = buildDeletedUserAnonymization(user, now);
+
+      // Financial rows stay, but their payer snapshot is anonymized.
+      await tx
+        .update(paymentOrders)
+        .set({ payerName: DELETED_USER_NAME, payerCardLast4: null })
+        .where(eq(paymentOrders.userId, userId));
+
+      await tx.delete(favorites).where(eq(favorites.userId, userId));
+      await tx.delete(notifications).where(eq(notifications.userId, userId));
+
+      // Pending OTP codes are keyed by the real phone being freed.
+      if (user.phone) {
+        await tx
+          .delete(otpCodes)
+          .where(and(eq(otpCodes.phone, user.phone), eq(otpCodes.consumed, false)));
+      }
+
+      // Kill every session (web cookie + mobile bearer) immediately.
+      await tx
+        .update(userSessions)
+        .set({ revokedAt: now })
+        .where(and(eq(userSessions.userId, userId), isNull(userSessions.revokedAt)));
+
+      // Take listings off the public market without deleting them.
+      await tx
+        .update(listings)
+        .set({ status: 'paused', updatedAt: now })
+        .where(
+          and(
+            eq(listings.ownerId, userId),
+            inArray(listings.status, [...LISTING_STATUSES_TO_PAUSE_ON_DELETE]),
+          ),
+        );
+
+      await tx.update(users).set(anonymization).where(eq(users.id, userId));
+      return { ok: true } as const;
+    });
+  } catch (error) {
+    handleDbError('deleteMyAccountRecord', error);
+  }
+}
+
 export interface MarketplaceQueryParams {
   q?: string;
   category?: string;
@@ -165,12 +436,15 @@ export interface MarketplaceQueryParams {
   verifiedOnly?: boolean;
   condition?: string;
   rentalUnit?: string;
-  sort?: 'newest' | 'cheapest' | 'popular' | 'highest-rated';
+  availableDate?: string;
+  sort?: import('../types/marketplace').SearchSortKey;
   page?: number;
   limit?: number;
   ids?: number[];
   ownerId?: number;
   excludeId?: number;
+  /** Signed-in viewer's own listings are hidden from public browse/search. */
+  excludeOwnerId?: number;
   includeShowcase?: boolean;
 }
 
@@ -363,7 +637,12 @@ async function fetchActiveCountsByCategory(): Promise<Map<string, number>> {
   const rows = await db
     .select({ categoryId: listings.categoryId, value: count() })
     .from(listings)
-    .where(eq(listings.status, 'active'))
+    .where(
+      and(
+        eq(listings.status, 'active'),
+        sql`(${listings.expiresAt} IS NULL OR ${listings.expiresAt} > NOW())`
+      )
+    )
     .groupBy(listings.categoryId);
   return new Map(rows.map((r) => [r.categoryId, Number(r.value)]));
 }
@@ -378,14 +657,33 @@ async function fetchActiveCountsByOwner(ownerIds: number[]): Promise<Map<number,
   return new Map(rows.map((r) => [r.ownerId, Number(r.value)]));
 }
 
+const ACTIVE_URGENT_SQL = sql`(${listings.isUrgent} = true AND (${listings.urgentUntil} IS NULL OR ${listings.urgentUntil} > NOW()))`;
+const ACTIVE_PELLE_SQL = sql`(${listings.pelleUntil} IS NOT NULL AND ${listings.pelleUntil} > NOW())`;
+
 function buildMarketplaceConditions(params: MarketplaceQueryParams) {
   const conditions = [eq(listings.status, 'active')];
+
+  // Hide expired listings from public feeds/search while keeping them visible
+  // when an owner explicitly fetches their own listings (ownerId set).
+  if (params.ownerId === undefined) {
+    conditions.push(sql`(${listings.expiresAt} IS NULL OR ${listings.expiresAt} > NOW())`);
+  }
 
   if (params.ids && params.ids.length > 0) {
     conditions.push(inArray(listings.id, params.ids));
   }
   if (params.ownerId !== undefined) {
     conditions.push(eq(listings.ownerId, params.ownerId));
+  }
+  // Signed-in owners browse the public marketplace without their own ads
+  // (like Divar). Explicit id fetches (favorites/own merges, detail) and
+  // owner-profile fetches (ownerId set) are unaffected.
+  if (
+    params.excludeOwnerId !== undefined &&
+    params.ownerId === undefined &&
+    !(params.ids && params.ids.length > 0)
+  ) {
+    conditions.push(ne(listings.ownerId, params.excludeOwnerId));
   }
   if (params.excludeId !== undefined) {
     conditions.push(ne(listings.id, params.excludeId));
@@ -423,31 +721,91 @@ function buildMarketplaceConditions(params: MarketplaceQueryParams) {
   } else if (params.rentalUnit === 'monthly') {
     conditions.push(isNotNull(listings.priceMonthly));
   }
+  if (params.availableDate && /^\d{4}-\d{2}-\d{2}$/.test(params.availableDate)) {
+    const [y, m, d] = params.availableDate.split('-').map(Number);
+    if (Number.isInteger(y) && Number.isInteger(m) && Number.isInteger(d)) {
+      const now = new Date();
+      const todayUtc = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+      const targetUtc = Date.UTC(y, m - 1, d);
+      const dayIndex = Math.round((targetUtc - todayUtc) / 86_400_000);
+      if (dayIndex >= 0 && dayIndex <= 30) {
+        conditions.push(
+          sql`NOT (${listings.unavailableDays} @> ${JSON.stringify([dayIndex])}::jsonb)`
+        );
+      }
+    }
+  }
   if (params.verifiedOnly) {
     conditions.push(
       sql`EXISTS (SELECT 1 FROM ${users} WHERE ${users.id} = ${listings.ownerId} AND ${users.verified} = true)`
     );
   }
+  if (params.sort === 'urgent') {
+    conditions.push(ACTIVE_URGENT_SQL);
+  } else if (params.sort === 'pelle') {
+    conditions.push(ACTIVE_PELLE_SQL);
+  } else if (params.sort === 'ladder') {
+    conditions.push(isNotNull(listings.ladderedAt));
+  }
 
   return conditions;
 }
 
-function buildMarketplaceOrder(sort?: MarketplaceQueryParams['sort']) {
-  const pelleFirst = sql`CASE WHEN ${listings.pelleUntil} IS NOT NULL AND ${listings.pelleUntil} > NOW() THEN 0 ELSE 1 END ASC`;
+function buildMarketplaceOrder(sort?: MarketplaceQueryParams['sort'], rentalUnit?: string) {
+  const urgentFirstAsc = sql`CASE WHEN ${ACTIVE_URGENT_SQL} THEN 0 ELSE 1 END ASC`;
+  const pelleFirstAsc = sql`CASE WHEN ${ACTIVE_PELLE_SQL} THEN 0 ELSE 1 END ASC`;
+  // Home & default marketplace priority:
+  // 0: urgent + pelle, 1: urgent, 2: pelle, 3: normal (laddered/newest)
+  const promotionRankAsc = sql`CASE
+    WHEN ${ACTIVE_URGENT_SQL} AND ${ACTIVE_PELLE_SQL} THEN 0
+    WHEN ${ACTIVE_URGENT_SQL} THEN 1
+    WHEN ${ACTIVE_PELLE_SQL} THEN 2
+    ELSE 3
+  END ASC`;
   const ladderDesc = sql`COALESCE(${listings.ladderedAt}, ${listings.createdAt}) DESC`;
+  const priceAsc =
+    rentalUnit === 'weekly'
+      ? asc(sql`COALESCE(${listings.priceWeekly}, ${listings.priceDaily} * 7)`)
+      : rentalUnit === 'monthly'
+      ? asc(sql`COALESCE(${listings.priceMonthly}, ${listings.priceDaily} * 30)`)
+      : asc(listings.priceDaily);
+  const hasReviewsFirstAsc = sql`CASE WHEN ${listings.reviewCount} > 0 THEN 0 ELSE 1 END ASC`;
+
   switch (sort) {
-    case 'cheapest':
-      return [asc(listings.priceDaily), ladderDesc];
-    case 'popular':
-      return [desc(listings.reviewCount), ladderDesc];
-    case 'highest-rated':
-      return [desc(listings.rating), ladderDesc];
+    case 'urgent':
+      return [pelleFirstAsc, ladderDesc, desc(listings.id)];
+    case 'pelle':
+      return [urgentFirstAsc, ladderDesc, desc(listings.id)];
+    case 'ladder':
+      return [desc(listings.ladderedAt), desc(listings.id)];
     case 'newest':
-      // Mirrors the legacy client-side sort: isNew first, then the
-      // pelle/ladder priority order the rows arrived in.
-      return [desc(listings.isNew), pelleFirst, ladderDesc];
+      return [desc(listings.createdAt), desc(listings.id)];
+    case 'cheapest':
+      return [priceAsc, desc(listings.createdAt), desc(listings.id)];
+    case 'popular':
+      return [
+        desc(listings.reviewCount),
+        desc(listings.rating),
+        desc(listings.createdAt),
+        desc(listings.id),
+      ];
+    case 'highest-rated':
+      return [
+        hasReviewsFirstAsc,
+        desc(listings.rating),
+        desc(listings.reviewCount),
+        desc(listings.createdAt),
+        desc(listings.id),
+      ];
+    case 'priority':
     default:
-      return [pelleFirst, ladderDesc];
+      return [
+        promotionRankAsc,
+        ladderDesc,
+        desc(listings.featured),
+        desc(listings.recommended),
+        desc(listings.id),
+      ];
   }
 }
 
@@ -462,7 +820,7 @@ function buildMarketplaceOrder(sort?: MarketplaceQueryParams['sort']) {
 export async function getMarketplaceData(params: MarketplaceQueryParams = {}) {
   try {
     const whereClause = and(...buildMarketplaceConditions(params));
-    const orderBy = buildMarketplaceOrder(params.sort);
+    const orderBy = buildMarketplaceOrder(params.sort, params.rentalUnit);
 
     const paginated = params.page !== undefined || params.limit !== undefined;
     const limit = paginated ? Math.min(100, Math.max(1, params.limit ?? 24)) : undefined;
@@ -559,6 +917,35 @@ export async function getMarketplaceData(params: MarketplaceQueryParams = {}) {
     };
   } catch (error) {
     handleDbError('getMarketplaceData', error);
+  }
+}
+
+/**
+ * Lightweight ID-only refs for sitemap generation. Deliberately avoids
+ * loading full listing rows (including base64 images) the way the bare
+ * getMarketplaceData() call used to: sitemap.xml only needs URLs.
+ */
+export async function getSitemapRefs(): Promise<{ categoryIds: string[]; listingIds: string[] }> {
+  try {
+    const [catRows, listingRows] = await Promise.all([
+      db.select({ id: categories.id }).from(categories).orderBy(asc(categories.sortOrder)),
+      db
+        .select({ id: listings.id })
+        .from(listings)
+        .where(
+          and(
+            eq(listings.status, 'active'),
+            sql`(${listings.expiresAt} IS NULL OR ${listings.expiresAt} > NOW())`,
+          ),
+        )
+        .orderBy(asc(listings.id)),
+    ]);
+    return {
+      categoryIds: catRows.map((c) => c.id),
+      listingIds: listingRows.map((l) => String(l.id)),
+    };
+  } catch (error) {
+    handleDbError('getSitemapRefs', error);
   }
 }
 
@@ -696,9 +1083,13 @@ export async function createListingRecord(
       freeListingMaxCount: settings.freeListingMaxCount,
       usedFreeListingCount,
     });
-    const eligibleFirstMonthFree = listingQuota.eligible;
-    const hasCredit = ownerRow.adCreditBalance > 0;
-    const needsPayment = settings.requirePaymentBeforePublish && !eligibleFirstMonthFree && !hasCredit;
+    // `let` on purpose: eligibility and credit are re-checked under a row
+    // lock inside the transaction below, because parallel creations must
+    // not be able to claim the free first listing (or spend one ad credit)
+    // more than once based on these pre-transaction reads.
+    let eligibleFirstMonthFree = listingQuota.eligible;
+    let hasCredit = ownerRow.adCreditBalance > 0;
+    let needsPayment = settings.requirePaymentBeforePublish && !eligibleFirstMonthFree && !hasCredit;
     const canAutoPublishTrusted =
       Boolean(settings.autoApproveVerifiedUsers) &&
       Boolean(ownerRow.verified) &&
@@ -706,15 +1097,15 @@ export async function createListingRecord(
     const needsAdminReview =
       moderation.blockedByKeywords || (Boolean(settings.requireAdminApproval) && !canAutoPublishTrusted);
 
-    const initialStatus = needsPayment
+    let initialStatus = needsPayment
       ? 'pending_payment'
       : needsAdminReview
       ? 'pending_review'
       : 'active';
-    const paymentStatus = eligibleFirstMonthFree || hasCredit ? 'waived' : needsPayment ? 'pending_payment' : 'paid';
+    let paymentStatus = eligibleFirstMonthFree || hasCredit ? 'waived' : needsPayment ? 'pending_payment' : 'paid';
     const now = new Date();
     const validityDays = Math.max(7, settings.listingValidityDays || 30);
-    const expiresAt =
+    let expiresAt =
       needsPayment || needsAdminReview
         ? null
         : new Date(now.getTime() + validityDays * 86_400_000);
@@ -726,6 +1117,46 @@ export async function createListingRecord(
     let created!: ListingRow;
     let createdOrder!: typeof paymentOrders.$inferSelect;
     await db.transaction(async (tx) => {
+      // Re-check free-quota eligibility and ad-credit balance under the
+      // owner row lock, then derive status/payment fields from the locked
+      // values: concurrent creations by the same user are serialized here,
+      // so the free listing and each credit can only be spent once.
+      const [lockedOwner] = await tx
+        .select({ adCreditBalance: users.adCreditBalance })
+        .from(users)
+        .where(eq(users.id, ownerId))
+        .for('update');
+      const [lockedUsedRows] = await tx
+        .select({ total: count() })
+        .from(paymentOrders)
+        .where(
+          and(
+            eq(paymentOrders.userId, ownerId),
+            eq(paymentOrders.orderType, 'listing_fee'),
+            eq(paymentOrders.paymentMethod, 'free_quota'),
+            isNull(paymentOrders.couponCode),
+            inArray(paymentOrders.status, ['paid', 'waived'])
+          )
+        );
+      eligibleFirstMonthFree = getRemainingListingFreeCount({
+        userCreatedAt: ownerRow.createdAt,
+        freeListingDays: settings.freeListingDays,
+        freeListingMaxCount: settings.freeListingMaxCount,
+        usedFreeListingCount: Number(lockedUsedRows?.total ?? 0),
+      }).eligible;
+      hasCredit = Number(lockedOwner?.adCreditBalance ?? 0) > 0;
+      needsPayment = settings.requirePaymentBeforePublish && !eligibleFirstMonthFree && !hasCredit;
+      initialStatus = needsPayment
+        ? 'pending_payment'
+        : needsAdminReview
+        ? 'pending_review'
+        : 'active';
+      paymentStatus = eligibleFirstMonthFree || hasCredit ? 'waived' : needsPayment ? 'pending_payment' : 'paid';
+      expiresAt =
+        needsPayment || needsAdminReview
+          ? null
+          : new Date(now.getTime() + validityDays * 86_400_000);
+
       const [row] = await tx
         .insert(listings)
         .values({
@@ -812,7 +1243,7 @@ export async function createListingRecord(
           ? `آگهی «${created.title}» در صف بررسی ۱ تا ۲۴ ساعته`
           : `آگهی «${created.title}» منتشر شد`,
         description: needsPayment
-          ? `برای ارسال آگهی به مرحله بررسی، هزینه ثبت (${feeAmount.toLocaleString('fa-IR')} تومان) را در بخش «مالی و ارتقا» به صورت پرداخت آنلاین یا کارت‌به‌کارت تسویه کنید. پس از تأیید پرداخت، آگهی بین ۱ تا ۲۴ ساعت از نظر تطابق با قوانین و ضوابط پلتفرم بررسی و منتشر می‌شود.`
+          ? `برای ارسال آگهی به مرحله بررسی، هزینه ثبت (${feeAmount.toLocaleString('fa-IR')} تومان) را در بخش «مالی و ارتقا» به صورت پرداخت آنلاین یا کارت‌به‌کارت تسویه کنید. پس از تأیید پرداخت، آگهی بین ۱ تا ۲۴ ساعت از نظر تطابق با قوانین و ضوابط پلتفرم بررسی و منتشر می‌شود. کد سفارش: ${orderCode}`
           : needsAdminReview
           ? eligibleFirstMonthFree
             ? 'آگهی شما با استفاده از امتیاز ثبت رایگان ماه اول ثبت شد و بین ۱ تا ۲۴ ساعت آینده از نظر تطابق با قوانین و ضوابط سایت اجاره بررسی و در صورت تأیید منتشر خواهد شد.'
@@ -820,7 +1251,7 @@ export async function createListingRecord(
           : eligibleFirstMonthFree
           ? `آگهی شما با استفاده از امتیاز ثبت رایگان ماه اول منتشر شد و تا ${validityDays.toLocaleString('fa-IR')} روز فعال است. (تمدید و ارتقاها شامل هزینه هستند.)`
           : `آگهی شما در ${created.city} (${created.neighborhood}) در نتایج جستجو نمایش داده می‌شود.`,
-        type: 'system',
+        type: needsPayment ? 'payment' : 'system',
       });
 
       if (initialStatus === 'pending_review') {
@@ -903,30 +1334,54 @@ export async function updateListingForOwner(
       patch.city !== undefined ||
       patch.neighborhood !== undefined;
 
-    const isUnapprovedStatus =
-      existing.status === 'pending_payment' ||
-      existing.status === 'pending_review' ||
-      existing.status === 'rejected' ||
-      existing.status === 'expired';
-
-    let nextStatus = existing.status;
-    let shouldClearRejection = false;
-    let resubmittedForReview = false;
-
-    if (existing.status === 'rejected' && hasContentEdit) {
-      nextStatus = 'pending_review';
-      shouldClearRejection = true;
-      resubmittedForReview = true;
-    } else if (patch.status !== undefined) {
-      // Never allow owner to force-activate an unapproved/rejected/pending_payment listing
-      if (patch.status === 'active' && isUnapprovedStatus) {
-        nextStatus = existing.status;
-      } else {
-        nextStatus = patch.status;
-      }
-    }
+    // The next status is decided inside the transaction from the locked
+    // row below (never from this pre-read): a deleted listing must stay
+    // deleted (owners must not resurrect their own — or an admin's —
+    // removed listings, let alone ones with no expiry), pending_payment /
+    // pending_review / rejected / expired listings can never be
+    // force-activated by their owner, and 'active' may only be restored
+    // by resuming a paused, already-settled, unexpired listing.
 
     const updated = await db.transaction(async (tx) => {
+      // Lock the row so concurrent edits cannot slip past the per-listing
+      // edit cap. The cap (max MAX_LISTING_OWNER_EDITS content edits per
+      // listing) applies only after publication: while the listing is still
+      // in its registration stages (draft / pending_payment / pending_review
+      // / rejected) edits are unlimited and not counted. Status-only toggles
+      // (pause/resume) never consume an edit.
+      const [current] = await tx
+        .select()
+        .from(listings)
+        .where(and(eq(listings.id, listingId), eq(listings.ownerId, ownerId)))
+        .for('update');
+      if (!current) return null;
+
+      let nextStatus = current.status;
+      let shouldClearRejection = false;
+      let resubmittedForReview = false;
+      if (current.status === 'deleted') {
+        nextStatus = 'deleted';
+      } else if (current.status === 'rejected' && hasContentEdit) {
+        nextStatus = 'pending_review';
+        shouldClearRejection = true;
+        resubmittedForReview = true;
+      } else if (patch.status !== undefined) {
+        if (patch.status === 'paused' && (current.status === 'active' || current.status === 'paused')) {
+          nextStatus = 'paused';
+        } else if (patch.status === 'active' && current.status === 'paused') {
+          const settled = current.paymentStatus === 'paid' || current.paymentStatus === 'waived';
+          const notExpired = !current.expiresAt || current.expiresAt > new Date();
+          nextStatus = settled && notExpired ? 'active' : current.status;
+        }
+        // Every other owner-requested status change is ignored: the
+        // current status is preserved.
+      }
+
+      const countsTowardCap = hasContentEdit && !isPrePublishListingStatus(current.status);
+      if (countsTowardCap && current.ownerEditCount >= MAX_LISTING_OWNER_EDITS) {
+        throw new ListingEditLimitError(listingId, current.ownerEditCount);
+      }
+
       const [row] = await tx
         .update(listings)
         .set({
@@ -936,6 +1391,7 @@ export async function updateListingForOwner(
           ...(patch.deposit !== undefined ? { deposit: patch.deposit } : {}),
           ...(patch.city !== undefined ? { city: patch.city } : {}),
           ...(patch.neighborhood !== undefined ? { neighborhood: patch.neighborhood } : {}),
+          ...(countsTowardCap ? { ownerEditCount: current.ownerEditCount + 1 } : {}),
           status: nextStatus,
           ...(shouldClearRejection ? { rejectionReason: null, reviewedAt: null } : {}),
           updatedAt: new Date(),
@@ -970,6 +1426,7 @@ export async function updateListingForOwner(
 
     return updated ?? null;
   } catch (error) {
+    if (error instanceof ListingEditLimitError) throw error;
     handleDbError('updateListingForOwner', error);
   }
 }
@@ -1309,42 +1766,73 @@ export async function getUserRequestsAndNotifications(userId: number) {
     const counterpartyIds = Array.from(
       new Set(reqRows.map((r) => (r.ownerId === userId ? r.renterId : r.ownerId)))
     );
-    const [userRows, listingRows, renterRevRows] = await Promise.all([
-      counterpartyIds.length > 0
-        ? db
-            .select({
-              id: users.id,
-              fullName: users.fullName,
-              verified: users.verified,
-              renterRating: users.renterRating,
-              renterReviewCount: users.renterReviewCount,
-            })
-            .from(users)
-            .where(inArray(users.id, counterpartyIds))
-        : [],
-      listingIds.length > 0
-        ? db
-            .select({
-              id: listings.id,
-              title: listings.title,
-              images: listings.images,
-              guaranteeType: listings.guaranteeType,
-            })
-            .from(listings)
-            .where(inArray(listings.id, listingIds))
-        : [],
-      reqRows.length > 0
-        ? db
-            .select({ requestId: renterReviews.requestId })
-            .from(renterReviews)
-            .where(
-              inArray(
-                renterReviews.requestId,
-                reqRows.map((r) => r.id)
+    const currentPeriodKey = getJalaliYearMonthKey(new Date());
+    const commissionOrderIds = Array.from(
+      new Set(
+        reqRows
+          .map((r) => r.commissionOrderId)
+          .filter((v): v is number => typeof v === 'number' && v > 0)
+      )
+    );
+    const [userRows, listingRows, renterRevRows, monthlyStatRows, commissionOrderRows, settings] =
+      await Promise.all([
+        counterpartyIds.length > 0
+          ? db
+              .select({
+                id: users.id,
+                fullName: users.fullName,
+                verified: users.verified,
+                renterRating: users.renterRating,
+                renterReviewCount: users.renterReviewCount,
+              })
+              .from(users)
+              .where(inArray(users.id, counterpartyIds))
+          : [],
+        listingIds.length > 0
+          ? db
+              .select({
+                id: listings.id,
+                title: listings.title,
+                images: listings.images,
+                guaranteeType: listings.guaranteeType,
+                ownerId: listings.ownerId,
+              })
+              .from(listings)
+              .where(inArray(listings.id, listingIds))
+          : [],
+        reqRows.length > 0
+          ? db
+              .select({ requestId: renterReviews.requestId })
+              .from(renterReviews)
+              .where(
+                inArray(
+                  renterReviews.requestId,
+                  reqRows.map((r) => r.id)
+                )
               )
-            )
-        : [],
-    ]);
+          : [],
+        listingIds.length > 0
+          ? db
+              .select({
+                listingId: listingMonthlyRentalStats.listingId,
+                approvedCount: listingMonthlyRentalStats.approvedCount,
+              })
+              .from(listingMonthlyRentalStats)
+              .where(
+                and(
+                  inArray(listingMonthlyRentalStats.listingId, listingIds),
+                  eq(listingMonthlyRentalStats.periodKey, currentPeriodKey)
+                )
+              )
+          : [],
+        commissionOrderIds.length > 0
+          ? db
+              .select({ id: paymentOrders.id, orderCode: paymentOrders.orderCode })
+              .from(paymentOrders)
+              .where(inArray(paymentOrders.id, commissionOrderIds))
+          : [],
+        getMonetizationSettingsRow(),
+      ]);
 
     const userMap = new Map<number, (typeof userRows)[number]>(
       userRows.map((u) => [u.id, u] as [number, (typeof userRows)[number]])
@@ -1353,6 +1841,20 @@ export async function getUserRequestsAndNotifications(userId: number) {
       listingRows.map((l) => [l.id, l] as [number, (typeof listingRows)[number]])
     );
     const reviewedRequestIds = new Set(renterRevRows.map((r) => r.requestId));
+    const monthlyApprovedMap = new Map<number, number>(
+      monthlyStatRows.map((s) => [s.listingId, Number(s.approvedCount ?? 0)] as [number, number])
+    );
+    const commissionOrderCodeMap = new Map<number, string>(
+      commissionOrderRows.map((o) => [o.id, o.orderCode] as [number, string])
+    );
+    const freeMonthlyApprovedLimit =
+      settings.freeApprovedRentalsPerMonth ?? DEFAULT_FREE_APPROVED_RENTALS_PER_MONTH;
+    const commissionPercent =
+      settings.rentalCommissionPercent ?? DEFAULT_RENTAL_COMMISSION_PERCENT;
+    // Free approved-rental quota is per OWNER across all their listings.
+    const ownerMonthlyApprovedTotal = listingRows
+      .filter((l) => l.ownerId === userId)
+      .reduce((sum, l) => sum + (monthlyApprovedMap.get(l.id) ?? 0), 0);
 
     const mappedRequests = reqRows.map((r) => {
       const l = listingMap.get(r.listingId);
@@ -1393,6 +1895,23 @@ export async function getUserRequestsAndNotifications(userId: number) {
         extensionStatus: r.extensionStatus as 'none' | 'pending' | 'approved' | 'rejected',
         reminderSent: Boolean(r.reminderSent),
         renterReviewed: reviewedRequestIds.has(r.id),
+        approvedAt: r.approvedAt ? r.approvedAt.toLocaleDateString('fa-IR') : undefined,
+        commissionAmount: Number(r.commissionAmount ?? 0),
+        commissionStatus: (r.commissionStatus ?? 'none') as 'none' | 'pending_payment' | 'paid' | 'waived',
+        commissionOrderCode: r.commissionOrderId
+          ? commissionOrderCodeMap.get(r.commissionOrderId) ?? undefined
+          : undefined,
+        // Transparent invoice breakdown (rental amount is `rentalFee` above).
+        appliedCommissionPercent: Number(r.commissionPercent ?? 0),
+        renterCommissionAmount: Number(r.renterCommissionAmount ?? 0),
+        renterCommissionPercent: Number(r.renterCommissionPercent ?? 0),
+        ...(isOwner
+          ? {
+              monthlyApprovedCount: ownerMonthlyApprovedTotal,
+              freeMonthlyApprovedLimit,
+              commissionPercent,
+            }
+          : {}),
       };
     });
 
@@ -1446,25 +1965,230 @@ export async function updateRequestStatusAuthorized(
       throw new Error('INVALID_TRANSITION');
     }
 
-    const updated = await db.transaction(async (tx) => {
+    const isOwnerApproving =
+      isOwner && existing.status === 'در انتظار تایید' && nextStatus === 'تایید شده';
+    const settings = isOwnerApproving ? await getMonetizationSettingsRow() : null;
+    const now = new Date();
+    const periodKey = getJalaliYearMonthKey(now);
+
+    const txResult = await db.transaction(async (tx) => {
+      let appliedCommissionPercent: number | null = null;
+      if (isOwnerApproving && settings) {
+        // Monthly free quota is per OWNER (across all their listings):
+        // lock the owner's own listing stat rows for this Jalali month.
+        let currentApprovedCount = 0;
+        const ownerListingRows = await tx
+          .select({ id: listings.id })
+          .from(listings)
+          .where(eq(listings.ownerId, existing.ownerId));
+        const ownerListingIds = ownerListingRows.map((l) => l.id);
+        if (ownerListingIds.length > 0) {
+          await tx
+            .insert(listingMonthlyRentalStats)
+            .values(
+              ownerListingIds.map((listingId) => ({
+                listingId,
+                periodKey,
+                approvedCount: 0,
+                updatedAt: now,
+              }))
+            )
+            .onConflictDoNothing();
+          await tx
+            .select({ id: listingMonthlyRentalStats.id })
+            .from(listingMonthlyRentalStats)
+            .where(
+              and(
+                inArray(listingMonthlyRentalStats.listingId, ownerListingIds),
+                eq(listingMonthlyRentalStats.periodKey, periodKey)
+              )
+            )
+            .for('update');
+          const [currentStatRow] = await tx
+            .select({
+              approvedCount: sql<number>`COALESCE(SUM(${listingMonthlyRentalStats.approvedCount}), 0)`,
+            })
+            .from(listingMonthlyRentalStats)
+            .where(
+              and(
+                inArray(listingMonthlyRentalStats.listingId, ownerListingIds),
+                eq(listingMonthlyRentalStats.periodKey, periodKey)
+              )
+            );
+          currentApprovedCount = Number(currentStatRow?.approvedCount ?? 0);
+        }
+        const alreadySettled =
+          existing.commissionStatus === 'paid' || existing.commissionStatus === 'waived';
+
+        if (!alreadySettled) {
+          // Effective percent: discounted plan percent for active
+          // Pro/Agency owners when configured, otherwise the standard one.
+          const [ownerRow] = await tx
+            .select({
+              monetizationPlan: users.monetizationPlan,
+              planExpiresAt: users.planExpiresAt,
+            })
+            .from(users)
+            .where(eq(users.id, existing.ownerId));
+          const effectiveCommissionPercent = resolveRentalCommissionPercent({
+            plan: ownerRow?.monetizationPlan,
+            planExpiresAt: ownerRow?.planExpiresAt ?? null,
+            standardPercent:
+              settings.rentalCommissionPercent ?? DEFAULT_RENTAL_COMMISSION_PERCENT,
+            proPercent: settings.proCommissionPercent ?? null,
+            agencyPercent: settings.agencyCommissionPercent ?? null,
+            now,
+          });
+          appliedCommissionPercent = effectiveCommissionPercent;
+          const evalResult = evaluateRentalApprovalCommission({
+            currentMonthlyApprovedCount: currentApprovedCount,
+            freeApprovedRentalsPerMonth:
+              settings.freeApprovedRentalsPerMonth ?? DEFAULT_FREE_APPROVED_RENTALS_PER_MONTH,
+            commissionPercent: effectiveCommissionPercent,
+            rentalFee: Number(existing.rentalFee),
+          });
+
+          if (evalResult.requiresCommission) {
+            const [item] = await tx
+              .select({ title: listings.title })
+              .from(listings)
+              .where(eq(listings.id, existing.listingId));
+            const listingTitle = item?.title ?? 'کالا';
+
+            const [existingOrder] = await tx
+              .select()
+              .from(paymentOrders)
+              .where(
+                and(
+                  eq(paymentOrders.rentalRequestId, existing.id),
+                  eq(paymentOrders.orderType, 'rental_commission'),
+                  inArray(paymentOrders.status, ['pending', 'awaiting_review'])
+                )
+              )
+              .orderBy(desc(paymentOrders.createdAt))
+              .limit(1);
+
+            const order =
+              existingOrder &&
+              existingOrder.userId === existing.ownerId &&
+              Number(existingOrder.amount) === evalResult.commissionAmount
+                ? existingOrder
+                : (
+                    await tx
+                      .insert(paymentOrders)
+                      .values({
+                        orderCode: makeOrderCode(),
+                        userId: existing.ownerId,
+                        listingId: existing.listingId,
+                        rentalRequestId: existing.id,
+                        orderType: 'rental_commission',
+                        amount: evalResult.commissionAmount,
+                        discountAmount: 0,
+                        status: 'pending',
+                        paymentMethod: 'manual_card',
+                      })
+                      .returning()
+                  )[0];
+
+            await tx
+              .update(rentalRequests)
+              .set({
+                commissionAmount: Number(order.amount),
+                commissionPercent: evalResult.commissionPercent,
+                commissionStatus: 'pending_payment',
+                commissionOrderId: order.id,
+                updatedAt: now,
+              })
+              .where(eq(rentalRequests.id, requestId));
+
+            if (order !== existingOrder) {
+              await tx.insert(notifications).values({
+                userId: existing.ownerId,
+                title: `پرداخت کارمزد تأیید اجاره «${listingTitle}» لازم است`,
+                description:
+                  `سهمیه رایگان تأیید اجاره این ماه شما (${evalResult.freeMonthlyLimit.toLocaleString('fa-IR')} مورد) تکمیل شده است. ` +
+                  `برای تأیید درخواست ${existing.startDateLabel} تا ${existing.endDateLabel}، کارمزد ${evalResult.commissionPercent.toLocaleString('fa-IR')}٪ مبلغ اجاره (${Number(order.amount).toLocaleString('fa-IR')} تومان) را پرداخت کنید. کد سفارش: ${order.orderCode}`,
+                type: 'payment',
+              });
+            }
+
+            return {
+              kind: 'commission_required' as const,
+              orderId: String(order.id),
+              orderCode: order.orderCode,
+              commissionAmount: Number(order.amount),
+              commissionPercent: evalResult.commissionPercent,
+              monthlyApprovedCount: currentApprovedCount,
+              freeMonthlyLimit: evalResult.freeMonthlyLimit,
+              periodKey,
+            };
+          }
+        }
+      }
+
       // Conditional transition: the update only applies from the status we
       // validated above, so concurrent transitions cannot both succeed
-      // (and the completed-rentals counter cannot double-increment).
+      // (and the completed-rentals / monthly-approved counters cannot double-increment).
       const [row] = await tx
         .update(rentalRequests)
-        .set({ status: nextStatus, updatedAt: new Date() })
+        .set({
+          status: nextStatus,
+          ...(isOwnerApproving ? { approvedAt: now } : {}),
+          updatedAt: now,
+        })
         .where(
           and(eq(rentalRequests.id, requestId), eq(rentalRequests.status, existing.status))
         )
         .returning();
       if (!row) throw new Error('INVALID_TRANSITION');
 
+      if (isOwnerApproving) {
+        await tx
+          .update(listingMonthlyRentalStats)
+          .set({
+            approvedCount: sql`${listingMonthlyRentalStats.approvedCount} + 1`,
+            updatedAt: now,
+          })
+          .where(
+            and(
+              eq(listingMonthlyRentalStats.listingId, existing.listingId),
+              eq(listingMonthlyRentalStats.periodKey, periodKey)
+            )
+          );
+
+        // Transparent invoice snapshot: record the owner percent actually
+        // applied (also for free-quota approvals where the amount is 0).
+        if (appliedCommissionPercent !== null) {
+          await tx
+            .update(rentalRequests)
+            .set({ commissionPercent: appliedCommissionPercent, updatedAt: now })
+            .where(eq(rentalRequests.id, requestId));
+        }
+
+        // Optional renter-side share (default 0%): invoiced transparently
+        // in the renter's billing without gating the approval above.
+        await ensureRenterCommissionInvoice(
+          tx,
+          {
+            id: existing.id,
+            listingId: existing.listingId,
+            renterId: existing.renterId,
+            rentalFee: Number(existing.rentalFee),
+            startDateLabel: existing.startDateLabel,
+            endDateLabel: existing.endDateLabel,
+            renterCommissionOrderId: existing.renterCommissionOrderId ?? null,
+          },
+          settings?.renterCommissionPercent ?? 0,
+          now
+        );
+      }
+
       if (nextStatus === 'پایان‌یافته') {
         await tx
           .update(users)
           .set({
             completedRentals: sql`${users.completedRentals} + 1`,
-            updatedAt: new Date(),
+            updatedAt: now,
           })
           .where(inArray(users.id, [existing.ownerId, existing.renterId]));
       }
@@ -1483,12 +2207,30 @@ export async function updateRequestStatusAuthorized(
         type: 'request',
       });
 
-      return row;
+      return { kind: 'updated' as const, row };
     });
 
-    return updated;
+    if (txResult.kind === 'commission_required') {
+      throw new RentalCommissionRequiredError({
+        message:
+          `سهمیه رایگان تأیید اجاره این ماه شما (${txResult.freeMonthlyLimit.toLocaleString('fa-IR')} مورد) تکمیل شده است. ` +
+          `برای اجازه تأیید اجاره، ابتدا کارمزد ${txResult.commissionPercent.toLocaleString('fa-IR')}٪ مبلغ اجاره (${txResult.commissionAmount.toLocaleString('fa-IR')} تومان) را پرداخت کنید.`,
+        orderId: txResult.orderId,
+        orderCode: txResult.orderCode,
+        commissionAmount: txResult.commissionAmount,
+        commissionPercent: txResult.commissionPercent,
+        monthlyApprovedCount: txResult.monthlyApprovedCount,
+        freeMonthlyLimit: txResult.freeMonthlyLimit,
+        periodKey: txResult.periodKey,
+      });
+    }
+
+    return txResult.row;
   } catch (error) {
-    if (error instanceof Error && (error.message === 'FORBIDDEN' || error.message === 'INVALID_TRANSITION')) {
+    if (
+      error instanceof RentalCommissionRequiredError ||
+      (error instanceof Error && (error.message === 'FORBIDDEN' || error.message === 'INVALID_TRANSITION'))
+    ) {
       throw error;
     }
     handleDbError('updateRequestStatusAuthorized', error);
@@ -1501,7 +2243,9 @@ export async function getUserNotifications(userId: number) {
       .select()
       .from(notifications)
       .where(eq(notifications.userId, userId))
-      .orderBy(desc(notifications.createdAt));
+      // Unread first (newest on top), read notifications below them
+      // (also newest first) — mirrors sortNotificationsForDisplay on the client.
+      .orderBy(asc(notifications.read), desc(notifications.createdAt), desc(notifications.id));
 
     const items = rows.map((n) => ({
       id: String(n.id),
@@ -1962,23 +2706,61 @@ export async function consumeValidOtpChallenge(
     if (latest.attempts >= 5) return 'MAX_ATTEMPTS';
 
     if (!verifyFn(latest.codeHash)) {
-      const nextAttempts = latest.attempts + 1;
-      await db
+      // Atomic increment guarded by the attempt cap: concurrent wrong-code
+      // guesses each advance the counter exactly once, instead of all
+      // writing back the same stale `attempts + 1` (lost update), which
+      // previously allowed far more than 5 guesses per code.
+      const [bumped] = await db
         .update(otpCodes)
-        .set({ attempts: nextAttempts })
-        .where(eq(otpCodes.id, latest.id));
-      return nextAttempts >= 5 ? 'MAX_ATTEMPTS' : 'INVALID';
+        .set({ attempts: sql`${otpCodes.attempts} + 1` })
+        .where(
+          and(
+            eq(otpCodes.id, latest.id),
+            eq(otpCodes.consumed, false),
+            lt(otpCodes.attempts, 5),
+          ),
+        )
+        .returning({ attempts: otpCodes.attempts });
+      if (!bumped) return 'MAX_ATTEMPTS';
+      return bumped.attempts >= 5 ? 'MAX_ATTEMPTS' : 'INVALID';
     }
 
     const updated = await db
       .update(otpCodes)
       .set({ consumed: true })
-      .where(and(eq(otpCodes.id, latest.id), eq(otpCodes.consumed, false)))
+      .where(
+        and(
+          eq(otpCodes.id, latest.id),
+          eq(otpCodes.consumed, false),
+          lt(otpCodes.attempts, 5),
+        ),
+      )
       .returning();
 
-    return updated.length > 0 ? 'OK' : 'INVALID';
+    if (updated.length > 0) return 'OK';
+    // Lost a race with concurrent attempts: report the accurate state.
+    const [current] = await db
+      .select({ attempts: otpCodes.attempts })
+      .from(otpCodes)
+      .where(eq(otpCodes.id, latest.id))
+      .limit(1);
+    return current && current.attempts >= 5 ? 'MAX_ATTEMPTS' : 'INVALID';
   } catch (error) {
     handleDbError('consumeValidOtpChallenge', error);
+  }
+}
+
+/** Deletes OTP challenges that expired more than 7 days ago (retention). */
+export async function purgeExpiredOtpCodes(): Promise<number> {
+  try {
+    const cutoff = new Date(Date.now() - 7 * 24 * 60 * 60_000);
+    const deleted = await db
+      .delete(otpCodes)
+      .where(lt(otpCodes.expiresAt, cutoff))
+      .returning({ id: otpCodes.id });
+    return deleted.length;
+  } catch (error) {
+    handleDbError('purgeExpiredOtpCodes', error);
   }
 }
 
@@ -2007,6 +2789,178 @@ export async function createUserSession(
     return created;
   } catch (error) {
     handleDbError('createUserSession', error);
+  }
+}
+
+/** Numeric user id for a uid without creating a row (optional-auth paths). */
+export async function findUserIdByUid(uid: string): Promise<number | null> {
+  try {
+    const [row] = await db
+      .select({ id: users.id })
+      .from(users)
+      .where(eq(users.uid, uid))
+      .limit(1);
+    return row?.id ?? null;
+  } catch (error) {
+    handleDbError('findUserIdByUid', error);
+  }
+}
+
+/** Resolve a numeric user id from a raw session cookie token (SSR viewer). */
+export async function resolveSessionUserId(
+  rawToken: string | undefined | null
+): Promise<number | null> {
+  if (!rawToken) return null;
+  try {
+    const session = await findValidUserSession(hashSessionToken(rawToken));
+    if (!session || session.user.isBlacklisted) return null;
+    return session.user.id;
+  } catch {
+    return null;
+  }
+}
+
+export interface RecordListingViewInput {
+  listingId: number;
+  userId?: number | null;
+  /** Required for guests: buildAnonViewerKey(ip, userAgent). */
+  anonKey?: string;
+}
+
+/**
+ * Record a listing view with per-viewer-per-day dedup (unique index on
+ * listing/views/viewer/day). Owner views and deleted listings never count.
+ */
+export async function recordListingView(input: RecordListingViewInput) {
+  try {
+    const [listing] = await db
+      .select({ ownerId: listings.ownerId, status: listings.status })
+      .from(listings)
+      .where(eq(listings.id, input.listingId))
+      .limit(1);
+    if (!listing || listing.status === 'deleted') {
+      return { counted: false, reason: 'not_found' as const };
+    }
+    if (input.userId && listing.ownerId === input.userId) {
+      return { counted: false, reason: 'owner' as const };
+    }
+    const viewerKey = input.userId ? buildUserViewerKey(input.userId) : input.anonKey ?? 'a:unknown';
+    const inserted = await db
+      .insert(listingViews)
+      .values({ listingId: input.listingId, viewerKey, viewDate: getUtcDayKey() })
+      .onConflictDoNothing({
+        target: [listingViews.listingId, listingViews.viewerKey, listingViews.viewDate],
+      })
+      .returning({ id: listingViews.id });
+    return inserted.length > 0
+      ? { counted: true, reason: 'counted' as const }
+      : { counted: false, reason: 'duplicate' as const };
+  } catch (error) {
+    handleDbError('recordListingView', error);
+  }
+}
+
+/** Per-listing statistics for the owner's dashboard stats tab. */
+export async function getMyListingStats(userId: number) {
+  try {
+    const myListings = await db
+      .select({
+        id: listings.id,
+        title: listings.title,
+        status: listings.status,
+        images: listings.images,
+        expiresAt: listings.expiresAt,
+        createdAt: listings.createdAt,
+      })
+      .from(listings)
+      .where(and(eq(listings.ownerId, userId), ne(listings.status, 'deleted')))
+      .orderBy(desc(listings.createdAt));
+    if (myListings.length === 0) return { listings: [] as ReturnType<typeof buildStats>[] };
+
+    const listingIds = myListings.map((l) => l.id);
+    const sinceKey = getLastNDayKeys(LISTING_STATS_TREND_DAYS)[0];
+    const [viewsTotalRows, viewsDailyRows, requestsRows, favoritesRows, reviewsRows] =
+      await Promise.all([
+        db
+          .select({ listingId: listingViews.listingId, value: count() })
+          .from(listingViews)
+          .where(inArray(listingViews.listingId, listingIds))
+          .groupBy(listingViews.listingId),
+        db
+          .select({
+            listingId: listingViews.listingId,
+            viewDate: listingViews.viewDate,
+            value: count(),
+          })
+          .from(listingViews)
+          .where(
+            and(inArray(listingViews.listingId, listingIds), gte(listingViews.viewDate, sinceKey))
+          )
+          .groupBy(listingViews.listingId, listingViews.viewDate),
+        db
+          .select({ listingId: rentalRequests.listingId, value: count() })
+          .from(rentalRequests)
+          .where(
+            and(eq(rentalRequests.ownerId, userId), inArray(rentalRequests.listingId, listingIds))
+          )
+          .groupBy(rentalRequests.listingId),
+        db
+          .select({ listingId: favorites.listingId, value: count() })
+          .from(favorites)
+          .where(inArray(favorites.listingId, listingIds))
+          .groupBy(favorites.listingId),
+        db
+          .select({
+            listingId: reviews.listingId,
+            avgRating: sql<number>`COALESCE(AVG(${reviews.rating}), 0)`,
+            value: count(),
+          })
+          .from(reviews)
+          .where(inArray(reviews.listingId, listingIds))
+          .groupBy(reviews.listingId),
+      ]);
+
+    const viewsTotalMap = new Map(viewsTotalRows.map((r) => [r.listingId, Number(r.value)]));
+    const dailyMap = new Map<number, Map<string, number>>();
+    for (const r of viewsDailyRows) {
+      const perDay = dailyMap.get(r.listingId) ?? new Map<string, number>();
+      perDay.set(r.viewDate, Number(r.value));
+      dailyMap.set(r.listingId, perDay);
+    }
+    const requestsMap = new Map(requestsRows.map((r) => [r.listingId, Number(r.value)]));
+    const favoritesMap = new Map(favoritesRows.map((r) => [r.listingId, Number(r.value)]));
+    const reviewsMap = new Map(
+      reviewsRows.map((r) => [
+        r.listingId,
+        { avgRating: Number(r.avgRating ?? 0), value: Number(r.value) },
+      ])
+    );
+
+    function buildStats(l: (typeof myListings)[number]) {
+      const viewsTotal = viewsTotalMap.get(l.id) ?? 0;
+      const requestsCount = requestsMap.get(l.id) ?? 0;
+      const dailySeries = buildDailySeries(dailyMap.get(l.id) ?? new Map<string, number>());
+      const reviewStats = reviewsMap.get(l.id);
+      return {
+        id: String(l.id),
+        title: l.title,
+        status: l.status,
+        image: Array.isArray(l.images) ? l.images[0] ?? '' : '',
+        viewsTotal,
+        viewsLast7Days: dailySeries.reduce((sum, d) => sum + d.count, 0),
+        dailySeries,
+        requestsCount,
+        favoritesCount: favoritesMap.get(l.id) ?? 0,
+        avgRating: reviewStats ? Math.round(reviewStats.avgRating * 10) / 10 : 0,
+        reviewCount: reviewStats?.value ?? 0,
+        conversionRate: computeConversionRate(requestsCount, viewsTotal),
+        expiresAt: l.expiresAt ? l.expiresAt.toISOString() : undefined,
+      };
+    }
+
+    return { listings: myListings.map(buildStats) };
+  } catch (error) {
+    handleDbError('getMyListingStats', error);
   }
 }
 

@@ -21,6 +21,11 @@ export function proxy(req: NextRequest) {
 
   res.headers.set('X-Content-Type-Options', 'nosniff');
   res.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
+  // Production-only browser hardening (see server.ts for rationale).
+  if (process.env.NODE_ENV === 'production') {
+    res.headers.set('Strict-Transport-Security', 'max-age=63072000; includeSubDomains');
+    res.headers.set('X-Frame-Options', 'SAMEORIGIN');
+  }
   res.headers.set('Vary', 'Origin');
 
   if (allowOrigin && origin) {

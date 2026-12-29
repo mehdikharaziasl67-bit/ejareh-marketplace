@@ -5,13 +5,17 @@ import {
   createReviewRecord,
   createSafetyReportRecord,
   deleteListingForOwner,
+  findUserIdByUid,
   getOrCreateUser,
   getUserSafetyReports,
+  recordListingView,
+  ListingEditLimitError,
   toggleFavoriteRecord,
   updateListingForOwner,
 } from '../../db/repository.ts';
 import { requireAuth, optionalAuth, type AuthRequest } from '../../middleware/auth.ts';
 import { getSafeClientErrorMessage } from '../../lib/httpErrors.ts';
+import { buildAnonViewerKey } from '../../lib/listingStats.ts';
 import { createDbRateLimiter } from '../rateLimit.ts';
 
 const createListingSchema = z.object({
@@ -84,6 +88,12 @@ export function registerListingsRoutes(app: Express): void {
     10,
     15 * 60_000,
     'تعداد پیام یا گزارش ارسالی در بازه کوتاه بیش از حد مجاز است.'
+  );
+  const listingViewLimiter = createDbRateLimiter(
+    'listing_view',
+    120,
+    60_000,
+    'تعداد بازدید ثبت‌شده در بازه کوتاه بیش از حد مجاز است.'
   );
 
   app.post('/api/safety-reports', reportLimiter, optionalAuth, async (req: AuthRequest, res) => {
@@ -168,7 +178,42 @@ export function registerListingsRoutes(app: Express): void {
       }
       res.json({ listing: updated });
     } catch (error) {
+      if (error instanceof ListingEditLimitError) {
+        res.status(403).json({ error: error.message });
+        return;
+      }
       res.status(500).json({ error: getSafeClientErrorMessage(error, 'خطا در ویرایش آگهی') });
+    }
+  });
+
+  // Listing view tracking (owner dashboard statistics). Optional auth:
+  // signed-in viewers dedup by user id, guests by IP+UA hash; the owner
+  // and duplicate same-day views are accepted but not counted.
+  app.post('/api/listings/:id/view', listingViewLimiter, optionalAuth, async (req: AuthRequest, res) => {
+    const listingId = Number(req.params.id);
+    if (!Number.isInteger(listingId) || listingId <= 0) {
+      res.status(404).json({ error: 'این آگهی یافت نشد.' });
+      return;
+    }
+    try {
+      const userId =
+        req.user?.userId ??
+        (req.user?.uid ? await findUserIdByUid(req.user.uid) : null) ??
+        null;
+      const result = await recordListingView({
+        listingId,
+        userId,
+        anonKey: userId
+          ? undefined
+          : buildAnonViewerKey(req.ip ?? '', String(req.headers['user-agent'] ?? '')),
+      });
+      if (result.reason === 'not_found') {
+        res.status(404).json({ error: 'این آگهی یافت نشد.' });
+        return;
+      }
+      res.json({ ok: true, counted: result.counted, reason: result.reason });
+    } catch (error) {
+      res.status(500).json({ error: getSafeClientErrorMessage(error, 'خطا در ثبت بازدید آگهی') });
     }
   });
 

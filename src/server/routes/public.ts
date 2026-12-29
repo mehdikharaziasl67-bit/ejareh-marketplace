@@ -2,9 +2,12 @@ import type { Express } from 'express';
 import { sql } from 'drizzle-orm';
 import { db } from '../../db/index.ts';
 import {
+  findUserIdByUid,
   getListingDetailData,
   getMarketplaceData,
+  getSitemapRefs,
 } from '../../db/repository.ts';
+import { optionalAuth, type AuthRequest } from '../../middleware/auth.ts';
 import { getPublicCmsPayload } from '../../db/cmsRepo.ts';
 import { getPublicPromoCodes } from '../../db/promoAndSmsRepo.ts';
 import { getMonetizationSettingsRow } from '../../db/trustAndRevenueRepo.ts';
@@ -95,17 +98,18 @@ export function registerPublicRoutes(app: Express): void {
       }
 
       try {
-        const market = await getMarketplaceData();
-        for (const cat of market.categories) {
+        // ID-only refs: sitemap generation must not load full listing rows.
+        const refs = await getSitemapRefs();
+        for (const categoryId of refs.categoryIds) {
           urls.push({
-            loc: `${baseUrl}/category/${encodeURIComponent(cat.id)}`,
+            loc: `${baseUrl}/category/${encodeURIComponent(categoryId)}`,
             priority: '0.8',
             changefreq: 'daily',
           });
         }
-        for (const listing of market.listings) {
+        for (const listingId of refs.listingIds) {
           urls.push({
-            loc: `${baseUrl}/listing/${encodeURIComponent(listing.id)}`,
+            loc: `${baseUrl}/listing/${encodeURIComponent(listingId)}`,
             priority: '0.9',
             changefreq: 'weekly',
           });
@@ -124,6 +128,7 @@ export function registerPublicRoutes(app: Express): void {
         '</urlset>',
       ].join('\n');
 
+      res.setHeader('Cache-Control', 'public, max-age=3600');
       res.type('application/xml; charset=utf-8').send(xml);
     } catch (error) {
       console.error('Sitemap generation failed:', error);
@@ -131,7 +136,7 @@ export function registerPublicRoutes(app: Express): void {
     }
   });
 
-  app.get('/api/marketplace', async (req, res) => {
+  app.get('/api/marketplace', optionalAuth, async (req: AuthRequest, res) => {
     try {
       const parseIntParam = (value: unknown): number | undefined => {
         if (typeof value !== 'string' || value.trim() === '') return undefined;
@@ -144,9 +149,18 @@ export function registerPublicRoutes(app: Express): void {
       const page = parseIntParam(req.query['page']);
       const limitRaw = parseIntParam(req.query['limit']);
       const paginated = page !== undefined || limitRaw !== undefined;
-      const sort = (['newest', 'cheapest', 'popular', 'highest-rated'] as const).find(
-        (s) => s === strParam(req.query['sort'])
-      );
+      const sort = (
+        [
+          'priority',
+          'urgent',
+          'pelle',
+          'ladder',
+          'newest',
+          'cheapest',
+          'popular',
+          'highest-rated',
+        ] as const
+      ).find((s) => s === strParam(req.query['sort']));
 
       const idsRaw = strParam(req.query['ids']);
       const ids = idsRaw
@@ -157,7 +171,14 @@ export function registerPublicRoutes(app: Express): void {
             .slice(0, 100)
         : undefined;
 
+      // Signed-in owners don't see their own ads in public browse/search.
+      const viewerId =
+        req.user?.userId ??
+        (req.user?.uid ? await findUserIdByUid(req.user.uid) : null) ??
+        undefined;
+
       const data = await getMarketplaceData({
+        excludeOwnerId: viewerId,
         q: strParam(req.query['q']),
         category: strParam(req.query['category']),
         city: strParam(req.query['city']),
@@ -166,6 +187,7 @@ export function registerPublicRoutes(app: Express): void {
         verifiedOnly: req.query['verifiedOnly'] === '1' || req.query['verifiedOnly'] === 'true',
         condition: strParam(req.query['condition']),
         rentalUnit: strParam(req.query['rentalUnit']),
+        availableDate: strParam(req.query['availableDate']),
         sort,
         page,
         limit: limitRaw !== undefined ? Math.min(100, Math.max(1, limitRaw)) : undefined,
@@ -219,6 +241,8 @@ export function registerPublicRoutes(app: Express): void {
           renewFee: Number(s.renewFee),
           proPackagePrice: Number(s.proPackagePrice),
           agencyPackagePrice: Number(s.agencyPackagePrice),
+          proPackageListings: s.proPackageListings ?? 10,
+          agencyPackageListings: s.agencyPackageListings ?? 35,
           listingValidityDays: s.listingValidityDays,
           reminderDaysBeforeExpiry: s.reminderDaysBeforeExpiry,
           smsNotificationsEnabled: s.smsNotificationsEnabled,
@@ -234,6 +258,11 @@ export function registerPublicRoutes(app: Express): void {
           freeUrgentCount: s.freeUrgentCount,
           freeRenewDays: s.freeRenewDays,
           freeRenewCount: s.freeRenewCount,
+          freeApprovedRentalsPerMonth: s.freeApprovedRentalsPerMonth,
+          rentalCommissionPercent: s.rentalCommissionPercent,
+          renterCommissionPercent: s.renterCommissionPercent ?? 0,
+          proCommissionPercent: s.proCommissionPercent ?? null,
+          agencyCommissionPercent: s.agencyCommissionPercent ?? null,
           requirePaymentBeforePublish: s.requirePaymentBeforePublish,
           requireAdminApproval: s.requireAdminApproval,
           gatewayMode: s.gatewayMode,

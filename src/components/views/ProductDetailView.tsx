@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
+  BarChart3,
   Calendar,
   CheckCircle2,
   Heart,
@@ -43,6 +44,7 @@ import { JalaliDatePicker } from '../ui/JalaliDatePicker';
 import { ListingCard } from '../ui/ListingCard';
 import { ListingMedia } from '../ui/ListingMedia';
 import { IranMapPicker } from '../map/IranMapPicker';
+import { apiRecordListingView } from '../../lib/api';
 
 interface ProductDetailViewProps {
   listing: Listing;
@@ -62,6 +64,8 @@ interface ProductDetailViewProps {
   onReportListing: () => void;
   authUser?: { id?: string; fullName: string; phone?: string } | null;
   onRequestLogin?: () => void;
+  /** Open the dashboard statistics tab (owner viewing own listing). */
+  onOpenListingStats?: () => void;
   concept: DesignConcept;
   compactMobile?: boolean;
 }
@@ -84,6 +88,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
   onReportListing,
   authUser = null,
   onRequestLogin,
+  onOpenListingStats,
   concept,
   compactMobile = false,
 }) => {
@@ -92,6 +97,17 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
   const [videoNotice, setVideoNotice] = useState(false);
   const [copiedToast, setCopiedToast] = useState(false);
   const today = useMemo(() => getTodayDateOnly(), []);
+
+  const isOwnerListing = Boolean(
+    authUser?.id && String(authUser.id) === String(listing.ownerId)
+  );
+
+  // Record a view once per listing open (server dedups per viewer/day;
+  // the owner's own visits are never counted).
+  useEffect(() => {
+    if (!listing?.id || isOwnerListing) return;
+    void apiRecordListingView(listing.id).catch(() => undefined);
+  }, [listing?.id, isOwnerListing]);
   const minRentalDays = Math.max(1, listing.minDays || 1);
   const maxRentalDays = Math.max(minRentalDays, listing.maxDays || 30);
 
@@ -399,13 +415,36 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
         </div>
       </div>
 
+      {isOwnerListing && (
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-teal-300 bg-teal-50 px-4 py-3 dark:border-teal-800 dark:bg-teal-950/40">
+            <p className="text-sm font-bold text-teal-800 dark:text-teal-200">
+              این آگهی شماست — آمار بازدید، درخواست‌ها و نشان‌شده‌ها در پنل کاربری قابل مشاهده است.
+            </p>
+            {onOpenListingStats && (
+              <button
+                type="button"
+                onClick={onOpenListingStats}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F766E] px-3.5 py-1.5 text-xs font-bold text-white transition hover:bg-[#0D625B] cursor-pointer"
+              >
+                <BarChart3 className="w-4 h-4" />
+                مشاهده آمار آگهی
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Main Layout */}
       <div className={`max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-1 ${compactMobile ? '' : 'lg:grid-cols-12'} gap-8 items-start`}>
         {/* Content & Gallery Column */}
         <div className={`${compactMobile ? '' : 'lg:col-span-7 xl:col-span-8'} space-y-8`}>
           {/* Gallery */}
           <div className="space-y-3">
-            <div className="relative aspect-[16/10] w-full rounded-2xl overflow-hidden border border-[#E2E8F0] dark:border-[#1E293B] group">
+            <div
+              style={{ aspectRatio: '100 / 80' }}
+              className="relative aspect-[100/80] w-full rounded-2xl overflow-hidden border border-[#E2E8F0] dark:border-[#1E293B] group"
+            >
               <ListingMedia
                 src={gallery[activeImageIdx]}
                 alt={listing.title}
@@ -455,7 +494,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
                     key={i}
                     type="button"
                     onClick={() => setActiveImageIdx(i)}
-                    className={`w-20 aspect-[4/3] rounded-xl overflow-hidden border-2 shrink-0 cursor-pointer ${
+                    className={`w-20 aspect-[100/80] rounded-xl overflow-hidden border-2 shrink-0 cursor-pointer ${
                       activeImageIdx === i ? 'border-[#14B8A6]' : 'border-transparent opacity-70'
                     }`}
                   >
@@ -1116,8 +1155,8 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
       {!compactMobile && similarListings.length > 0 && (
         <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-14 space-y-5">
           <h2 className="text-xl font-extrabold">کالاهای مشابه</h2>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-            {similarListings.slice(0, 3).map((item) => (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
+            {similarListings.slice(0, 5).map((item) => (
               <ListingCard
                 key={item.id}
                 listing={item}
@@ -1126,6 +1165,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
                 onToggleFavorite={onToggleFavorite}
                 onSelect={onSelectListing}
                 concept={concept}
+                compact
               />
             ))}
           </div>

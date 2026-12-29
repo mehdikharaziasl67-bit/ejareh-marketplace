@@ -3,6 +3,7 @@ import {
   deleteListingForOwner,
   getListingDetailData,
   getOrCreateUser,
+  ListingEditLimitError,
   updateListingForOwner,
 } from '@shared/db/repository.ts';
 import { getSafeClientErrorMessage } from '@shared/lib/httpErrors.ts';
@@ -73,6 +74,9 @@ export async function PATCH(
     }
     return Response.json({ listing: updated });
   } catch (error) {
+    if (error instanceof ListingEditLimitError) {
+      return jsonError(403, error.message);
+    }
     return jsonError(500, getSafeClientErrorMessage(error, 'خطا در ویرایش آگهی'));
   }
 }

@@ -74,6 +74,12 @@ export async function POST(
         'این کد پیگیری قبلاً برای سفارش دیگری ثبت شده است و قابل استفاده مجدد نیست. لطفاً کد پیگیری واقعی و یکتای تراکنش جدید را وارد کنید.',
       );
     }
+    if (error instanceof Error && error.message === 'DUPLICATE_RECEIPT_IMAGE') {
+      return jsonError(
+        409,
+        'این تصویر رسید قبلاً برای سفارش دیگری ثبت شده است و قابل استفاده مجدد نیست. لطفاً تصویر رسید واقعی و یکتای تراکنش جدید را ارسال کنید.',
+      );
+    }
     if (error instanceof Error && error.message === 'MAX_ATTEMPTS_EXCEEDED') {
       return jsonError(
         429,

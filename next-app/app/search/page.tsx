@@ -2,10 +2,12 @@ import type { Metadata } from 'next';
 import { Search } from 'lucide-react';
 import { getMarketplaceData } from '@shared/db/repository.ts';
 import { CITIES } from '@shared/constants/marketplace.ts';
+import { SEARCH_SORT_OPTIONS, type SearchSortKey } from '@shared/types/marketplace.ts';
 import { ListingCard } from '../../components/listing-card';
 import { ShellGate } from '@/components/shell-gate';
 import { SearchShellPage } from '@/components/shell-pages';
 import { cookies } from 'next/headers';
+import { getServerViewerId } from '../../lib/viewer';
 
 export const dynamic = 'force-dynamic';
 
@@ -22,17 +24,10 @@ type SearchParams = Promise<{
   page?: string;
 }>;
 
-const SORT_OPTIONS = [
-  { value: 'newest', label: 'جدیدترین' },
-  { value: 'cheapest', label: 'ارزان‌ترین' },
-  { value: 'popular', label: 'محبوب‌ترین' },
-  { value: 'highest-rated', label: 'بالاترین امتیاز' },
-] as const;
+const SORT_OPTIONS = SEARCH_SORT_OPTIONS;
 
-type SortValue = (typeof SORT_OPTIONS)[number]['value'];
-
-function parseSort(value?: string): SortValue {
-  return SORT_OPTIONS.some((o) => o.value === value) ? (value as SortValue) : 'newest';
+function parseSort(value?: string): SearchSortKey {
+  return SORT_OPTIONS.some((o) => o.value === value) ? (value as SearchSortKey) : 'priority';
 }
 
 async function SearchPageSsr({ searchParams }: { searchParams: SearchParams }) {
@@ -45,7 +40,9 @@ async function SearchPageSsr({ searchParams }: { searchParams: SearchParams }) {
   let pagination: Awaited<ReturnType<typeof getMarketplaceData>>['pagination'] | null = null;
   let dbUnavailable = false;
   try {
+    const viewerId = await getServerViewerId();
     const data = await getMarketplaceData({
+      excludeOwnerId: viewerId ?? undefined,
       q: sp.q?.trim() || undefined,
       category: sp.cat && sp.cat !== 'all' ? sp.cat : undefined,
       city: sp.city && sp.city !== 'همه شهرها' ? sp.city : undefined,

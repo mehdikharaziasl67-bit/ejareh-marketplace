@@ -36,6 +36,7 @@ export const users = pgTable(
     kycStatus: text('kyc_status').notNull().default('unverified'), // 'unverified' | 'pending' | 'verified' | 'rejected'
     isBlacklisted: boolean('is_blacklisted').notNull().default(false),
     blacklistReason: text('blacklist_reason'),
+    deletedAt: timestamp('deleted_at'), // set when the account owner deletes their account (soft delete)
     renterRating: real('renter_rating').notNull().default(5),
     renterReviewCount: integer('renter_review_count').notNull().default(0),
     // Site-owner admin & monetization package fields
@@ -43,6 +44,7 @@ export const users = pgTable(
     monetizationPlan: text('monetization_plan').notNull().default('free'), // 'free' | 'pro' | 'agency'
     planExpiresAt: timestamp('plan_expires_at'),
     adCreditBalance: integer('ad_credit_balance').notNull().default(0),
+    walletBalance: bigint('wallet_balance', { mode: 'number' }).notNull().default(0), // prepaid Toman balance for listing/renewal fees
     smsOptIn: boolean('sms_opt_in').notNull().default(true),
     createdAt: timestamp('created_at').defaultNow().notNull(),
     updatedAt: timestamp('updated_at').defaultNow().notNull(),
@@ -108,6 +110,7 @@ export const listings = pgTable('listings', {
   urgentUntil: timestamp('urgent_until'),
   ladderedAt: timestamp('laddered_at'),
   ladderCount: integer('ladder_count').notNull().default(0),
+  ownerEditCount: integer('owner_edit_count').notNull().default(0), // owner content edits used (max 3, see updateListingForOwner)
   pelleUntil: timestamp('pelle_until'),
   expiryReminderSentAt: timestamp('expiry_reminder_sent_at'),
   expiresAt: timestamp('expires_at'),
@@ -153,6 +156,30 @@ export const favorites = pgTable(
   ]
 );
 
+/**
+ * One row per (listing, viewer, UTC day) — the unique index is the dedup
+ * mechanism for view counting: repeat views by the same viewer on the
+ * same day do not inflate the owner's statistics. viewerKey is either
+ * `u:<userId>` for signed-in viewers or `a:<sha256(ip|ua)[:32]>` for
+ * guests (raw IPs are never stored). Owner views are never recorded.
+ */
+export const listingViews = pgTable(
+  'listing_views',
+  {
+    id: serial('id').primaryKey(),
+    listingId: integer('listing_id')
+      .references(() => listings.id, { onDelete: 'cascade' })
+      .notNull(),
+    viewerKey: text('viewer_key').notNull(),
+    viewDate: text('view_date').notNull(), // YYYY-MM-DD (UTC)
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('listing_views_dedup_idx').on(table.listingId, table.viewerKey, table.viewDate),
+    index('listing_views_listing_date_idx').on(table.listingId, table.viewDate),
+  ]
+);
+
 export const rentalRequests = pgTable('rental_requests', {
   id: serial('id').primaryKey(),
   listingId: integer('listing_id')
@@ -190,6 +217,19 @@ export const rentalRequests = pgTable('rental_requests', {
   extensionRequestedDays: integer('extension_requested_days'),
   extensionStatus: text('extension_status').notNull().default('none'), // 'none' | 'pending' | 'approved' | 'rejected'
   reminderSent: boolean('reminder_sent').notNull().default(false),
+  // Approval tracking & monthly site commission (6th+ approved rental per listing per Jalali month)
+  approvedAt: timestamp('approved_at'),
+  commissionAmount: bigint('commission_amount', { mode: 'number' }).notNull().default(0),
+  commissionStatus: text('commission_status').notNull().default('none'), // 'none' | 'pending_payment' | 'paid' | 'waived'
+  commissionOrderId: integer('commission_order_id'),
+  // Snapshot of the owner percent actually applied (plan-aware) + the
+  // optional renter-side share, kept for a transparent invoice breakdown.
+  commissionPercent: real('commission_percent').notNull().default(0),
+  renterCommissionAmount: bigint('renter_commission_amount', { mode: 'number' }).notNull().default(0),
+  renterCommissionPercent: real('renter_commission_percent').notNull().default(0),
+  // Plain integer (like commissionOrderId above) to avoid a circular
+  // type reference: paymentOrders already references rentalRequests.
+  renterCommissionOrderId: integer('renter_commission_order_id'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 }, (table) => [
@@ -198,6 +238,24 @@ export const rentalRequests = pgTable('rental_requests', {
   index('rental_requests_owner_idx').on(table.ownerId),
   index('rental_requests_status_created_idx').on(table.status, table.createdAt),
 ]);
+
+// Persisted monthly approved rental counter per listing (Jalali period key e.g. '1405-10')
+export const listingMonthlyRentalStats = pgTable(
+  'listing_monthly_rental_stats',
+  {
+    id: serial('id').primaryKey(),
+    listingId: integer('listing_id')
+      .references(() => listings.id, { onDelete: 'cascade' })
+      .notNull(),
+    periodKey: text('period_key').notNull(),
+    approvedCount: integer('approved_count').notNull().default(0),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('listing_monthly_rental_stats_listing_period_idx').on(table.listingId, table.periodKey),
+    index('listing_monthly_rental_stats_period_idx').on(table.periodKey),
+  ]
+);
 
 export const reviews = pgTable('reviews', {
   id: serial('id').primaryKey(),
@@ -362,23 +420,26 @@ export const blacklistEntries = pgTable('blacklist_entries', {
 // Site-Owner Monetization Settings (single row id = 1, editable from admin console)
 export const monetizationSettings = pgTable('monetization_settings', {
   id: integer('id').primaryKey(),
-  itemListingFee: bigint('item_listing_fee', { mode: 'number' }).notNull().default(35000),
-  shortStayListingFee: bigint('short_stay_listing_fee', { mode: 'number' }).notNull().default(90000),
-  longTermListingFee: bigint('long_term_listing_fee', { mode: 'number' }).notNull().default(120000),
+  itemListingFee: bigint('item_listing_fee', { mode: 'number' }).notNull().default(30000),
+  shortStayListingFee: bigint('short_stay_listing_fee', { mode: 'number' }).notNull().default(30000),
+  longTermListingFee: bigint('long_term_listing_fee', { mode: 'number' }).notNull().default(50000),
   ladderFee: bigint('ladder_fee', { mode: 'number' }).notNull().default(25000),
   pelleFee: bigint('pelle_fee', { mode: 'number' }).notNull().default(65000),
-  pelleDays: integer('pelle_days').notNull().default(3),
+  pelleDays: integer('pelle_days').notNull().default(5),
   urgentFee: bigint('urgent_fee', { mode: 'number' }).notNull().default(45000),
   renewFee: bigint('renew_fee', { mode: 'number' }).notNull().default(30000),
   proPackagePrice: bigint('pro_package_price', { mode: 'number' }).notNull().default(290000),
   agencyPackagePrice: bigint('agency_package_price', { mode: 'number' }).notNull().default(690000),
+  // Number of listing credits granted by each package purchase.
+  proPackageListings: integer('pro_package_listings').notNull().default(10),
+  agencyPackageListings: integer('agency_package_listings').notNull().default(35),
   listingValidityDays: integer('listing_validity_days').notNull().default(30),
-  reminderDaysBeforeExpiry: integer('reminder_days_before_expiry').notNull().default(3),
+  reminderDaysBeforeExpiry: integer('reminder_days_before_expiry').notNull().default(4),
   smsNotificationsEnabled: boolean('sms_notifications_enabled').notNull().default(false),
   welcomeCreditAmount: integer('welcome_credit_amount').notNull().default(0),
   firstListingFree: boolean('first_listing_free').notNull().default(false),
   freeListingDays: integer('free_listing_days').notNull().default(30),
-  freeListingMaxCount: integer('free_listing_max_count').notNull().default(0), // 0 = unlimited within freeListingDays
+  freeListingMaxCount: integer('free_listing_max_count').notNull().default(1), // free listings per user (default: only the first); 0 = unlimited within freeListingDays (legacy)
   freePelleDays: integer('free_pelle_days').notNull().default(365),
   freePellePerListingCount: integer('free_pelle_per_listing_count').notNull().default(1),
   freeLadderDays: integer('free_ladder_days').notNull().default(365),
@@ -386,7 +447,14 @@ export const monetizationSettings = pgTable('monetization_settings', {
   freeUrgentDays: integer('free_urgent_days').notNull().default(365),
   freeUrgentCount: integer('free_urgent_count').notNull().default(0),
   freeRenewDays: integer('free_renew_days').notNull().default(365),
-  freeRenewCount: integer('free_renew_count').notNull().default(0),
+  freeRenewCount: integer('free_renew_count').notNull().default(1), // free renewals per user (default: once, on one listing); 0 = paid
+  freeApprovedRentalsPerMonth: integer('free_approved_rentals_per_month').notNull().default(5),
+  rentalCommissionPercent: real('rental_commission_percent').notNull().default(5),
+  // Optional renter-side share of each approved rental (default 0 = free for renters).
+  renterCommissionPercent: real('renter_commission_percent').notNull().default(0),
+  // Discounted owner percents for package holders; null = standard percent applies.
+  proCommissionPercent: real('pro_commission_percent'),
+  agencyCommissionPercent: real('agency_commission_percent'),
   requirePaymentBeforePublish: boolean('require_payment_before_publish').notNull().default(true),
   requireAdminApproval: boolean('require_admin_approval').notNull().default(true),
   autoApproveVerifiedUsers: boolean('auto_approve_verified_users').notNull().default(false),
@@ -406,16 +474,25 @@ export const paymentOrders = pgTable('payment_orders', {
     .references(() => users.id, { onDelete: 'cascade' })
     .notNull(),
   listingId: integer('listing_id').references(() => listings.id, { onDelete: 'set null' }),
-  orderType: text('order_type').notNull(), // 'listing_fee' | 'ladder' | 'pelle' | 'urgent' | 'renew' | 'package_pro' | 'package_agency'
+  rentalRequestId: integer('rental_request_id').references(() => rentalRequests.id, { onDelete: 'set null' }),
+  orderType: text('order_type').notNull(), // 'listing_fee' | 'ladder' | 'pelle' | 'urgent' | 'renew' | 'package_pro' | 'package_agency' | 'rental_commission'
   amount: bigint('amount', { mode: 'number' }).notNull(),
   discountAmount: bigint('discount_amount', { mode: 'number' }).notNull().default(0),
   couponCode: text('coupon_code'),
   status: text('status').notNull().default('pending'), // 'pending' | 'awaiting_review' | 'paid' | 'rejected' | 'waived'
   paymentMethod: text('payment_method').notNull().default('manual_card'), // 'manual_card' | 'free_quota' | 'gateway_pending' | 'admin_waived'
   trackingRef: text('tracking_ref'),
+  // Gateway authority/ref are kept separately from trackingRef so a
+  // card-to-card tracking code submitted earlier is never overwritten
+  // (and can never be silently reused on another order).
+  gatewayAuthority: text('gateway_authority'),
+  gatewayRefId: text('gateway_ref_id'),
   payerCardLast4: text('payer_card_last4'),
   payerName: text('payer_name'),
   receiptImageUrl: text('receipt_image_url'),
+  // SHA-256 of the receipt image data URL: blocks reusing the same
+  // receipt screenshot across orders (even with a different code).
+  receiptImageHash: text('receipt_image_hash'),
   trackingAttempts: integer('tracking_attempts').notNull().default(0),
   adminNote: text('admin_note'),
   paidAt: timestamp('paid_at'),
@@ -424,6 +501,9 @@ export const paymentOrders = pgTable('payment_orders', {
   index('payment_orders_user_created_idx').on(table.userId, table.createdAt),
   index('payment_orders_status_created_idx').on(table.status, table.createdAt),
   index('payment_orders_listing_idx').on(table.listingId),
+  index('payment_orders_rental_request_idx').on(table.rentalRequestId),
+  index('payment_orders_gateway_authority_idx').on(table.gatewayAuthority),
+  index('payment_orders_receipt_hash_idx').on(table.receiptImageHash),
 ]);
 
 // SMS notification audit log (tracks Melipayamak deliveries & queued reminders)

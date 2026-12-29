@@ -1,18 +1,35 @@
 import { z } from 'zod';
 import { getOrCreateUser } from '@shared/db/repository.ts';
-import { validateAndComputeDiscount } from '@shared/db/promoAndSmsRepo.ts';
+import {
+  resolveDiscountPreviewOrderType,
+  validateAndComputeDiscount,
+} from '@shared/db/promoAndSmsRepo.ts';
 import { getMonetizationSettingsRow } from '@shared/db/trustAndRevenueRepo.ts';
 import { getSafeClientErrorMessage } from '@shared/lib/httpErrors.ts';
 import { requireAuth } from '@/lib/auth';
 import { jsonError, parseJsonBody } from '@/lib/http';
+import { checkDbRateLimit } from '@/lib/rate-limit';
 
 const schema = z.object({
   code: z.string().trim().min(3).max(32),
-  orderType: z.enum(['listing_fee', 'ladder', 'pelle', 'urgent', 'renew', 'package_pro', 'package_agency']),
+  orderType: z
+    .enum(['listing_fee', 'ladder', 'pelle', 'urgent', 'renew', 'package_pro', 'package_agency'])
+    .optional(),
 });
 
 /** Port of POST /api/billing/validate-coupon (src/server/routes/billing.ts). */
 export async function POST(req: Request) {
+  // Throttled like the Express stack: without a limit this endpoint is an
+  // oracle for brute-forcing valid discount codes.
+  const limited = await checkDbRateLimit(
+    req,
+    'coupon-validate',
+    10,
+    10 * 60_000,
+    'تعداد تلاش برای بررسی کد تخفیف در ۱۰ دقیقه بیش از حد مجاز است؛ لطفاً کمی صبر کنید.',
+  );
+  if (limited) return limited;
+
   const auth = await requireAuth(req);
   if ('response' in auth) return auth.response;
 
@@ -27,25 +44,27 @@ export async function POST(req: Request) {
       auth.user.name,
       auth.user.phone,
     );
+    const effectiveOrderType =
+      parsed.data.orderType ?? (await resolveDiscountPreviewOrderType(parsed.data.code)) ?? 'pelle';
     const s = await getMonetizationSettingsRow();
     const baseAmount =
-      parsed.data.orderType === 'ladder'
+      effectiveOrderType === 'ladder'
         ? Number(s.ladderFee)
-        : parsed.data.orderType === 'pelle'
+        : effectiveOrderType === 'pelle'
           ? Number(s.pelleFee)
-          : parsed.data.orderType === 'urgent'
+          : effectiveOrderType === 'urgent'
             ? Number(s.urgentFee)
-            : parsed.data.orderType === 'renew'
+            : effectiveOrderType === 'renew'
               ? Number(s.renewFee)
-              : parsed.data.orderType === 'package_pro'
+              : effectiveOrderType === 'package_pro'
                 ? Number(s.proPackagePrice)
-                : parsed.data.orderType === 'package_agency'
+                : effectiveOrderType === 'package_agency'
                   ? Number(s.agencyPackagePrice)
                   : Number(s.itemListingFee);
     const result = await validateAndComputeDiscount(
       user.id,
       parsed.data.code,
-      parsed.data.orderType,
+      effectiveOrderType,
       baseAmount,
     );
     if ('error' in result) {
@@ -55,6 +74,7 @@ export async function POST(req: Request) {
       valid: true,
       code: result.code,
       title: result.title,
+      orderType: effectiveOrderType,
       baseAmount,
       discountAmount: result.discountAmount,
       finalAmount: result.finalAmount,

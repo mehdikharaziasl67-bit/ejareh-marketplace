@@ -54,6 +54,9 @@ jobs:
       - name: Install Next app dependencies
         run: npm --prefix next-app ci
 
+      - name: Typecheck Next app (lint)
+        run: npm --prefix next-app run lint
+
       - name: Build Next app
         run: npm --prefix next-app run build
 
@@ -140,6 +143,11 @@ jobs:
       - name: Seed test database
         run: npm run db:seed
 
+      - name: Run DB integration tests (incl. account deletion)
+        env:
+          EJAREH_RUN_DB_TESTS: '1'
+        run: npm test
+
       - name: Build Next.js app
         run: npm --prefix next-app run build
 
@@ -216,6 +224,11 @@ jobs:
       - name: Seed test database
         run: npm run db:seed
 
+      - name: Run DB integration tests (incl. account deletion)
+        env:
+          EJAREH_RUN_DB_TESTS: '1'
+        run: npm test
+
       - name: Start server
         run: |
           nohup npx tsx server.ts > server.log 2>&1 &
@@ -236,3 +249,71 @@ jobs:
       - name: Dump server log on failure
         if: failure()
         run: cat server.log || true
+
+  migration-fresh-db:
+    name: Fresh-DB migration check (PostgreSQL)
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: ejareh_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d ejareh_test"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+
+    env:
+      DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/ejareh_test
+      SQL_HOST: 127.0.0.1
+      SQL_PORT: '5432'
+      SQL_USER: postgres
+      SQL_PASSWORD: postgres
+      SQL_DB_NAME: ejareh_test
+      JWT_SECRET: ci-only-secret-for-smoke-tests-0123456789
+      PORT: '3000'
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      # The checked-in migrations must build a brand-new database from
+      # scratch (the db:push path in the smoke jobs covers existing DBs).
+      - name: Apply migrations to fresh database
+        run: npm run db:migrate
+
+      - name: Seed migrated database
+        run: npm run db:seed
+
+      - name: Start server and verify health
+        run: |
+          nohup npx tsx server.ts > migration-server.log 2>&1 &
+          for i in $(seq 1 30); do
+            if curl -fsS "http://127.0.0.1:3000/api/health?strict=1" > /dev/null 2>&1; then
+              echo "Server is up on migrated database"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "Server did not become healthy in time"
+          cat migration-server.log
+          exit 1
+
+      - name: Dump server log on failure
+        if: failure()
+        run: cat migration-server.log || true

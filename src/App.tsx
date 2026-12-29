@@ -2,7 +2,10 @@ import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useStat
 import { onAuthStateChanged } from 'firebase/auth';
 import { ArrowRight, Bell, Check, ChevronLeft, X } from 'lucide-react';
 import { auth, logOut, signInWithGoogle } from './lib/firebase.ts';
-import { extractOrderCodeFromReminderDescription } from './lib/paymentReminderPolicy.ts';
+import {
+  extractOrderCodeFromNotification,
+  isPaymentActionNotification,
+} from './lib/paymentReminderPolicy.ts';
 import {
   apiCreateListing,
   apiCreateRentalRequest,
@@ -21,6 +24,7 @@ import {
   apiToggleFavorite,
   apiUpdateListing,
   apiUpdateProfile,
+  RentalCommissionPaymentError,
   apiUpdateRequestStatus,
   fetchCurrentUserData,
   fetchExistingCookieSession,
@@ -28,6 +32,7 @@ import {
   fetchMarketplace,
   type OtpVerifyResponse,
 } from './lib/api.ts';
+import { sortNotificationsForDisplay } from './lib/notificationsSort.ts';
 import { AuthModal } from './components/auth/AuthModal';
 import type {
   AppView,
@@ -51,6 +56,7 @@ import {
 import { RENTAL_GUIDES } from './constants/guides';
 import { toPersianDigits } from './utils/format';
 import { updatePageSeo } from './utils/seo';
+import { installPersianFormValidation } from './lib/persianFormValidation';
 import { Footer } from './components/layout/Footer';
 import { Header } from './components/layout/Header';
 import { MobileBottomNav } from './components/layout/MobileBottomNav';
@@ -269,6 +275,8 @@ export default function App() {
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [notifOpen, setNotifOpen] = useState(false);
   const [selectedNotifId, setSelectedNotifId] = useState<string | null>(null);
+
+  useEffect(() => installPersianFormValidation(), []);
   const [authUser, setAuthUser] = useState<{
     id?: string;
     fullName: string;
@@ -388,7 +396,12 @@ export default function App() {
   // into the cache on demand.
   const reloadMarketplace = async (hydrateShowcase = true) => {
     try {
-      const data = await fetchMarketplace({ showcase: hydrateShowcase, page: 1, limit: 24 });
+      const data = await fetchMarketplace({
+        showcase: hydrateShowcase,
+        sort: 'priority',
+        page: 1,
+        limit: 24,
+      });
       setCategories(data.categories);
       setListings(data.listings);
       setOwners(data.owners);
@@ -792,6 +805,9 @@ export default function App() {
     if (view === 'guides') {
       setActiveGuideSlug(null);
     }
+    if (view === 'home') {
+      void reloadMarketplace(false);
+    }
     setCurrentView(view);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -1000,6 +1016,19 @@ export default function App() {
         showToast(`وضعیت درخواست به «${status}» تغییر کرد.`);
         return;
       } catch (err) {
+        if (err instanceof RentalCommissionPaymentError) {
+          try {
+            const refreshed = await fetchCurrentUserData();
+            setRequests(refreshed.requests);
+            setNotifications(refreshed.notifications);
+          } catch {
+            // Keep existing state if refresh fails
+          }
+          setBillingFocusOrderCode(err.orderCode);
+          setDashboardTab('billing');
+          showToast(err.message);
+          return;
+        }
         showToast(err instanceof Error ? err.message : 'تغییر وضعیت ناموفق بود.');
         return;
       }
@@ -1398,6 +1427,12 @@ export default function App() {
   }, [listings, selectedListing]);
 
   const unreadNotifications = notifications.filter((n) => !n.read).length;
+  // Unread (newest first) on top; read notifications below them. Re-derived
+  // on every state change so a just-read item drops down immediately.
+  const sortedNotifications = useMemo(
+    () => sortNotificationsForDisplay(notifications),
+    [notifications],
+  );
   const unreadMessages = threads.reduce((acc, t) => acc + t.unreadCount, 0);
 
   const renderActiveView = (compactMobile: boolean) => {
@@ -1485,6 +1520,10 @@ export default function App() {
             }}
             authUser={authUser}
             onRequestLogin={() => setAuthModalOpen(true)}
+            onOpenListingStats={() => {
+              setDashboardTab('stats');
+              navigate('dashboard');
+            }}
             concept={concept}
             compactMobile={compactMobile}
           />
@@ -1860,13 +1899,16 @@ export default function App() {
                     مشاهده مرکز اعتماد و امنیت
                   </button>
                 )}
-                {selectedNotification.type === 'payment' && (
+                {isPaymentActionNotification(selectedNotification) && (
                   <button
                     type="button"
                     onClick={() => {
                       handleCloseNotifications();
                       setBillingFocusOrderCode(
-                        extractOrderCodeFromReminderDescription(selectedNotification.description),
+                        extractOrderCodeFromNotification(
+                          selectedNotification.title,
+                          selectedNotification.description,
+                        ),
                       );
                       setDashboardTab('billing');
                       navigate('dashboard');
@@ -1884,7 +1926,7 @@ export default function App() {
                     اعلانی برای نمایش وجود ندارد.
                   </div>
                 ) : (
-                  notifications.map((nt) => (
+                  sortedNotifications.map((nt) => (
                     <button
                       key={nt.id}
                       type="button"

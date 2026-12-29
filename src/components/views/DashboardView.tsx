@@ -2,18 +2,22 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
+  BarChart3,
   ArrowUpCircle,
   Bell,
   CalendarPlus,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Clock,
+  Eye,
   FileCheck2,
   Flame,
   Heart,
   Layers,
   Package,
   Pencil,
+  Percent,
   Plus,
   RefreshCw,
   Settings,
@@ -24,12 +28,23 @@ import {
   Wallet,
 } from 'lucide-react';
 import { CITIES } from '../../constants/marketplace';
-import { apiCreateOrder, apiFetchMyBilling, apiSubmitKyc, type UserBillingPayload } from '../../lib/api';
-import { extractOrderCodeFromReminderDescription } from '../../lib/paymentReminderPolicy';
+import {
+  apiCreateOrder,
+  apiFetchMyBilling,
+  apiFetchMyListingStats,
+  apiSubmitKyc,
+  type UserBillingPayload,
+} from '../../lib/api';
+import { MAX_LISTING_OWNER_EDITS, getListingEditsRemaining } from '../../lib/billingPolicy';
+import {
+  extractOrderCodeFromNotification,
+  isPaymentActionNotification,
+} from '../../lib/paymentReminderPolicy';
 import type {
   DesignConcept,
   Listing,
   MonetizationSettings,
+  MyListingStatsItem,
   NotificationItem,
   OwnerProfile,
   PaymentOrder,
@@ -108,6 +123,7 @@ interface DashboardViewProps {
 export type DashTab =
   | 'overview'
   | 'listings'
+  | 'stats'
   | 'requests'
   | 'history'
   | 'billing'
@@ -116,6 +132,16 @@ export type DashTab =
   | 'settings';
 
 type OverviewCardId = 'primary' | 'requests' | 'rating' | 'favorites';
+
+const LISTING_STATUS_META: Record<string, { label: string; cls: string }> = {
+  active: { label: 'فعال', cls: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300' },
+  paused: { label: 'متوقف شده', cls: 'bg-slate-200 text-slate-600 dark:bg-slate-800 dark:text-slate-300' },
+  pending_payment: { label: 'در انتظار پرداخت', cls: 'bg-amber-100 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300' },
+  pending_review: { label: 'در انتظار بررسی', cls: 'bg-amber-100 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300' },
+  rejected: { label: 'رد شده', cls: 'bg-rose-100 text-rose-700 dark:bg-rose-950/40 dark:text-rose-300' },
+  expired: { label: 'منقضی شده', cls: 'bg-slate-200 text-slate-600 dark:bg-slate-800 dark:text-slate-300' },
+  draft: { label: 'پیش‌نویس', cls: 'bg-slate-200 text-slate-600 dark:bg-slate-800 dark:text-slate-300' },
+};
 
 export const DashboardView: React.FC<DashboardViewProps> = ({
   role,
@@ -160,6 +186,28 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     onTabChange?.(next);
   };
   const [activeCard, setActiveCard] = useState<OverviewCardId | null>(null);
+  const [listingStats, setListingStats] = useState<MyListingStatsItem[] | null>(null);
+  const [statsLoading, setStatsLoading] = useState(false);
+  const [statsError, setStatsError] = useState('');
+
+  const loadListingStats = useCallback(async () => {
+    setStatsLoading(true);
+    setStatsError('');
+    try {
+      const data = await apiFetchMyListingStats();
+      setListingStats(data.listings);
+    } catch (err) {
+      setStatsError(err instanceof Error ? err.message : 'دریافت آمار آگهی‌ها ناموفق بود.');
+    } finally {
+      setStatsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (tab === 'stats' && listingStats === null && !statsLoading) {
+      void loadListingStats();
+    }
+  }, [tab, listingStats, statsLoading, loadListingStats]);
   const [openNotificationId, setOpenNotificationId] = useState<string | null>(null);
   const [profileName, setProfileName] = useState(authUser?.fullName || 'کاربر نمونه اجاره');
   const [profileCity, setProfileCity] = useState(authUser?.city || 'تهران');
@@ -183,6 +231,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const [kycSubmitting, setKycSubmitting] = useState(false);
   const [kycMessage, setKycMessage] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [ownerListingsMeta, setOwnerListingsMeta] = useState<UserBillingPayload['listingsMeta']>([]);
+  const [walletBalance, setWalletBalance] = useState(0);
   const [resubmitEditingId, setResubmitEditingId] = useState<string | null>(null);
   const [resubmitTitle, setResubmitTitle] = useState('');
   const [resubmitDesc, setResubmitDesc] = useState('');
@@ -195,11 +244,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const loadOwnerListingsMeta = useCallback(async () => {
     if (!authUser?.id) {
       setOwnerListingsMeta([]);
+      setWalletBalance(0);
       return;
     }
     try {
       const billing = await apiFetchMyBilling();
       setOwnerListingsMeta(Array.isArray(billing.listingsMeta) ? billing.listingsMeta : []);
+      setWalletBalance(Number(billing.walletBalance ?? 0));
     } catch {
       // Keep UI functional even if billing metadata cannot be loaded right now.
     }
@@ -329,11 +380,18 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const historyRequests = roleRequests.filter(
     (r) => r.status === 'در حال اجاره' || r.status === 'پایان‌یافته' || r.status === 'لغو شده'
   );
-  const myListings = listings.filter((l) =>
-    authUser?.id
-      ? l.ownerId === authUser.id
-      : l.ownerId === 'owner-1' || l.ownerId === '1' || l.id.startsWith('lst-user-')
-  );
+  const myListings = listings
+    .filter((l) =>
+      authUser?.id
+        ? l.ownerId === authUser.id
+        : l.ownerId === 'owner-1' || l.ownerId === '1' || l.id.startsWith('lst-user-')
+    )
+    .map((l) => {
+      const meta = ownerListingsMeta.find((m) => m.id === l.id);
+      return meta
+        ? { ...l, ownerEditCount: meta.ownerEditCount, editsRemaining: meta.editsRemaining }
+        : l;
+    });
   const nonActiveOwnerListings = ownerListingsMeta.filter((m) => m.status !== 'active');
   const pendingReviewCount = nonActiveOwnerListings.filter((m) => m.status === 'pending_review').length;
   const rejectedCount = nonActiveOwnerListings.filter((m) => m.status === 'rejected').length;
@@ -362,6 +420,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const tabs: { id: DashTab; label: string }[] = [
     { id: 'overview', label: 'خلاصه' },
     { id: 'listings', label: 'آگهی‌های من' },
+    { id: 'stats', label: 'آمار آگهی‌ها' },
     { id: 'requests', label: role === 'owner' ? 'درخواست‌های دریافتی' : 'درخواست‌های ارسالی' },
     { id: 'history', label: 'اجاره‌های جاری و تاریخچه' },
     { id: 'billing', label: 'مالی و ارتقا' },
@@ -403,50 +462,31 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          <div className="inline-flex items-center p-1 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs">
+        {authUser && (
+          <div className="flex flex-wrap items-center gap-2.5">
             <button
               type="button"
-              onClick={() => onToggleRole('renter')}
-              className={`px-3 py-1.5 rounded-lg font-semibold cursor-pointer ${
-                role === 'renter'
-                  ? 'bg-white dark:bg-slate-700 text-[#0F766E] dark:text-[#2DD4BF] shadow-xs'
-                  : 'text-slate-600 dark:text-slate-400'
-              }`}
+              onClick={() => setTab('billing')}
+              title="مشاهده کیف پول و سوابق مالی"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#E2E8F0] dark:border-[#1E293B] bg-white dark:bg-[#111827] text-xs font-bold hover:border-[#14B8A6] cursor-pointer"
             >
-              اجاره‌کننده
+              <Wallet className="w-3.5 h-3.5 text-[#0F766E] dark:text-[#2DD4BF]" />
+              <span>
+                کیف پول: <strong className="tabular-nums">{formatToman(walletBalance)}</strong>
+              </span>
             </button>
-            <button
-              type="button"
-              onClick={() => onToggleRole('owner')}
-              className={`px-3 py-1.5 rounded-lg font-semibold cursor-pointer ${
-                role === 'owner'
-                  ? 'bg-white dark:bg-slate-700 text-[#0F766E] dark:text-[#2DD4BF] shadow-xs'
-                  : 'text-slate-600 dark:text-slate-400'
-              }`}
-            >
-              صاحب کالا
-            </button>
+            {authUser.isAdmin && onOpenAdmin && (
+              <button
+                type="button"
+                onClick={onOpenAdmin}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#0F766E] text-[#0F766E] dark:border-[#2DD4BF] dark:text-[#2DD4BF] text-xs font-bold hover:bg-teal-50 dark:hover:bg-teal-950/40 cursor-pointer"
+              >
+                <Wallet className="w-3.5 h-3.5" />
+                <span>پنل مدیر</span>
+              </button>
+            )}
           </div>
-          {authUser?.isAdmin && onOpenAdmin && (
-            <button
-              type="button"
-              onClick={onOpenAdmin}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#0F766E] text-[#0F766E] dark:border-[#2DD4BF] dark:text-[#2DD4BF] text-xs font-bold hover:bg-teal-50 dark:hover:bg-teal-950/40 cursor-pointer"
-            >
-              <Wallet className="w-3.5 h-3.5" />
-              <span>پنل مدیر</span>
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={onOpenWizard}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0F766E] hover:bg-[#0D625B] dark:bg-[#14B8A6] text-white text-xs font-bold cursor-pointer"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>ثبت آگهی</span>
-          </button>
-        </div>
+        )}
       </div>
 
       {/* Horizontal Carousel Tab Bar (swipeable + arrow navigation on mobile/overflow) */}
@@ -796,7 +836,61 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                             <span>
                               ودیعه: <strong>{formatToman(req.deposit)}</strong>
                             </span>
+                            {role === 'owner' && req.freeMonthlyApprovedLimit !== undefined && (
+                              <span
+                                className={
+                                  (req.monthlyApprovedCount ?? 0) >= (req.freeMonthlyApprovedLimit ?? 5) &&
+                                  (req.commissionPercent ?? 0) > 0
+                                    ? 'text-amber-700 dark:text-amber-400 font-semibold'
+                                    : 'text-slate-500'
+                                }
+                              >
+                                تأییدهای این ماه: {toPersianDigits(req.monthlyApprovedCount ?? 0)} از{' '}
+                                {toPersianDigits(req.freeMonthlyApprovedLimit ?? 5)}
+                                {(req.monthlyApprovedCount ?? 0) >= (req.freeMonthlyApprovedLimit ?? 5) &&
+                                (req.commissionPercent ?? 0) > 0
+                                  ? ` (کارمزد ${toPersianDigits(req.commissionPercent ?? 5)}٪)`
+                                  : ' (رایگان)'}
+                              </span>
+                            )}
                           </div>
+                          {role === 'owner' &&
+                            req.commissionStatus === 'pending_payment' &&
+                            (req.commissionAmount ?? 0) > 0 && (
+                              <div className="mt-1.5 inline-flex flex-wrap items-center gap-2 px-2.5 py-1.5 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300 text-[11px] tabular-nums">
+                                <span>
+                                  کارمزد تأیید اجاره: <strong>{formatToman(req.commissionAmount ?? 0)}</strong> (
+                                  {toPersianDigits(req.appliedCommissionPercent ?? req.commissionPercent ?? 5)}٪ از{' '}
+                                  {formatToman(req.rentalFee)}، در انتظار پرداخت)
+                                </span>
+                                <span className="text-slate-500 dark:text-slate-400">
+                                  سهم اجاره‌گیرنده:{' '}
+                                  {(req.renterCommissionAmount ?? 0) > 0
+                                    ? `${formatToman(req.renterCommissionAmount ?? 0)} (${toPersianDigits(req.renterCommissionPercent ?? 0)}٪)`
+                                    : `${toPersianDigits(req.renterCommissionPercent ?? 0)}٪ (رایگان)`}
+                                </span>
+                                {req.commissionOrderCode && onOpenOrderPayment && (
+                                  <button
+                                    type="button"
+                                    onClick={() => onOpenOrderPayment(req.commissionOrderCode ?? null)}
+                                    className="px-2 py-0.5 rounded-md bg-amber-600 hover:bg-amber-700 text-white font-bold cursor-pointer"
+                                  >
+                                    پرداخت کارمزد
+                                  </button>
+                                )}
+                              </div>
+                            )}
+                          {role === 'renter' &&
+                            req.status !== 'در انتظار تایید' &&
+                            req.status !== 'لغو شده' && (
+                              <div className="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                                صورت‌حساب اجاره: <strong>{formatToman(req.rentalFee)}</strong> · سهم کارمزد
+                                اجاره‌گیرنده:{' '}
+                                {(req.renterCommissionAmount ?? 0) > 0
+                                  ? `${formatToman(req.renterCommissionAmount ?? 0)} (${toPersianDigits(req.renterCommissionPercent ?? 0)}٪)`
+                                  : `${toPersianDigits(req.renterCommissionPercent ?? 0)}٪ (رایگان)`}
+                              </div>
+                            )}
                         </div>
                         <div className="flex flex-wrap items-center gap-2 shrink-0">
                           <span className="font-bold text-[#0F766E] dark:text-[#2DD4BF]">
@@ -809,7 +903,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                                 onClick={() => onUpdateRequestStatus(req.id, 'تایید شده')}
                                 className="px-3 py-1.5 rounded-lg bg-[#0F766E] text-white font-semibold cursor-pointer"
                               >
-                                تایید درخواست
+                                {req.commissionStatus === 'pending_payment'
+                                  ? 'پرداخت کارمزد و تایید'
+                                  : 'تایید درخواست'}
                               </button>
                               <button
                                 type="button"
@@ -1076,6 +1172,23 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                                 <span>ویرایش و ارسال مجدد برای تأیید</span>
                               </button>
                             )}
+                            {(item.status === 'pending_payment' || item.status === 'pending_review') && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setResubmitEditingId(item.id);
+                                  setResubmitTitle(item.title);
+                                  setResubmitDesc(item.description || '');
+                                  setResubmitPrice(item.priceDaily !== undefined ? String(item.priceDaily) : '');
+                                  setResubmitDeposit(item.deposit !== undefined ? String(item.deposit) : '0');
+                                  setConfirmDeleteId(null);
+                                }}
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#E2E8F0] dark:border-[#1E293B] bg-white dark:bg-[#111827] hover:border-[#14B8A6] text-xs font-semibold cursor-pointer"
+                              >
+                                <Pencil className="w-3.5 h-3.5 text-[#0F766E] dark:text-[#2DD4BF]" />
+                                <span>ویرایش آگهی</span>
+                              </button>
+                            )}
                             {(item.status === 'pending_payment' || item.status === 'expired') && (
                               <button
                                 type="button"
@@ -1140,9 +1253,19 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                               });
                               setResubmitEditingId(null);
                               await loadOwnerListingsMeta();
-                              notify('آگهی اصلاح شد و مجدداً در صف بررسی مدیر قرار گرفت.');
+                              notify(
+                                item.status === 'rejected'
+                                  ? 'آگهی اصلاح شد و مجدداً در صف بررسی مدیر قرار گرفت.'
+                                  : 'تغییرات آگهی ذخیره شد.',
+                              );
                             } catch (err) {
-                              notify(err instanceof Error ? err.message : 'ارسال مجدد آگهی ناموفق بود.');
+                              notify(
+                                err instanceof Error
+                                  ? err.message
+                                  : item.status === 'rejected'
+                                    ? 'ارسال مجدد آگهی ناموفق بود.'
+                                    : 'ذخیره تغییرات ناموفق بود.',
+                              );
                             } finally {
                               setResubmitting(false);
                             }
@@ -1203,7 +1326,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                               disabled={resubmitting}
                               className="px-3.5 py-1.5 rounded-lg bg-[#0F766E] hover:bg-[#0D625B] text-white font-bold cursor-pointer disabled:opacity-60"
                             >
-                              {resubmitting ? 'در حال ارسال...' : 'ذخیره و ارسال مجدد'}
+                              {resubmitting
+                                ? 'در حال ارسال...'
+                                : item.status === 'rejected'
+                                  ? 'ذخیره و ارسال مجدد'
+                                  : 'ذخیره تغییرات'}
                             </button>
                           </div>
                         </form>
@@ -1237,6 +1364,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 const isEditing = editingListingId === item.id;
                 const isConfirmingDelete = confirmDeleteId === item.id;
                 const canManage = Boolean(authUser?.id && item.ownerId === authUser.id);
+                const editsRemaining = getListingEditsRemaining(item.status, item.ownerEditCount ?? 0);
                 return (
                   <div key={item.id} className="space-y-2">
                     <ListingCard
@@ -1303,6 +1431,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         <div className="flex items-center justify-between gap-2">
                           <button
                             type="button"
+                            disabled={editsRemaining === 0}
+                            title={
+                              editsRemaining === 0
+                                ? 'سقف ویرایش این آگهی تکمیل شده است (حداکثر ۳ بار)'
+                                : undefined
+                            }
                             onClick={() => {
                               setEditingListingId(item.id);
                               setEditTitle(item.title);
@@ -1310,10 +1444,21 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                               setEditDeposit(String(item.deposit));
                               setConfirmDeleteId(null);
                             }}
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#E2E8F0] dark:border-[#1E293B] bg-white dark:bg-[#111827] hover:border-[#14B8A6] text-xs font-semibold cursor-pointer"
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#E2E8F0] dark:border-[#1E293B] bg-white dark:bg-[#111827] hover:border-[#14B8A6] text-xs font-semibold cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
                           >
                             <Pencil className="w-3.5 h-3.5 text-[#0F766E] dark:text-[#2DD4BF]" />
                             <span>ویرایش سریع</span>
+                            {editsRemaining === null ? (
+                              <span className="rounded-full bg-teal-50 dark:bg-teal-950/40 px-1.5 py-0.5 text-[10px] font-bold text-[#0F766E] dark:text-[#2DD4BF]">
+                                ویرایش نامحدود
+                              </span>
+                            ) : editsRemaining > 0 ? (
+                              <span className="rounded-full bg-teal-50 dark:bg-teal-950/40 px-1.5 py-0.5 text-[10px] font-bold text-[#0F766E] dark:text-[#2DD4BF]">
+                                {toPersianDigits(editsRemaining)} باقی‌مانده
+                              </span>
+                            ) : (
+                              <span>تکمیل شده</span>
+                            )}
                           </button>
                           {isConfirmingDelete ? (
                             <div className="flex items-center gap-1.5">
@@ -1362,13 +1507,21 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                               priceDaily: Math.round(priceNum),
                               deposit: Math.max(0, Math.round(Number.isFinite(depositNum) ? depositNum : 0)),
                             });
+                            await loadOwnerListingsMeta();
                             setEditingListingId(null);
+                          } catch (err) {
+                            notify(err instanceof Error ? err.message : 'ذخیره ویرایش ناموفق بود.');
                           } finally {
                             setSavingListing(false);
                           }
                         }}
                         className="rounded-xl border border-[#14B8A6]/50 bg-white dark:bg-[#111827] p-3 space-y-2.5 text-xs"
                       >
+                        <p className="text-[11px] text-slate-500">
+                          {editsRemaining === null
+                            ? 'این آگهی هنوز منتشر نشده است؛ ویرایش آن نامحدود است.'
+                            : `ویرایش‌های باقی‌مانده این آگهی: ${toPersianDigits(editsRemaining)} از ${toPersianDigits(MAX_LISTING_OWNER_EDITS)} بار`}
+                        </p>
                         <input
                           type="text"
                           value={editTitle}
@@ -1416,6 +1569,218 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </div>
             </div>
           ) : null}
+        </div>
+      )}
+
+      {/* LISTING STATISTICS TAB */}
+      {tab === 'stats' && (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="inline-flex items-center gap-2 text-base font-bold">
+                <BarChart3 className="w-5 h-5 text-[#0F766E] dark:text-[#2DD4BF]" />
+                آمار آگهی‌های شما
+              </h3>
+              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                بازدید، درخواست‌های اجاره، نشان‌شده‌ها و امتیاز هر آگهی فقط به شما نمایش داده می‌شود.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => void loadListingStats()}
+              disabled={statsLoading}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#E2E8F0] dark:border-slate-700 bg-white dark:bg-[#111827] px-3 py-1.5 text-xs font-semibold hover:border-[#14B8A6] disabled:opacity-60 cursor-pointer"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${statsLoading ? 'animate-spin' : ''}`} />
+              به‌روزرسانی
+            </button>
+          </div>
+
+          {statsLoading && (
+            <div className="rounded-2xl border border-[#E2E8F0] dark:border-slate-800 bg-white dark:bg-[#111827] p-8 text-center text-sm text-slate-500 dark:text-slate-400">
+              در حال دریافت آمار آگهی‌ها…
+            </div>
+          )}
+
+          {!statsLoading && statsError && (
+            <div className="rounded-2xl border border-rose-200 bg-rose-50 dark:border-rose-900/50 dark:bg-rose-950/30 p-4 text-sm text-rose-700 dark:text-rose-300 flex flex-wrap items-center justify-between gap-3">
+              <span>{statsError}</span>
+              <button
+                type="button"
+                onClick={() => void loadListingStats()}
+                className="rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-rose-700 cursor-pointer"
+              >
+                تلاش دوباره
+              </button>
+            </div>
+          )}
+
+          {!statsLoading && !statsError && listingStats?.length === 0 && (
+            <div className="rounded-2xl border border-dashed border-[#CBD5E1] dark:border-slate-700 bg-white dark:bg-[#111827] p-10 text-center">
+              <BarChart3 className="w-10 h-10 mx-auto text-slate-300 dark:text-slate-600" />
+              <p className="mt-3 text-sm font-semibold text-slate-700 dark:text-slate-200">هنوز آگهی‌ای ثبت نکرده‌اید</p>
+              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                پس از انتشار اولین آگهی، آمار بازدید و درخواست‌های آن اینجا نمایش داده می‌شود.
+              </p>
+            </div>
+          )}
+
+          {!statsLoading && !statsError && listingStats && listingStats.length > 0 && (
+            <>
+              <div className="grid grid-cols-3 gap-3">
+                <div className="rounded-2xl border border-[#E2E8F0] dark:border-slate-800 bg-white dark:bg-[#111827] p-4 text-center">
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400">مجموع بازدیدها</div>
+                  <div className="mt-1 text-lg font-extrabold tabular-nums">
+                    {toPersianDigits(listingStats.reduce((s, i) => s + i.viewsTotal, 0))}
+                  </div>
+                </div>
+                <div className="rounded-2xl border border-[#E2E8F0] dark:border-slate-800 bg-white dark:bg-[#111827] p-4 text-center">
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400">مجموع درخواست‌ها</div>
+                  <div className="mt-1 text-lg font-extrabold tabular-nums">
+                    {toPersianDigits(listingStats.reduce((s, i) => s + i.requestsCount, 0))}
+                  </div>
+                </div>
+                <div className="rounded-2xl border border-[#E2E8F0] dark:border-slate-800 bg-white dark:bg-[#111827] p-4 text-center">
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400">مجموع نشان‌شده‌ها</div>
+                  <div className="mt-1 text-lg font-extrabold tabular-nums">
+                    {toPersianDigits(listingStats.reduce((s, i) => s + i.favoritesCount, 0))}
+                  </div>
+                </div>
+              </div>
+
+              <div className="space-y-3">
+                {listingStats.map((item) => {
+                  const statusMeta =
+                    LISTING_STATUS_META[item.status] ?? {
+                      label: item.status,
+                      cls: 'bg-slate-200 text-slate-600 dark:bg-slate-800 dark:text-slate-300',
+                    };
+                  const maxDaily = Math.max(1, ...item.dailySeries.map((d) => d.count));
+                  const tiles: { label: string; icon: React.ReactNode; value: string; hint?: string }[] = [
+                    { label: 'بازدید کل', icon: <Eye className="w-4 h-4" />, value: toPersianDigits(item.viewsTotal) },
+                    {
+                      label: 'بازدید ۷ روز اخیر',
+                      icon: <BarChart3 className="w-4 h-4" />,
+                      value: toPersianDigits(item.viewsLast7Days),
+                    },
+                    {
+                      label: 'درخواست دریافتی',
+                      icon: <FileCheck2 className="w-4 h-4" />,
+                      value: toPersianDigits(item.requestsCount),
+                    },
+                    {
+                      label: 'نشان‌شده‌ها',
+                      icon: <Heart className="w-4 h-4" />,
+                      value: toPersianDigits(item.favoritesCount),
+                    },
+                    {
+                      label: 'امتیاز آگهی',
+                      icon: <Star className="w-4 h-4 fill-amber-400 text-amber-400" />,
+                      value:
+                        item.reviewCount > 0
+                          ? toPersianDigits(item.avgRating.toFixed(1))
+                          : '—',
+                      hint: item.reviewCount > 0 ? `${toPersianDigits(item.reviewCount)} نظر` : 'بدون نظر',
+                    },
+                    {
+                      label: 'نرخ تبدیل',
+                      icon: <Percent className="w-4 h-4" />,
+                      value: `${toPersianDigits(item.conversionRate)}٪`,
+                      hint: 'درخواست از هر بازدید',
+                    },
+                  ];
+                  return (
+                    <article
+                      key={item.id}
+                      className="rounded-2xl border border-[#E2E8F0] dark:border-slate-800 bg-white dark:bg-[#111827] p-4 space-y-3"
+                    >
+                      <div className="flex items-center gap-3">
+                        {item.image ? (
+                          <img
+                            src={item.image}
+                            alt={item.title}
+                            className="w-14 h-14 rounded-xl object-cover shrink-0 border border-[#E2E8F0] dark:border-slate-700"
+                            loading="lazy"
+                          />
+                        ) : (
+                          <span className="w-14 h-14 rounded-xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center shrink-0">
+                            <Package className="w-6 h-6 text-slate-400" />
+                          </span>
+                        )}
+                        <div className="min-w-0 flex-1">
+                          <h4 className="font-bold text-sm truncate">{item.title}</h4>
+                          <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px]">
+                            <span className={`px-2 py-0.5 rounded-full font-semibold ${statusMeta.cls}`}>
+                              {statusMeta.label}
+                            </span>
+                            {item.expiresAt && (
+                              <span className="text-slate-500 dark:text-slate-400 tabular-nums">
+                                انقضا:{' '}
+                                {new Date(item.expiresAt).toLocaleDateString('fa-IR')}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-3 lg:grid-cols-6 gap-2">
+                        {tiles.map((tile) => (
+                          <div
+                            key={tile.label}
+                            className="rounded-xl bg-slate-50 dark:bg-slate-900 px-2.5 py-2 text-center"
+                          >
+                            <div className="inline-flex items-center gap-1 text-[10px] text-slate-500 dark:text-slate-400">
+                              <span className="text-[#0F766E] dark:text-[#2DD4BF]">{tile.icon}</span>
+                              {tile.label}
+                            </div>
+                            <div className="mt-0.5 text-base font-extrabold tabular-nums">{tile.value}</div>
+                            {tile.hint && (
+                              <div className="text-[10px] tabular-nums text-slate-400">{tile.hint}</div>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+
+                      <div>
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400 mb-1.5">
+                          روند بازدید ۷ روز اخیر
+                        </div>
+                        <div className="flex items-end gap-1.5 h-20" dir="rtl">
+                          {item.dailySeries.map((d) => {
+                            const dayDate = new Date(`${d.date}T12:00:00Z`);
+                            return (
+                              <div
+                                key={d.date}
+                                className="flex-1 flex flex-col items-center justify-end h-full gap-1"
+                                title={`${dayDate.toLocaleDateString('fa-IR')} — ${toPersianDigits(d.count)} بازدید`}
+                              >
+                                {d.count > 0 && (
+                                  <span className="text-[10px] font-bold tabular-nums text-[#0F766E] dark:text-[#2DD4BF]">
+                                    {toPersianDigits(d.count)}
+                                  </span>
+                                )}
+                                <div
+                                  className={`w-full max-w-10 rounded-t-md ${
+                                    d.count > 0
+                                      ? 'bg-[#14B8A6]'
+                                      : 'bg-slate-200 dark:bg-slate-700'
+                                  }`}
+                                  style={{ height: `${Math.max(10, (d.count / maxDaily) * 100)}%` }}
+                                />
+                                <span className="text-[10px] tabular-nums text-slate-400">
+                                  {dayDate.toLocaleDateString('fa-IR', { day: 'numeric' })}
+                                </span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            </>
+          )}
         </div>
       )}
 
@@ -1474,7 +1839,66 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       <span>
                         ودیعه: <strong>{formatToman(req.deposit)}</strong>
                       </span>
+                      {role === 'owner' && req.freeMonthlyApprovedLimit !== undefined && (
+                        <span
+                          className={
+                            (req.monthlyApprovedCount ?? 0) >= (req.freeMonthlyApprovedLimit ?? 5) &&
+                            (req.commissionPercent ?? 0) > 0
+                              ? 'text-amber-700 dark:text-amber-400 font-semibold'
+                              : 'text-slate-500'
+                          }
+                        >
+                          تأییدهای این ماه: {toPersianDigits(req.monthlyApprovedCount ?? 0)} از{' '}
+                          {toPersianDigits(req.freeMonthlyApprovedLimit ?? 5)}
+                          {(req.monthlyApprovedCount ?? 0) >= (req.freeMonthlyApprovedLimit ?? 5) &&
+                          (req.commissionPercent ?? 0) > 0
+                            ? ` (کارمزد ${toPersianDigits(req.commissionPercent ?? 5)}٪)`
+                            : ' (رایگان)'}
+                        </span>
+                      )}
                     </div>
+                    {role === 'owner' &&
+                      req.commissionStatus === 'pending_payment' &&
+                      (req.commissionAmount ?? 0) > 0 && (
+                        <div className="mt-2 inline-flex flex-wrap items-center gap-2 px-3 py-1.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300 text-xs tabular-nums">
+                          <span>
+                            برای تأیید این اجاره، کارمزد{' '}
+                            <strong>{formatToman(req.commissionAmount ?? 0)}</strong> (
+                            {toPersianDigits(req.appliedCommissionPercent ?? req.commissionPercent ?? 5)}٪ از{' '}
+                            {formatToman(req.rentalFee)}) را پرداخت کنید. سهم اجاره‌گیرنده:{' '}
+                            {(req.renterCommissionAmount ?? 0) > 0
+                              ? `${formatToman(req.renterCommissionAmount ?? 0)} (${toPersianDigits(req.renterCommissionPercent ?? 0)}٪)`
+                              : `${toPersianDigits(req.renterCommissionPercent ?? 0)}٪ (رایگان)`}
+                          </span>
+                          {req.commissionOrderCode && onOpenOrderPayment && (
+                            <button
+                              type="button"
+                              onClick={() => onOpenOrderPayment(req.commissionOrderCode ?? null)}
+                              className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-bold cursor-pointer"
+                            >
+                              پرداخت کارمزد و تأیید
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    {role === 'owner' &&
+                      (req.commissionStatus === 'paid' || req.commissionStatus === 'waived') &&
+                      (req.commissionAmount ?? 0) > 0 && (
+                        <div className="mt-1.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 tabular-nums">
+                          کارمزد سایت ({formatToman(req.commissionAmount ?? 0)}) پرداخت شده است.
+                        </div>
+                      )}
+                    {role === 'renter' &&
+                      req.status !== 'در انتظار تایید' &&
+                      req.status !== 'لغو شده' && (
+                        <div className="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                          صورت‌حساب اجاره: <strong>{formatToman(req.rentalFee)}</strong> · سهم کارمزد
+                          اجاره‌گیرنده:{' '}
+                          {(req.renterCommissionAmount ?? 0) > 0
+                            ? `${formatToman(req.renterCommissionAmount ?? 0)} (${toPersianDigits(req.renterCommissionPercent ?? 0)}٪)`
+                            : `${toPersianDigits(req.renterCommissionPercent ?? 0)}٪ (رایگان)`}
+                        </div>
+                      )}
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -1515,7 +1939,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                           onClick={() => onUpdateRequestStatus(req.id, 'تایید شده')}
                           className="px-3.5 py-2 rounded-xl bg-[#0F766E] text-white text-xs font-semibold cursor-pointer"
                         >
-                          تایید درخواست
+                          {req.commissionStatus === 'pending_payment'
+                            ? 'پرداخت کارمزد و تایید'
+                            : 'تایید درخواست'}
                         </button>
                         <button
                           type="button"
@@ -1627,11 +2053,28 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           ) : (
             notifications.map((nt) => {
               const isOpen = openNotificationId === nt.id;
+              const needsPaymentAction = isPaymentActionNotification(nt);
+              const linkedOrderCode = extractOrderCodeFromNotification(nt.title, nt.description);
+              const typeBadge =
+                needsPaymentAction
+                  ? 'پرداخت'
+                  : nt.type === 'request'
+                  ? 'درخواست'
+                  : nt.type === 'message'
+                  ? 'پیام'
+                  : nt.type === 'safety'
+                  ? 'امنیت'
+                  : 'اطلاع‌رسانی';
+
               return (
                 <div
                   key={nt.id}
                   className={`transition-colors ${
-                    nt.read ? 'bg-white dark:bg-[#111827]' : 'bg-teal-50/40 dark:bg-teal-950/20'
+                    isOpen
+                      ? 'bg-teal-50/35 dark:bg-teal-950/20'
+                      : nt.read
+                      ? 'bg-white dark:bg-[#111827]'
+                      : 'bg-teal-50/40 dark:bg-teal-950/20'
                   }`}
                 >
                   <button
@@ -1658,61 +2101,86 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                           {nt.title}
                         </strong>
                       </span>
-                      <span className="text-[11px] text-slate-500 shrink-0">{nt.timeAgo}</span>
+                      <span className="flex items-center gap-1.5 shrink-0">
+                        <span className="text-[11px] text-slate-500">{nt.timeAgo}</span>
+                        <ChevronDown
+                          className={`w-4 h-4 text-slate-400 transition-transform ${
+                            isOpen ? 'rotate-180 text-[#0F766E] dark:text-[#2DD4BF]' : ''
+                          }`}
+                        />
+                      </span>
                     </div>
-                    <p
-                      className={`text-xs text-black dark:text-slate-100 leading-relaxed ${
-                        isOpen ? '' : 'line-clamp-1'
-                      }`}
-                    >
-                      {nt.description}
-                    </p>
+                    {!isOpen && (
+                      <p className="text-xs text-black dark:text-slate-100 leading-relaxed line-clamp-1">
+                        {nt.description}
+                      </p>
+                    )}
                   </button>
                   {isOpen && (
-                    <div className="px-4 pb-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100/80 dark:border-slate-800/60 pt-2.5 text-xs">
-                      <span className="text-slate-400">
-                        وضعیت: خوانده‌شده
-                      </span>
-                      {nt.type === 'request' && (
-                        <button
-                          type="button"
-                          onClick={() => setTab('requests')}
-                          className="font-semibold text-[#0F766E] dark:text-[#2DD4BF] hover:underline cursor-pointer"
-                        >
-                          مشاهده درخواست‌ها
-                        </button>
-                      )}
-                      {nt.type === 'message' && (
-                        <button
-                          type="button"
-                          onClick={onOpenMessages}
-                          className="font-semibold text-[#0F766E] dark:text-[#2DD4BF] hover:underline cursor-pointer"
-                        >
-                          مشاهده گفتگوها
-                        </button>
-                      )}
-                      {nt.type === 'safety' && (
-                        <button
-                          type="button"
-                          onClick={onOpenSafety}
-                          className="font-semibold text-[#0F766E] dark:text-[#2DD4BF] hover:underline cursor-pointer"
-                        >
-                          اعتماد و امنیت
-                        </button>
-                      )}
-                      {nt.type === 'payment' && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const orderCode = extractOrderCodeFromReminderDescription(nt.description);
-                            if (onOpenOrderPayment) onOpenOrderPayment(orderCode);
-                            else setTab('billing');
-                          }}
-                          className="font-semibold text-[#0F766E] dark:text-[#2DD4BF] hover:underline cursor-pointer"
-                        >
-                          پرداخت و تکمیل سفارش
-                        </button>
-                      )}
+                    <div className="px-4 pb-4 space-y-3 border-t border-teal-100/80 dark:border-slate-800 pt-3">
+                      <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                        <span className="px-2.5 py-0.5 rounded-full bg-teal-100/80 dark:bg-teal-900/50 text-[#0F766E] dark:text-[#2DD4BF] font-bold">
+                          {typeBadge}
+                        </span>
+                        <span className="text-slate-500 dark:text-slate-400">
+                          وضعیت: خوانده‌شده
+                        </span>
+                        {linkedOrderCode && (
+                          <span
+                            dir="ltr"
+                            className="px-2 py-0.5 rounded-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-semibold text-slate-700 dark:text-slate-200 tabular-nums"
+                          >
+                            {linkedOrderCode}
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="p-3.5 rounded-xl bg-white dark:bg-[#111827] border border-slate-200/80 dark:border-slate-800 text-xs text-black dark:text-slate-100 leading-7 whitespace-pre-line">
+                        {nt.description}
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-end gap-2">
+                        {nt.type === 'request' && (
+                          <button
+                            type="button"
+                            onClick={() => setTab('requests')}
+                            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0F766E] hover:bg-[#0D625B] dark:bg-[#14B8A6] text-white text-xs font-bold cursor-pointer transition-colors"
+                          >
+                            <span>مشاهده درخواست‌ها</span>
+                          </button>
+                        )}
+                        {nt.type === 'message' && (
+                          <button
+                            type="button"
+                            onClick={onOpenMessages}
+                            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0F766E] hover:bg-[#0D625B] dark:bg-[#14B8A6] text-white text-xs font-bold cursor-pointer transition-colors"
+                          >
+                            <span>مشاهده گفتگوها</span>
+                          </button>
+                        )}
+                        {nt.type === 'safety' && (
+                          <button
+                            type="button"
+                            onClick={onOpenSafety}
+                            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0F766E] hover:bg-[#0D625B] dark:bg-[#14B8A6] text-white text-xs font-bold cursor-pointer transition-colors"
+                          >
+                            <span>اعتماد و امنیت</span>
+                          </button>
+                        )}
+                        {needsPaymentAction && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (onOpenOrderPayment) onOpenOrderPayment(linkedOrderCode);
+                              else setTab('billing');
+                            }}
+                            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#0F766E] hover:bg-[#0D625B] dark:bg-[#14B8A6] text-white text-xs font-bold cursor-pointer transition-colors shadow-sm"
+                          >
+                            <Wallet className="w-4 h-4" />
+                            <span>پرداخت و تکمیل سفارش</span>
+                          </button>
+                        )}
+                      </div>
                     </div>
                   )}
                 </div>

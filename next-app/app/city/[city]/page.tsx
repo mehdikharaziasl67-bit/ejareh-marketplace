@@ -4,6 +4,7 @@ import { ListingCard } from '../../../components/listing-card';
 import { ShellGate } from '@/components/shell-gate';
 import { SearchShellPage } from '@/components/shell-pages';
 import { cookies } from 'next/headers';
+import { getServerViewerId } from '../../../lib/viewer';
 
 export const dynamic = 'force-dynamic';
 
@@ -23,7 +24,13 @@ async function CityPageSsr({ params }: { params: Params }) {
   let listings: Awaited<ReturnType<typeof getMarketplaceData>>['listings'] = [];
   let dbUnavailable = false;
   try {
-    const data = await getMarketplaceData({ city, page: 1, limit: 24 });
+    const viewerId = await getServerViewerId();
+    const data = await getMarketplaceData({
+      city,
+      page: 1,
+      limit: 24,
+      excludeOwnerId: viewerId ?? undefined,
+    });
     listings = data.listings;
   } catch {
     dbUnavailable = true;

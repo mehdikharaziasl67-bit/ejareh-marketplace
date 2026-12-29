@@ -1,4 +1,66 @@
 /**
+ * Standard size for listing images: a uniform 100×80 aspect ratio (5:4)
+ * with a minimum resolution, so every listing card renders identically.
+ * Uploads that deviate are rejected in the listing wizard (see
+ * validateListingImageSize).
+ */
+export const LISTING_IMAGE_STANDARD = {
+  ratioWidth: 100,
+  ratioHeight: 80,
+  minWidth: 1000,
+  minHeight: 800,
+  /** Relative tolerance allowed around the standard aspect ratio. */
+  ratioTolerance: 0.05,
+} as const;
+
+/** Reads the natural pixel dimensions of an image file (EXIF orientation applied). */
+export async function readImageDimensions(
+  file: File,
+): Promise<{ width: number; height: number }> {
+  try {
+    const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
+    const size = { width: bitmap.width, height: bitmap.height };
+    bitmap.close();
+    return size;
+  } catch {
+    // Fallback for browsers without createImageBitmap/images-orientation support.
+    const url = URL.createObjectURL(file);
+    try {
+      return await new Promise((resolve, reject) => {
+        const img = new Image();
+        img.onload = () => resolve({ width: img.naturalWidth, height: img.naturalHeight });
+        img.onerror = () => reject(new Error('خواندن ابعاد تصویر ناموفق بود.'));
+        img.src = url;
+      });
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
+}
+
+/**
+ * Returns a Persian rejection message when an image does not meet the
+ * listing standard (100×80 ratio, minimum 1000×800), or null when valid.
+ */
+export function validateListingImageSize(
+  fileName: string,
+  width: number,
+  height: number,
+): string | null {
+  const { ratioWidth, ratioHeight, minWidth, minHeight, ratioTolerance } =
+    LISTING_IMAGE_STANDARD;
+  const expectedRatio = ratioWidth / ratioHeight;
+  const actualRatio = height > 0 ? width / height : 0;
+  if (Math.abs(actualRatio - expectedRatio) / expectedRatio > ratioTolerance) {
+    return `تصویر «${fileName}» با ابعاد ${width}×${height} پیکسل با نسبت استاندارد 100×80 (5 به 4) مطابقت ندارد و اضافه نشد. لطفاً تصویر را با همین نسبت برش دهید (مثلاً 1250×1000 پیکسل).`;
+  }
+  if (width < minWidth || height < minHeight) {
+    return `تصویر «${fileName}» با ابعاد ${width}×${height} پیکسل کوچک‌تر از حداقل استاندارد (${minWidth}×${minHeight} پیکسل) است و اضافه نشد.`;
+  }
+  return null;
+}
+
+/**
  * Compresses an uploaded image file client-side into a compact JPEG data URL
  * so it can be persisted reliably in PostgreSQL and validated by the server.
  */

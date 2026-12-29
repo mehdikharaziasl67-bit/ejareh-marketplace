@@ -87,14 +87,17 @@ export const ListingMedia: React.FC<ListingMediaProps> = ({
 
   if (src && !failed) {
     return (
-      <div className={`relative overflow-hidden bg-slate-200 dark:bg-slate-800 ${className}`}>
+      <div
+        style={{ aspectRatio: '100 / 80' }}
+        className={`relative overflow-hidden aspect-[100/80] bg-slate-200 dark:bg-slate-800 ${className}`}
+      >
         <img
           src={src}
           alt={alt}
           referrerPolicy="no-referrer"
           loading="lazy"
           onError={() => setFailed(true)}
-          className={`w-full h-full object-cover transition-transform duration-300 ease-out ${imgClassName}`}
+          className={`absolute inset-0 w-full h-full object-cover transition-transform duration-300 ease-out ${imgClassName}`}
         />
       </div>
     );
@@ -107,7 +110,8 @@ export const ListingMedia: React.FC<ListingMediaProps> = ({
 
   return (
     <div
-      className={`relative overflow-hidden bg-gradient-to-br ${config.bg} flex flex-col items-center justify-center p-6 select-none ${className}`}
+      style={{ aspectRatio: '100 / 80' }}
+      className={`relative overflow-hidden aspect-[100/80] bg-gradient-to-br ${config.bg} flex flex-col items-center justify-center p-6 select-none ${className}`}
       role="img"
       aria-label={alt}
     >

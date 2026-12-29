@@ -283,7 +283,7 @@ export async function sendPreExpiryRenewalReminders(): Promise<{
   reminded: number;
 }> {
   const settings = await getSettingsRowSafe();
-  const daysBefore = Math.max(1, Math.min(14, settings?.reminderDaysBeforeExpiry ?? 3));
+  const daysBefore = Math.max(1, Math.min(14, settings?.reminderDaysBeforeExpiry ?? 4));
   const now = new Date();
   const windowEnd = new Date(now.getTime() + daysBefore * 86_400_000);
 
@@ -321,7 +321,7 @@ export async function sendPreExpiryRenewalReminders(): Promise<{
     await db.insert(notifications).values({
       userId: item.ownerId,
       title: `یادآوری تمدید آگهی (${faDays} روز مانده)`,
-      description: `اعتبار آگهی «${item.title}» تا ${expiryDateFa} است. برای جلوگیری از حذف موقت، از بخش «مالی و ارتقا» آن را تمدید کنید.`,
+      description: `اعتبار آگهی «${item.title}» ${faDays} روز دیگر (${expiryDateFa}) تمام می‌شود. برای اینکه آگهی از نتایج جستجو خارج نشود و اجاره را از دست ندهید، از بخش «صورتحساب و ارتقای آگهی» — حتی با موجودی کیف پول — آن را تمدید کنید.`,
       type: 'system',
     });
 
@@ -479,6 +479,36 @@ export async function getPublicPromoCodes() {
     }));
 }
 
+/**
+ * Resolves the target order type for previewing a discount code when the
+ * caller does not pass an explicit `orderType`.
+ */
+export async function resolveDiscountPreviewOrderType(
+  rawCode: string
+): Promise<OrderTypeKey | null> {
+  const code = rawCode.trim().toUpperCase();
+  if (!code || code.length < 3 || code.length > 32) return null;
+  const [promo] = await db
+    .select({ appliesTo: discountCodes.appliesTo })
+    .from(discountCodes)
+    .where(eq(discountCodes.code, code))
+    .limit(1);
+  if (!promo) return null;
+  const validKeys: readonly OrderTypeKey[] = [
+    'listing_fee',
+    'ladder',
+    'pelle',
+    'urgent',
+    'renew',
+    'package_pro',
+    'package_agency',
+  ];
+  if (promo.appliesTo === 'all') return 'pelle';
+  return (validKeys as readonly string[]).includes(promo.appliesTo)
+    ? (promo.appliesTo as OrderTypeKey)
+    : 'pelle';
+}
+
 export async function validateAndComputeDiscount(
   userId: number,
   rawCode: string,
@@ -576,6 +606,34 @@ export async function recordDiscountRedemptionWith(
     discountAmount: number;
   }
 ) {
+  // Lock the code row, then re-check BOTH the global and the per-user
+  // limits inside the transaction. The per-user check in
+  // validateAndComputeDiscount alone was racy: parallel order creations
+  // by the same user could each pass it and record a redemption beyond
+  // perUserLimit. Serializing on the code row makes the recount exact.
+  const [promo] = await executor
+    .select()
+    .from(discountCodes)
+    .where(eq(discountCodes.id, input.discountCodeId))
+    .for('update');
+  if (!promo) {
+    return false;
+  }
+  if (promo.usageLimit !== null && promo.usedCount >= promo.usageLimit) {
+    return false;
+  }
+  if (promo.perUserLimit > 0) {
+    const [userUseRow] = await executor
+      .select({ count: sql<number>`count(*)::int` })
+      .from(discountRedemptions)
+      .where(
+        and(eq(discountRedemptions.discountCodeId, input.discountCodeId), eq(discountRedemptions.userId, input.userId))
+      );
+    if ((userUseRow?.count ?? 0) >= promo.perUserLimit) {
+      return false;
+    }
+  }
+
   const [updated] = await executor
     .update(discountCodes)
     .set({ usedCount: sql`${discountCodes.usedCount} + 1` })

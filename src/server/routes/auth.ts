@@ -5,10 +5,13 @@ import {
   consumeValidOtpChallenge,
   createOtpChallenge,
   createUserSession,
+  deleteMyAccountRecord,
   deleteOtpChallenge,
   getFavoriteListingIds,
   getLatestOtpForPhone,
+  getMyListingStats,
   getOrCreateUser,
+  getUserByUid,
   getUserConversations,
   getUserRequestsAndNotifications,
   revokeAllUserSessionsForUser,
@@ -64,8 +67,31 @@ export function registerAuthRoutes(app: Express): void {
     15 * 60_000,
     'تعداد تلاش برای بررسی کد تأیید زیاد است؛ لطفاً کمی صبر کنید.'
   );
+  // Per-phone hourly cap on code requests: the per-IP limiter alone can be
+  // bypassed with distributed IPs to SMS-bomb a victim number (and run up
+  // provider cost). The normalized target phone is the bucket key.
+  const otpRequestPhoneLimiter = createDbRateLimiter(
+    'otp-request-phone',
+    5,
+    60 * 60_000,
+    'تعداد درخواست کد تأیید برای این شماره بیش از حد مجاز است؛ لطفاً یک ساعت دیگر تلاش کنید.',
+    (req) => {
+      const rawPhone = (req.body as { phone?: unknown } | undefined)?.phone;
+      const phone = typeof rawPhone === 'string' ? normalizeIranPhone(rawPhone) : null;
+      return phone ? `phone:${phone}` : null;
+    }
+  );
 
-  app.post('/api/auth/otp/request', otpRequestLimiter, async (req, res) => {
+  // Self-service account deletion is destructive: throttle attempts like
+  // the other sensitive endpoints (per-IP, DB-backed).
+  const accountDeleteLimiter = createDbRateLimiter(
+    'account-delete',
+    5,
+    15 * 60_000,
+    'تعداد تلاش برای حذف حساب زیاد است؛ لطفاً کمی صبر کنید.'
+  );
+
+  app.post('/api/auth/otp/request', otpRequestLimiter, otpRequestPhoneLimiter, async (req, res) => {
     const parsed = otpRequestSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: 'شماره موبایل واردشده نامعتبر است.' });
@@ -314,6 +340,23 @@ export function registerAuthRoutes(app: Express): void {
     }
   });
 
+  app.get('/api/me/listing-stats', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const user = await getOrCreateUser(
+        req.user!.uid,
+        req.user!.email ?? '',
+        req.user!.name,
+        req.user!.phone
+      );
+      const stats = await getMyListingStats(user.id);
+      res.json(stats);
+    } catch (error) {
+      res.status(500).json({
+        error: getSafeClientErrorMessage(error, 'خطا در دریافت آمار آگهی‌ها'),
+      });
+    }
+  });
+
   app.patch('/api/me', requireAuth, async (req: AuthRequest, res) => {
     const schema = z.object({
       fullName: z.string().trim().min(2).max(100).optional(),
@@ -349,6 +392,30 @@ export function registerAuthRoutes(app: Express): void {
       });
     } catch (error) {
       res.status(500).json({ error: getSafeClientErrorMessage(error, 'خطا در بروزرسانی پروفایل') });
+    }
+  });
+
+  // DELETE /api/me — soft-delete own account (shared logic in repository.ts).
+  // Sessions are revoked inside the transaction; also clear the caller's
+  // cookie here so web clients drop it immediately.
+  app.delete('/api/me', accountDeleteLimiter, requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const user = await getUserByUid(req.user!.uid);
+      if (!user) {
+        res.status(404).json({ error: 'حساب کاربری یافت نشد.' });
+        return;
+      }
+      const result = await deleteMyAccountRecord(user.id);
+      if (!result.ok) {
+        res.status(result.status).json({ error: result.message });
+        return;
+      }
+      clearSessionCookie(res);
+      res.json({ ok: true, message: 'حساب شما با موفقیت حذف شد.' });
+    } catch (error) {
+      res.status(500).json({
+        error: getSafeClientErrorMessage(error, 'خطا در حذف حساب کاربری'),
+      });
     }
   });
 }

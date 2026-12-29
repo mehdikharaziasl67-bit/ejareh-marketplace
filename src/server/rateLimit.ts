@@ -16,15 +16,24 @@ import { rateLimitHits } from '../db/schema.ts';
  * endpoints behind it (OTP, payments) depend on the same database, so a DB
  * outage already breaks them downstream with sanitized 500s.
  */
+/** Builds the shared counter key for a limiter bucket. */
+export function buildRateLimitKey(name: string, primaryKey: string): string {
+  return `${name}:${primaryKey}`;
+}
+
 export function createDbRateLimiter(
   name: string,
   maxRequests: number,
   windowMs: number,
-  message: string
+  message: string,
+  // Optional per-request bucket override (e.g. a normalized phone number
+  // for OTP requests) so limits also hold per target account, not only
+  // per source IP — distributed IPs cannot bypass them.
+  keyExtractor?: (req: Request) => string | null | undefined
 ) {
   return async (req: Request, res: Response, next: NextFunction) => {
     const ip = req.ip || req.socket.remoteAddress || 'unknown';
-    const key = `${name}:${ip}`;
+    const key = buildRateLimitKey(name, keyExtractor?.(req) || ip);
     try {
       const resetAt = new Date(Date.now() + windowMs);
       const [row] = await db

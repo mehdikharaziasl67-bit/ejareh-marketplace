@@ -1,7 +1,9 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
-import { getListingDetailData } from '@shared/db/repository.ts';
+import { getListingDetailData, recordListingView } from '@shared/db/repository.ts';
+import { getServerAnonViewerKey, getServerViewerId } from '../../../lib/viewer';
 import { formatToman } from '@shared/utils/format.ts';
+import { getSiteBaseUrl } from '../../../lib/site';
 import { ListingCard } from '../../../components/listing-card';
 import { ShellGate } from '@/components/shell-gate';
 import { ListingShellPage } from '@/components/shell-pages';
@@ -81,11 +83,72 @@ async function ListingDetailPageSsr({ params }: { params: Params }) {
   }
 
   const { listing, similarListings, owners } = data;
+
+  // View tracking + owner banner: the owner's own visit is never counted.
+  const viewerId = await getServerViewerId();
+  const isOwnerViewer = viewerId !== null && viewerId === Number(listing.ownerId);
+  try {
+    await recordListingView({
+      listingId: num,
+      userId: viewerId,
+      anonKey: viewerId ? undefined : await getServerAnonViewerKey(),
+    });
+  } catch {
+    // View tracking must never break the public listing page.
+  }
+
   const owner = owners[listing.ownerId];
   const images = Array.isArray(listing.images) ? listing.images : [];
+  const baseUrl = getSiteBaseUrl();
+  const jsonLd = {
+    '@context': 'https://schema.org',
+    '@type': 'Product',
+    name: listing.title,
+    description: listing.description || listingDescription(listing),
+    image: images.length > 0 ? images : undefined,
+    url: `${baseUrl}/listing/${listing.id}`,
+    offers: {
+      '@type': 'Offer',
+      priceCurrency: 'IRR',
+      price: Math.max(0, Math.round(Number(listing.priceDaily) * 10)),
+      availability:
+        listing.status === 'active'
+          ? 'https://schema.org/InStock'
+          : 'https://schema.org/OutOfStock',
+      url: `${baseUrl}/listing/${listing.id}`,
+    },
+    ...(listing.reviewCount > 0
+      ? {
+          aggregateRating: {
+            '@type': 'AggregateRating',
+            ratingValue: Number(listing.rating.toFixed(1)),
+            reviewCount: listing.reviewCount,
+          },
+        }
+      : {}),
+  };
 
   return (
     <main className="mx-auto w-full max-w-7xl px-4 py-10 sm:px-6 lg:px-8">
+      {isOwnerViewer && (
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-teal-300 bg-teal-50 px-4 py-3 dark:border-teal-800 dark:bg-teal-950/40">
+          <p className="text-sm font-bold text-teal-800 dark:text-teal-200">
+            این آگهی شماست — آمار بازدید و درخواست‌ها در پنل کاربری قابل مشاهده است.
+          </p>
+          <a
+            href="/dashboard"
+            className="rounded-xl bg-[#0F766E] px-3.5 py-1.5 text-xs font-bold text-white transition hover:bg-[#0D625B]"
+          >
+            مشاهده آمار و مدیریت آگهی
+          </a>
+        </div>
+      )}
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{
+          __html: JSON.stringify(jsonLd).replace(/</g, '\\u003c'),
+        }}
+      />
       <div className="grid gap-8 lg:grid-cols-[1.4fr_1fr]">
         <div>
           {images.length > 0 ? (
@@ -93,7 +156,8 @@ async function ListingDetailPageSsr({ params }: { params: Params }) {
               <img
                 src={images[0]}
                 alt={listing.title}
-                className="aspect-[16/10] w-full rounded-3xl border border-[var(--app-border)] object-cover"
+                style={{ aspectRatio: '100 / 80' }}
+                className="aspect-[100/80] w-full rounded-3xl border border-[var(--app-border)] object-cover"
               />
               {images.length > 1 && (
                 <div className="mt-3 grid grid-cols-4 gap-3">
@@ -103,14 +167,15 @@ async function ListingDetailPageSsr({ params }: { params: Params }) {
                       src={src}
                       alt={`${listing.title} - تصویر ${i + 2}`}
                       loading="lazy"
-                      className="aspect-[16/10] w-full rounded-xl border border-[var(--app-border)] object-cover"
+                      style={{ aspectRatio: '100 / 80' }}
+                      className="aspect-[100/80] w-full rounded-xl border border-[var(--app-border)] object-cover"
                     />
                   ))}
                 </div>
               )}
             </>
           ) : (
-            <div className="flex aspect-[16/10] items-center justify-center rounded-3xl border border-[var(--app-border)] bg-[var(--app-surface)] text-sm text-slate-400">
+            <div className="flex aspect-[100/80] items-center justify-center rounded-3xl border border-[var(--app-border)] bg-[var(--app-surface)] text-sm text-slate-400">
               بدون تصویر
             </div>
           )}
@@ -196,8 +261,8 @@ async function ListingDetailPageSsr({ params }: { params: Params }) {
       {similarListings.length > 0 && (
         <section className="mt-12">
           <h2 className="text-base font-extrabold">آگهی‌های مشابه</h2>
-          <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-            {similarListings.slice(0, 4).map((item) => (
+          <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+            {similarListings.slice(0, 5).map((item) => (
               <ListingCard key={item.id} listing={item} />
             ))}
           </div>

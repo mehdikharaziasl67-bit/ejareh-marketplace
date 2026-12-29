@@ -33,7 +33,37 @@ export type CategoryId =
   | 'office'
   | 'other';
 
-export type SearchSortKey = 'newest' | 'cheapest' | 'popular' | 'highest-rated';
+export type SearchSortKey =
+  | 'priority'
+  | 'urgent'
+  | 'pelle'
+  | 'ladder'
+  | 'newest'
+  | 'cheapest'
+  | 'popular'
+  | 'highest-rated';
+
+export const SEARCH_SORT_KEYS: readonly SearchSortKey[] = [
+  'priority',
+  'urgent',
+  'pelle',
+  'ladder',
+  'newest',
+  'cheapest',
+  'popular',
+  'highest-rated',
+] as const;
+
+export const SEARCH_SORT_OPTIONS: readonly { value: SearchSortKey; label: string }[] = [
+  { value: 'priority', label: 'پیش‌فرض (فوری، پله، نردبان)' },
+  { value: 'urgent', label: 'فوری' },
+  { value: 'pelle', label: 'پله' },
+  { value: 'ladder', label: 'نردبان‌شده' },
+  { value: 'newest', label: 'جدیدترین' },
+  { value: 'cheapest', label: 'ارزان‌ترین' },
+  { value: 'popular', label: 'محبوب‌ترین' },
+  { value: 'highest-rated', label: 'بیشترین امتیاز' },
+] as const;
 
 /**
  * Full filter state of the search-results view. The app shells keep a copy
@@ -77,18 +107,22 @@ export function isSameSearchFilters(
   );
 }
 
+/** Slider ceiling constants — when at or above ceiling, no cap is sent to the API. */
+export const MAX_SEARCH_PRICE_SLIDER = 20_000_000;
+export const MAX_SEARCH_DEPOSIT_SLIDER = 100_000_000;
+
 /** Advanced filter defaults, reset whenever a fresh search is started. */
 export const DEFAULT_ADVANCED_SEARCH_FILTERS: Omit<
   SearchFiltersSnapshot,
   'query' | 'categoryId' | 'city'
 > = {
   rentalUnit: 'daily',
-  maxPrice: 6_000_000,
-  maxDeposit: 30_000_000,
+  maxPrice: MAX_SEARCH_PRICE_SLIDER,
+  maxDeposit: MAX_SEARCH_DEPOSIT_SLIDER,
   verifiedOnly: false,
   condition: 'all',
   availableDate: '',
-  sortBy: 'newest',
+  sortBy: 'priority',
   viewMode: 'grid',
   page: 1,
 };
@@ -194,6 +228,8 @@ export interface Listing {
   isPelle?: boolean;
   pelleUntil?: string;
   ladderCount?: number;
+  ownerEditCount?: number;
+  editsRemaining?: number | null;
   ladderedAt?: string;
   expiresAt?: string;
   listingFeeAmount?: number;
@@ -239,6 +275,19 @@ export interface RentalRequest {
   counterpartyVerified?: boolean;
   counterpartyRenterRating?: number;
   counterpartyRenterReviewCount?: number;
+  // Monthly approval quota & commission fields
+  approvedAt?: string;
+  commissionAmount?: number;
+  commissionStatus?: 'none' | 'pending_payment' | 'paid' | 'waived';
+  commissionOrderCode?: string;
+  monthlyApprovedCount?: number;
+  freeMonthlyApprovedLimit?: number;
+  commissionPercent?: number;
+  /** Owner commission percent actually applied for this rental (snapshot). */
+  appliedCommissionPercent?: number;
+  /** Optional renter-side share (default 0% = free) shown in the invoice breakdown. */
+  renterCommissionAmount?: number;
+  renterCommissionPercent?: number;
 }
 
 export interface MessageItem {
@@ -274,6 +323,7 @@ export interface NotificationItem {
   title: string;
   description: string;
   timeAgo: string;
+  createdAt?: string;
   read: boolean;
   type: 'request' | 'message' | 'system' | 'safety' | 'payment';
 }
@@ -325,6 +375,8 @@ export interface MonetizationSettings {
   renewFee: number;
   proPackagePrice: number;
   agencyPackagePrice: number;
+  proPackageListings?: number;
+  agencyPackageListings?: number;
   listingValidityDays: number;
   reminderDaysBeforeExpiry?: number;
   smsNotificationsEnabled?: boolean;
@@ -340,6 +392,14 @@ export interface MonetizationSettings {
   freeUrgentCount?: number;
   freeRenewDays?: number;
   freeRenewCount?: number;
+  freeApprovedRentalsPerMonth?: number;
+  rentalCommissionPercent?: number;
+  /** Optional renter-side share percent (default 0 = free for renters). */
+  renterCommissionPercent?: number;
+  /** Discounted owner percent for active Pro plan holders (null = standard). */
+  proCommissionPercent?: number | null;
+  /** Discounted owner percent for active Agency plan holders (null = standard). */
+  agencyCommissionPercent?: number | null;
   requirePaymentBeforePublish: boolean;
   requireAdminApproval?: boolean;
   autoApproveVerifiedUsers?: boolean;
@@ -349,6 +409,27 @@ export interface MonetizationSettings {
   manualCardNumber: string;
   manualAccountOwner: string;
   configuredGateways?: { zarinpal: boolean; zibal: boolean };
+}
+
+/** Per-listing owner statistics (dashboard «آمار آگهی‌ها» tab). */
+export interface MyListingStatsItem {
+  id: string;
+  title: string;
+  status: string;
+  image: string;
+  viewsTotal: number;
+  viewsLast7Days: number;
+  dailySeries: { date: string; count: number }[];
+  requestsCount: number;
+  favoritesCount: number;
+  avgRating: number;
+  reviewCount: number;
+  conversionRate: number;
+  expiresAt?: string;
+}
+
+export interface MyListingStatsPayload {
+  listings: MyListingStatsItem[];
 }
 
 export interface PaymentOrder {
@@ -361,12 +442,12 @@ export interface PaymentOrder {
   userBlacklistReason?: string;
   listingId?: string;
   listingTitle?: string;
-  orderType: 'listing_fee' | 'ladder' | 'pelle' | 'urgent' | 'renew' | 'package_pro' | 'package_agency';
+  orderType: 'listing_fee' | 'ladder' | 'pelle' | 'urgent' | 'renew' | 'package_pro' | 'package_agency' | 'rental_commission' | 'wallet_topup';
   amount: number;
   discountAmount?: number;
   couponCode?: string;
   status: 'pending' | 'awaiting_review' | 'paid' | 'rejected' | 'waived';
-  paymentMethod: 'manual_card' | 'free_quota' | 'gateway_pending' | 'admin_waived';
+  paymentMethod: 'manual_card' | 'free_quota' | 'gateway_pending' | 'admin_waived' | 'wallet';
   trackingRef?: string;
   payerCardLast4?: string;
   payerName?: string;

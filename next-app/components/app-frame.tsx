@@ -13,7 +13,10 @@ import React, {
 } from 'react';
 import { usePathname } from 'next/navigation';
 import { onAuthStateChanged } from 'firebase/auth';
-import { extractOrderCodeFromReminderDescription } from '@shared/lib/paymentReminderPolicy.ts';
+import {
+  extractOrderCodeFromNotification,
+  isPaymentActionNotification,
+} from '@shared/lib/paymentReminderPolicy.ts';
 import { ArrowRight, Bell, Check, ChevronLeft, X } from 'lucide-react';
 import { auth, logOut, signInWithGoogle } from '@shared/lib/firebase.ts';
 import {
@@ -34,6 +37,7 @@ import {
   apiToggleFavorite,
   apiUpdateListing,
   apiUpdateProfile,
+  RentalCommissionPaymentError,
   apiUpdateRequestStatus,
   fetchCurrentUserData,
   fetchExistingCookieSession,
@@ -41,6 +45,7 @@ import {
   fetchMarketplace,
   type OtpVerifyResponse,
 } from '@shared/lib/api.ts';
+import { sortNotificationsForDisplay } from '@shared/lib/notificationsSort.ts';
 import { AuthModal } from '@shared/components/auth/AuthModal';
 import type {
   AppView,
@@ -64,6 +69,7 @@ import {
 import { RENTAL_GUIDES } from '@shared/constants/guides.ts';
 import { toPersianDigits } from '@shared/utils/format.ts';
 import { updatePageSeo } from '@shared/utils/seo.ts';
+import { installPersianFormValidation } from '@shared/lib/persianFormValidation.ts';
 import { Footer } from '@shared/components/layout/Footer';
 import { Header } from '@shared/components/layout/Header';
 import { MobileBottomNav } from '@shared/components/layout/MobileBottomNav';
@@ -252,6 +258,8 @@ function useAppShellState() {
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [notifOpen, setNotifOpen] = useState(false);
   const [selectedNotifId, setSelectedNotifId] = useState<string | null>(null);
+
+  useEffect(() => installPersianFormValidation(), []);
   const [authUser, setAuthUser] = useState<{
     id?: string;
     fullName: string;
@@ -371,7 +379,12 @@ function useAppShellState() {
   // into the cache on demand.
   const reloadMarketplace = async (hydrateShowcase = true) => {
     try {
-      const data = await fetchMarketplace({ showcase: hydrateShowcase, page: 1, limit: 24 });
+      const data = await fetchMarketplace({
+        showcase: hydrateShowcase,
+        sort: 'priority',
+        page: 1,
+        limit: 24,
+      });
       setCategories(data.categories);
       setListings(data.listings);
       setOwners(data.owners);
@@ -773,6 +786,9 @@ function useAppShellState() {
     if (view === 'guides') {
       setActiveGuideSlug(null);
     }
+    if (view === 'home') {
+      void reloadMarketplace(false);
+    }
     // From the first in-app navigation on, the shell renders views straight
     // from its own state: the click swaps content synchronously (like the
     // legacy SPA) instead of waiting for the route's RSC payload.
@@ -1006,6 +1022,19 @@ function useAppShellState() {
         showToast(`وضعیت درخواست به «${status}» تغییر کرد.`);
         return;
       } catch (err) {
+        if (err instanceof RentalCommissionPaymentError) {
+          try {
+            const refreshed = await fetchCurrentUserData();
+            setRequests(refreshed.requests);
+            setNotifications(refreshed.notifications);
+          } catch {
+            // Keep existing state if refresh fails
+          }
+          setBillingFocusOrderCode(err.orderCode);
+          setDashboardTab('billing');
+          showToast(err.message);
+          return;
+        }
         showToast(err instanceof Error ? err.message : 'تغییر وضعیت ناموفق بود.');
         return;
       }
@@ -1408,6 +1437,12 @@ function useAppShellState() {
   }, [listings, selectedListing]);
 
   const unreadNotifications = notifications.filter((n) => !n.read).length;
+  // Unread (newest first) on top; read notifications below them. Re-derived
+  // on every state change so a just-read item drops down immediately.
+  const sortedNotifications = useMemo(
+    () => sortNotificationsForDisplay(notifications),
+    [notifications],
+  );
   const unreadMessages = threads.reduce((acc, t) => acc + t.unreadCount, 0);
 
 
@@ -1439,6 +1474,7 @@ function useAppShellState() {
     activeThreadId,
     setActiveThreadId,
     notifications,
+    sortedNotifications,
     notifOpen,
     setNotifOpen,
     selectedNotification,
@@ -1544,6 +1580,7 @@ export function AppFrame({ children }: { children: ReactNode }) {
     activeThreadId,
     setActiveThreadId,
     notifications,
+    sortedNotifications,
     notifOpen,
     setNotifOpen,
     selectedNotification,
@@ -1809,13 +1846,16 @@ export function AppFrame({ children }: { children: ReactNode }) {
                     مشاهده مرکز اعتماد و امنیت
                   </button>
                 )}
-                {selectedNotification.type === 'payment' && (
+                {isPaymentActionNotification(selectedNotification) && (
                   <button
                     type="button"
                     onClick={() => {
                       handleCloseNotifications();
                       setBillingFocusOrderCode(
-                        extractOrderCodeFromReminderDescription(selectedNotification.description),
+                        extractOrderCodeFromNotification(
+                          selectedNotification.title,
+                          selectedNotification.description,
+                        ),
                       );
                       setDashboardTab('billing');
                       navigate('dashboard');
@@ -1833,7 +1873,7 @@ export function AppFrame({ children }: { children: ReactNode }) {
                     اعلانی برای نمایش وجود ندارد.
                   </div>
                 ) : (
-                  notifications.map((nt) => (
+                  sortedNotifications.map((nt) => (
                     <button
                       key={nt.id}
                       type="button"

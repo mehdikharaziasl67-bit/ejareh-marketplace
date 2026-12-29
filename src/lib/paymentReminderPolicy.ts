@@ -24,7 +24,8 @@ export type PayableOrderType =
   | 'urgent'
   | 'renew'
   | 'package_pro'
-  | 'package_agency';
+  | 'package_agency'
+  | 'rental_commission';
 
 const ORDER_TYPE_LABELS: Record<PayableOrderType, string> = {
   listing_fee: 'هزینه ثبت آگهی',
@@ -34,6 +35,7 @@ const ORDER_TYPE_LABELS: Record<PayableOrderType, string> = {
   renew: 'هزینه تمدید آگهی',
   package_pro: 'بسته پرو',
   package_agency: 'بسته آژانس',
+  rental_commission: 'کارمزد تأیید اجاره',
 };
 
 export function getPayableOrderLabel(orderType: string): string {
@@ -65,7 +67,9 @@ export function buildOrderPaymentReminder(
       ? `پرداخت هزینه ثبت آگهی «${listingTitle}» باقی مانده است`
       : input.orderType === 'renew' && listingTitle
         ? `پرداخت هزینه تمدید آگهی «${listingTitle}» باقی مانده است`
-        : `پرداخت ${label} (${input.orderCode}) باقی مانده است`;
+        : input.orderType === 'rental_commission' && listingTitle
+          ? `پرداخت کارمزد تأیید اجاره «${listingTitle}» باقی مانده است`
+          : `پرداخت ${label} (${input.orderCode}) باقی مانده است`;
 
   const description =
     `برای تکمیل ${label}${listingPart}، مبلغ ${amountLabel} را از بخش «مالی و ارتقا» در داشبورد پرداخت کنید؛ ` +
@@ -87,6 +91,41 @@ export function extractOrderCodeFromReminderDescription(
   const escapedPrefix = PAYMENT_REMINDER_MARKER_PREFIX.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const match = description.match(new RegExp(`${escapedPrefix}\\s*(\\S+)`));
   return match?.[1] ?? null;
+}
+
+/**
+ * Extract an invoice order code (e.g. INV-89366-3823) from either a reminder
+ * description marker or anywhere in a notification title/description.
+ */
+export function extractOrderCodeFromNotification(
+  title: string | null | undefined,
+  description: string | null | undefined,
+): string | null {
+  const fromMarker = extractOrderCodeFromReminderDescription(description);
+  if (fromMarker) return fromMarker;
+  const combined = `${title ?? ''} ${description ?? ''}`;
+  const match = combined.match(/\b(INV-\d+-\d+)\b/i);
+  return match?.[1]?.toUpperCase() ?? null;
+}
+
+/**
+ * Determine whether a notification should show the "پرداخت و تکمیل سفارش"
+ * action button. Matches explicit `type === 'payment'` notifications as well
+ * as older unpaid listing/order notifications stored with `type === 'system'`.
+ */
+export function isPaymentActionNotification(nt: {
+  type?: string | null;
+  title?: string | null;
+  description?: string | null;
+}): boolean {
+  if (nt.type === PAYMENT_NOTIFICATION_TYPE) return true;
+  const text = `${nt.title ?? ''} ${nt.description ?? ''}`;
+  const alreadySettled =
+    /پرداخت.{0,12}تأیید شد|تایید شد|رسید کارت‌به‌کارت.{0,40}ثبت شد|رایگان|منتشر شد|فعال شد|تمدید شد/.test(
+      text,
+    );
+  if (alreadySettled) return false;
+  return /در انتظار پرداخت|باقی مانده است|هزینه ثبت.{0,30}تسویه کنید/.test(text);
 }
 
 export function shouldSendPaymentReminder(input: {

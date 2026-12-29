@@ -1,5 +1,6 @@
-import { getMarketplaceData } from '@shared/db/repository.ts';
+import { findUserIdByUid, getMarketplaceData } from '@shared/db/repository.ts';
 import { getSafeClientErrorMessage } from '@shared/lib/httpErrors.ts';
+import { getOptionalUser } from '../../../lib/auth';
 import { jsonError } from '../../../lib/http';
 
 // Port of GET /api/marketplace (src/server/routes/public.ts) — identical
@@ -20,9 +21,18 @@ export async function GET(req: Request) {
     const page = parseIntParam(searchParams.get('page'));
     const limitRaw = parseIntParam(searchParams.get('limit'));
     const paginated = page !== undefined || limitRaw !== undefined;
-    const sort = (['newest', 'cheapest', 'popular', 'highest-rated'] as const).find(
-      (s) => s === strParam(searchParams.get('sort'))
-    );
+    const sort = (
+      [
+        'priority',
+        'urgent',
+        'pelle',
+        'ladder',
+        'newest',
+        'cheapest',
+        'popular',
+        'highest-rated',
+      ] as const
+    ).find((s) => s === strParam(searchParams.get('sort')));
 
     const idsRaw = strParam(searchParams.get('ids'));
     const ids = idsRaw
@@ -33,7 +43,13 @@ export async function GET(req: Request) {
           .slice(0, 100)
       : undefined;
 
+    // Signed-in owners don't see their own ads in public browse/search.
+    const viewer = await getOptionalUser(req);
+    const viewerId =
+      viewer?.userId ?? (viewer?.uid ? await findUserIdByUid(viewer.uid) : null) ?? undefined;
+
     const data = await getMarketplaceData({
+      excludeOwnerId: viewerId,
       q: strParam(searchParams.get('q')),
       category: strParam(searchParams.get('category')),
       city: strParam(searchParams.get('city')),
@@ -43,6 +59,7 @@ export async function GET(req: Request) {
         searchParams.get('verifiedOnly') === '1' || searchParams.get('verifiedOnly') === 'true',
       condition: strParam(searchParams.get('condition')),
       rentalUnit: strParam(searchParams.get('rentalUnit')),
+      availableDate: strParam(searchParams.get('availableDate')),
       sort,
       page,
       limit: limitRaw !== undefined ? Math.min(100, Math.max(1, limitRaw)) : undefined,

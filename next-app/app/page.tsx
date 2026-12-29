@@ -3,6 +3,7 @@ import { ListingCard } from '../components/listing-card';
 import { ShellGate } from '@/components/shell-gate';
 import { HomeShellPage } from '@/components/shell-pages';
 import { cookies } from 'next/headers';
+import { getServerViewerId } from '../lib/viewer';
 
 // Always fetch fresh marketplace data on the server (never prerendered
 // against a build-time database).
@@ -13,7 +14,10 @@ async function HomePageSsr() {
   let listings: Awaited<ReturnType<typeof getMarketplaceData>>['listings'] = [];
   let dbUnavailable = false;
   try {
-    const data = await getMarketplaceData();
+    const viewerId = await getServerViewerId();
+    const data = await getMarketplaceData({
+      excludeOwnerId: viewerId ?? undefined,
+    });
     categories = data.categories;
     listings = data.listings;
   } catch {
@@ -71,8 +75,8 @@ async function HomePageSsr() {
         ) : listings.length === 0 ? (
           <p className="mt-4 text-sm text-[var(--app-text-secondary)]">هنوز آگهی فعالی ثبت نشده است.</p>
         ) : (
-          <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-            {listings.slice(0, 24).map((listing) => (
+          <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+            {listings.map((listing) => (
               <ListingCard key={listing.id} listing={listing} />
             ))}
           </div>

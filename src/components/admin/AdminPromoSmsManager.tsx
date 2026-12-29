@@ -34,6 +34,7 @@ const APPLIES_TO_LABEL: Record<string, string> = {
   renew: 'تمدید آگهی',
   package_pro: 'بسته حرفه‌ای',
   package_agency: 'بسته املاک و فروشگاه',
+  rental_commission: 'کارمزد تأیید اجاره',
 };
 
 const SMS_EVENT_LABEL: Record<string, string> = {

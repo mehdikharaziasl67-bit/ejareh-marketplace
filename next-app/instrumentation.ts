@@ -19,10 +19,12 @@ export async function register() {
     { sendPreExpiryRenewalReminders, processPendingSmsQueue },
     { expireStaleListings, sendUnpaidPaymentReminders },
     { startRateLimitCleanup },
+    { purgeExpiredOtpCodes },
   ] = await Promise.all([
     import('@shared/db/promoAndSmsRepo.ts'),
     import('@shared/db/trustAndRevenueRepo.ts'),
     import('@shared/server/rateLimit.ts'),
+    import('@shared/db/repository.ts'),
   ]);
 
   startRateLimitCleanup();
@@ -49,6 +51,11 @@ export async function register() {
         }
       })
       .catch((err) => console.error('[payments] Unpaid payment reminder sweep error:', err));
+    purgeExpiredOtpCodes()
+      .then((count) => {
+        if (count > 0) console.log(`[otp] Purged ${count} expired OTP code(s).`);
+      })
+      .catch((err) => console.error('[otp] Purge sweep error:', err));
   };
 
   const initialExpiryTimer = setTimeout(runExpirySweep, 10_000);

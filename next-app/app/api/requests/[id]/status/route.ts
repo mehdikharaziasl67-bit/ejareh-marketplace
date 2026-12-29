@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import {
+  RentalCommissionRequiredError,
   getOrCreateUser,
   updateRequestStatusAuthorized,
 } from '@shared/db/repository.ts';
@@ -42,6 +43,22 @@ export async function PATCH(
     }
     return Response.json({ request: updated });
   } catch (error) {
+    if (error instanceof RentalCommissionRequiredError) {
+      return Response.json(
+        {
+          error: error.message,
+          requiresCommissionPayment: true,
+          orderId: error.orderId,
+          orderCode: error.orderCode,
+          commissionAmount: error.commissionAmount,
+          commissionPercent: error.commissionPercent,
+          monthlyApprovedCount: error.monthlyApprovedCount,
+          freeMonthlyLimit: error.freeMonthlyLimit,
+          periodKey: error.periodKey,
+        },
+        { status: 402 },
+      );
+    }
     if (error instanceof Error && error.message === 'FORBIDDEN') {
       return jsonError(403, 'شما اجازه تغییر وضعیت این درخواست را ندارید.');
     }
