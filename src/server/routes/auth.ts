@@ -159,8 +159,12 @@ export function registerAuthRoutes(app: Express): void {
       } catch (smsError) {
         await deleteOtpChallenge(challenge.id);
         console.error('OTP SMS delivery failed:', smsError instanceof Error ? smsError.message : smsError);
-        res.status(502).json({
-          error: 'ارسال پیامک از طریق ملی‌پیامک انجام نشد. لطفاً اطلاعات پنل یا موجودی پیامک را بررسی کنید.',
+        const unavailable =
+          smsError instanceof Error && smsError.message === 'SMS_PROVIDER_UNAVAILABLE';
+        res.status(unavailable ? 503 : 502).json({
+          error: unavailable
+            ? 'ارسال پیامک در حال حاضر ممکن نیست؛ اتصال به مرکز پیامک برقرار نشد. چند دقیقه دیگر یا با اینترنت بدون فیلترشکن تلاش کنید.'
+            : 'ارسال پیامک از طریق ملی‌پیامک انجام نشد. لطفاً اطلاعات پنل یا موجودی پیامک را بررسی کنید.',
         });
         return;
       }

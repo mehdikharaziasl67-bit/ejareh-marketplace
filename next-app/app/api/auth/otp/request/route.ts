@@ -102,9 +102,13 @@ export async function POST(req: Request) {
     } catch (smsError) {
       await deleteOtpChallenge(challenge.id);
       console.error('OTP SMS delivery failed:', smsError instanceof Error ? smsError.message : smsError);
+      const unavailable =
+        smsError instanceof Error && smsError.message === 'SMS_PROVIDER_UNAVAILABLE';
       return jsonError(
-        502,
-        'ارسال پیامک از طریق ملی‌پیامک انجام نشد. لطفاً اطلاعات پنل یا موجودی پیامک را بررسی کنید.'
+        unavailable ? 503 : 502,
+        unavailable
+          ? 'ارسال پیامک در حال حاضر ممکن نیست؛ اتصال به مرکز پیامک برقرار نشد. چند دقیقه دیگر یا با اینترنت بدون فیلترشکن تلاش کنید.'
+          : 'ارسال پیامک از طریق ملی‌پیامک انجام نشد. لطفاً اطلاعات پنل یا موجودی پیامک را بررسی کنید.'
       );
     }
 

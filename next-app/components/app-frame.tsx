@@ -18,7 +18,14 @@ import {
   isPaymentActionNotification,
 } from '@shared/lib/paymentReminderPolicy.ts';
 import { ArrowRight, Bell, Check, ChevronLeft, X } from 'lucide-react';
-import { auth, logOut, signInWithGoogle } from '@shared/lib/firebase.ts';
+import {
+  auth,
+  consumeGoogleRedirectResult,
+  isGooglePopupBlocked,
+  logOut,
+  signInWithGoogle,
+  signInWithGoogleRedirect,
+} from '@shared/lib/firebase.ts';
 import {
   apiCreateListing,
   apiCreateRentalRequest,
@@ -541,11 +548,28 @@ function useAppShellState() {
       await signInWithGoogle();
       showToast('با موفقیت وارد حساب کاربری شدید.');
     } catch (err) {
+      if (isGooglePopupBlocked(err)) {
+        // Popup blockers (common on localhost/in-app webviews): fall back to
+        // a full-page redirect; the auth listener picks the user up on return.
+        showToast('در حال انتقال به صفحه ورود گوگل…');
+        await signInWithGoogleRedirect().catch(() => undefined);
+        return;
+      }
       console.error('Google Sign-In failed:', err);
       showToast('ورود به حساب کاربری انجام نشد.');
       throw err;
     }
   };
+
+  // Returning from a Google redirect sign-in: acknowledge once (the auth
+  // listener above hydrates the user session).
+  useEffect(() => {
+    void consumeGoogleRedirectResult()
+      .then((result) => {
+        if (result?.user) showToast('با موفقیت وارد حساب کاربری شدید.');
+      })
+      .catch(() => undefined);
+  }, []);
 
   const handleOtpSuccess = async (result: OtpVerifyResponse) => {
     hasCookieSessionRef.current = true;
