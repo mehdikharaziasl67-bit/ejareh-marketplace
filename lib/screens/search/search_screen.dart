@@ -107,19 +107,34 @@ class _SearchScreenState extends State<SearchScreen> {
               children: [
                 Padding(
                   padding: const EdgeInsets.only(left: 8),
-                  child: FilledButton.tonalIcon(
-                    onPressed: _openFilterSheet,
-                    icon: const Icon(Icons.tune_rounded, size: 16),
-                    label: Text(
-                      market.filters.activeFilterCount > 0
-                          ? '${toPersianDigits(market.filters.activeFilterCount.toString())} فیلتر'
-                          : 'فیلتر',
+                  child: Material(
+                    color: scheme.surface,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                      side: BorderSide(color: scheme.outlineVariant),
                     ),
-                    style: FilledButton.styleFrom(
-                      // بدون این، minimumSize پیش‌فرض تم عرض بی‌نهایت می‌خواهد و در لیست افقی کرش می‌کند
-                      minimumSize: const Size(0, 36),
-                      visualDensity: VisualDensity.compact,
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                    clipBehavior: Clip.antiAlias,
+                    child: InkWell(
+                      onTap: _openFilterSheet,
+                      child: SizedBox(
+                        height: 36,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.tune_rounded, size: 16, color: scheme.onSurface),
+                              const SizedBox(width: 6),
+                              Text(
+                                market.filters.activeFilterCount > 0
+                                    ? '${toPersianDigits(market.filters.activeFilterCount.toString())} فیلتر'
+                                    : 'فیلتر',
+                                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: scheme.onSurface),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
                     ),
                   ),
                 ),
@@ -277,6 +292,8 @@ class _QuickChip extends StatelessWidget {
         selected: selected,
         showCheckmark: false,
         visualDensity: VisualDensity.compact,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+        side: BorderSide(color: selected ? scheme.primary.withValues(alpha: 0.4) : scheme.outlineVariant),
         onSelected: onSelected,
       ),
     );
@@ -294,17 +311,37 @@ class _ActiveChip extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     return Padding(
       padding: const EdgeInsets.only(left: 8),
-      child: Chip(
-        avatar: icon != null ? Icon(icon, size: 16, color: scheme.onPrimaryContainer) : null,
-        label: Text(
-          label,
-          style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: scheme.onPrimaryContainer),
+      child: Container(
+        height: 36,
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        decoration: BoxDecoration(
+          color: scheme.primaryContainer,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: scheme.primary.withValues(alpha: 0.35)),
         ),
-        deleteIcon: Icon(Icons.close, size: 16, color: scheme.onPrimaryContainer),
-        onDeleted: onClose,
-        backgroundColor: scheme.primaryContainer,
-        side: BorderSide(color: scheme.primary.withValues(alpha: 0.35)),
-        visualDensity: VisualDensity.compact,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (icon != null) ...[
+              Icon(icon, size: 16, color: scheme.onPrimaryContainer),
+              const SizedBox(width: 6),
+            ],
+            Text(
+              label,
+              style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: scheme.onPrimaryContainer),
+            ),
+            const SizedBox(width: 4),
+            InkWell(
+              onTap: onClose,
+              borderRadius: BorderRadius.circular(12),
+              child: SizedBox(
+                width: 24,
+                height: 24,
+                child: Icon(Icons.close, size: 16, color: scheme.onPrimaryContainer),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -423,6 +460,7 @@ class _FilterSheetState extends State<_FilterSheet> {
                 final selected = ctrl.text.trim() == opt;
                 return ChoiceChip(
                   label: Text(opt, style: const TextStyle(fontSize: 11.5)),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                   selected: selected,
                   onSelected: (v) => setState(() => ctrl.text = v ? opt : ''),
                 );
@@ -477,6 +515,7 @@ class _FilterSheetState extends State<_FilterSheet> {
                 final selected = market.filters.categorySlug == cat.slug;
                 return ChoiceChip(
                   label: Text(cat.title, style: const TextStyle(fontSize: 11)),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                   selected: selected,
                   onSelected: (v) {
                     market.setCategory(v ? cat.slug : null);
@@ -495,6 +534,7 @@ class _FilterSheetState extends State<_FilterSheet> {
                 children: infoForSlug(market.filters.categorySlug).subcategories.map((sub) {
                   return ChoiceChip(
                     label: Text(sub, style: const TextStyle(fontSize: 11.5)),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                     selected: market.filters.subcategory == sub,
                     onSelected: (v) => market.setSubcategory(v ? sub : null),
                   );
