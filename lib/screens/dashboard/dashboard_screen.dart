@@ -89,11 +89,11 @@ class DashboardScreen extends StatelessWidget {
               ),
             ),
             // ---------- تب‌ها ----------
-            TabBar(
+            const TabBar(
               isScrollable: true,
               tabAlignment: TabAlignment.start,
-              labelStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
-              unselectedLabelStyle: const TextStyle(fontSize: 12),
+              labelStyle: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+              unselectedLabelStyle: TextStyle(fontSize: 12),
               dividerColor: Colors.transparent,
               tabs: _tabs,
             ),

@@ -39,18 +39,18 @@ void main() {
     });
 
     test('toIso و toMediumString فرمت درست دارند', () {
-      final j = JalaliDate(1405, 10, 3);
+      final j = const JalaliDate(1405, 10, 3);
       expect(j.toIso(), '1405-10-03');
       expect(j.toMediumString(), contains('دی')); // نام ماه (ماه ۱۰ = دی)
       expect(j.toMediumString(), contains('1405')); // سال
     });
 
     test('مقایسه تاریخ‌ها', () {
-      final a = JalaliDate(1404, 5, 10);
-      final b = JalaliDate(1404, 5, 11);
+      final a = const JalaliDate(1404, 5, 10);
+      final b = const JalaliDate(1404, 5, 11);
       expect(a.isBefore(b), isTrue);
       expect(b.isAfter(a), isTrue);
-      expect(a.isSameDay(JalaliDate(1404, 5, 10)), isTrue);
+      expect(a.isSameDay(const JalaliDate(1404, 5, 10)), isTrue);
       expect(a.isSameDay(b), isFalse);
       expect(a.compareTo(b), lessThan(0));
     });

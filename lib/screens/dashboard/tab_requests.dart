@@ -571,7 +571,7 @@ class _ProtocolSheet extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text('پروتکل ۵ لایه‌ی اجاره', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w900)),
+          const Text('پروتکل ۵ لایه‌ی اجاره', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900)),
           const SizedBox(height: 2),
           Text('اجاره «${request.listingTitle ?? 'کالا'}» — وضعیت: ${rentalRequestStatusLabel(status)}',
               style: TextStyle(fontSize: 11.5, color: scheme.onSurfaceVariant)),

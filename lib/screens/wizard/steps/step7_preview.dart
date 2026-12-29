@@ -175,11 +175,11 @@ class Step7Preview extends StatelessWidget {
             ),
           ),
         const SizedBox(height: 14),
-        Row(
+        const Row(
           children: [
-            const Icon(Icons.verified_user_outlined, size: 18, color: Color(0xFF10B981)),
-            const SizedBox(width: 6),
-            const Expanded(
+            Icon(Icons.verified_user_outlined, size: 18, color: Color(0xFF10B981)),
+            SizedBox(width: 6),
+            Expanded(
               child: Text('با انتشار آگهی، «قوانین و مقررات اجاره» را می‌پذیرید. آگهی پس از بررسی مدیر (بین ۱ تا ۲۴ ساعت) منتشر می‌شود.',
                   style: TextStyle(fontSize: 10.5, height: 1.8)),
             ),

@@ -350,7 +350,7 @@ class _ListingDetailScreenState extends State<ListingDetailScreen> {
                     ),
                     const SizedBox(height: 14),
                     // ---------- قیمت و ودیعه ----------
-                    _SectionTitle(icon: Icons.payments_outlined, title: 'هزینه اجاره'),
+                    const _SectionTitle(icon: Icons.payments_outlined, title: 'هزینه اجاره'),
                     const SizedBox(height: 6),
                     Container(
                       width: double.infinity,
@@ -384,7 +384,7 @@ class _ListingDetailScreenState extends State<ListingDetailScreen> {
                     ),
                     const SizedBox(height: 14),
                     // ---------- تقویم و محاسبه ----------
-                    _SectionTitle(icon: Icons.calendar_month_outlined, title: 'انتخاب تاریخ و محاسبه هزینه'),
+                    const _SectionTitle(icon: Icons.calendar_month_outlined, title: 'انتخاب تاریخ و محاسبه هزینه'),
                     const SizedBox(height: 6),
                     InkWell(
                       borderRadius: BorderRadius.circular(12),
@@ -436,13 +436,13 @@ class _ListingDetailScreenState extends State<ListingDetailScreen> {
                     const SizedBox(height: 16),
                     // ---------- مشخصات فنی ----------
                     if (listing.description.isNotEmpty) ...[
-                      _SectionTitle(icon: Icons.subject_outlined, title: 'توضیحات'),
+                      const _SectionTitle(icon: Icons.subject_outlined, title: 'توضیحات'),
                       const SizedBox(height: 4),
                       Text(listing.description, style: const TextStyle(fontSize: 13, height: 2)),
                       const SizedBox(height: 14),
                     ],
                     if (listing.specs.isNotEmpty || listing.brand != null || listing.model != null) ...[
-                      _SectionTitle(icon: Icons.tune_outlined, title: 'مشخصات فنی'),
+                      const _SectionTitle(icon: Icons.tune_outlined, title: 'مشخصات فنی'),
                       const SizedBox(height: 6),
                       Wrap(
                         spacing: 8,
@@ -457,7 +457,7 @@ class _ListingDetailScreenState extends State<ListingDetailScreen> {
                       const SizedBox(height: 14),
                     ],
                     // ---------- قوانین ----------
-                    _SectionTitle(icon: Icons.gavel_outlined, title: 'قوانین اجاره'),
+                    const _SectionTitle(icon: Icons.gavel_outlined, title: 'قوانین اجاره'),
                     const SizedBox(height: 6),
                     if (listing.cancellationPolicy != null) _policyRow(Icons.event_busy_outlined, 'لغو رزرو', listing.cancellationPolicy!),
                     if (listing.guaranteeType != null) _policyRow(Icons.verified_user_outlined, 'تضمین', listing.guaranteeType!),
@@ -466,7 +466,7 @@ class _ListingDetailScreenState extends State<ListingDetailScreen> {
                     if (listing.requiredDocuments.isNotEmpty) _policyRow(Icons.badge_outlined, 'مدارک لازم', listing.requiredDocuments.join('، ')),
                     const SizedBox(height: 14),
                     // ---------- نقشه ----------
-                    _SectionTitle(icon: Icons.map_outlined, title: 'موقعیت تقریبی روی نقشه'),
+                    const _SectionTitle(icon: Icons.map_outlined, title: 'موقعیت تقریبی روی نقشه'),
                     const SizedBox(height: 8),
                     if (listing.lat != null && listing.lng != null) ...[
                       OsmMapPicker(initialLat: listing.lat, initialLng: listing.lng, readOnly: true, showSearch: false, height: 220),

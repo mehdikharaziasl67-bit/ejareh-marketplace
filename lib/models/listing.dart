@@ -234,8 +234,7 @@ List<int> _unavailableOffsets(dynamic v) {
 List<String> _unavailableIsoDates(dynamic v) {
   if (v is! List) return const [];
   return v
-      .where((e) => e is String)
-      .map((e) => e.toString())
+      .whereType<String>()
       .where((e) => e.isNotEmpty)
       .toList();
 }

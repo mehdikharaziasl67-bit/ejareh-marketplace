@@ -164,7 +164,7 @@ class EjarehTheme {
         bodyLarge: TextStyle(fontFamily: 'Vazirmatn', color: scheme.onSurface),
         bodyMedium: TextStyle(fontFamily: 'Vazirmatn', color: scheme.onSurface),
         bodySmall: TextStyle(fontFamily: 'Vazirmatn', color: scheme.onSurfaceVariant),
-        labelLarge: TextStyle(fontFamily: 'Vazirmatn', fontWeight: FontWeight.w600),
+        labelLarge: const TextStyle(fontFamily: 'Vazirmatn', fontWeight: FontWeight.w600),
       );
 
   static InputDecorationTheme _inputTheme(ColorScheme scheme, Color borderColor, Color fill) =>

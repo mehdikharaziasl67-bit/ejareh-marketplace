@@ -324,7 +324,7 @@ class _HighlightedInvoiceCard extends StatelessWidget {
                       const Text('شماره کارت رسمی اجاره', style: TextStyle(color: Colors.white70, fontSize: 10)),
                       const SizedBox(height: 2),
                       Text(officialCard == null ? 'شماره کارت از تنظیمات سرور خوانده می‌شود' : _formatCard(officialCard!), textDirection: TextDirection.ltr, style: TextStyle(color: Colors.white, fontSize: officialCard == null ? 12 : 17, fontWeight: FontWeight.w800, letterSpacing: 1.2)),
-                      Text(officialOwner == null ? '' : 'به نام: $officialOwner', style: TextStyle(color: Colors.white70, fontSize: 10)),
+                      Text(officialOwner == null ? '' : 'به نام: $officialOwner', style: const TextStyle(color: Colors.white70, fontSize: 10)),
                     ],
                   ),
                 ),

@@ -160,9 +160,9 @@ class _HomeScreenState extends State<HomeScreen> {
         child: Column(
           children: [
             // ---------- نوار بالا و جستجو (ثابت در بالای صفحه) ----------
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-              child: const Row(
+            const Padding(
+              padding: EdgeInsets.fromLTRB(16, 8, 16, 0),
+              child: Row(
                 children: [
                   Text('اجاره', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w900, color: Color(0xFF0F766E))),
                 ],
