@@ -19,6 +19,9 @@ class MainShell extends StatefulWidget {
 class _MainShellState extends State<MainShell> {
   int _index = 0;
 
+  /// حالت فشرده نوبار: هنگام اسکرول به پایین، نوار به کپسول شناور فقط-آیکونی تبدیل می‌شود
+  bool _compact = false;
+
   static const _tabs = [
     HomeScreen(),
     SearchScreen(),
@@ -36,30 +39,74 @@ class _MainShellState extends State<MainShell> {
     }
   }
 
+  bool _handleScroll(ScrollNotification n) {
+    if (n.metrics.axis != Axis.vertical) return false;
+    if (n is ScrollUpdateNotification) {
+      final delta = n.scrollDelta ?? 0;
+      if (n.metrics.pixels <= 0) {
+        // بالای فهرست: همیشه نوار کامل
+        if (_compact) setState(() => _compact = false);
+      } else if (delta > 3 && !_compact) {
+        setState(() => _compact = true);
+      } else if (delta < -3 && _compact) {
+        setState(() => _compact = false);
+      }
+    }
+    return false;
+  }
+
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final unread = context.watch<ChatProvider>().unreadTotal;
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
+    const anim = Duration(milliseconds: 280);
 
     return Scaffold(
-      body: IndexedStack(index: _index == 2 ? 0 : _index, children: _tabs),
-      bottomNavigationBar: Container(
+      body: NotificationListener<ScrollNotification>(
+        onNotification: _handleScroll,
+        child: IndexedStack(index: _index == 2 ? 0 : _index, children: _tabs),
+      ),
+      bottomNavigationBar: AnimatedContainer(
+        duration: anim,
+        curve: Curves.easeInOut,
+        clipBehavior: Clip.antiAlias,
+        margin: _compact
+            ? EdgeInsets.fromLTRB(28, 0, 28, 12 + bottomInset)
+            : EdgeInsets.zero,
         decoration: BoxDecoration(
           color: Theme.of(context).bottomNavigationBarTheme.backgroundColor,
-          border: Border(top: BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.5))),
+          borderRadius: BorderRadius.circular(_compact ? 999 : 0),
+          border: _compact
+              ? Border.all(color: scheme.outlineVariant.withValues(alpha: 0.5))
+              : Border(top: BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.5))),
+          boxShadow: _compact
+              ? [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.14),
+                    blurRadius: 20,
+                    offset: const Offset(0, 6),
+                  ),
+                ]
+              : const [],
         ),
-        child: SafeArea(
-          top: false,
-          child: SizedBox(
-            height: 64,
-            child: Row(
-              children: [
-                _navItem(0, Icons.home_outlined, Icons.home_rounded, 'خانه', scheme),
-                _navItem(1, Icons.search_rounded, Icons.search_rounded, 'جستجو', scheme, weight: 2),
-                Expanded(child: _centerCta(scheme)),
-                _navItem(3, Icons.chat_bubble_outline_rounded, Icons.chat_bubble_rounded, 'پیام‌ها', scheme, badge: unread, weight: 2),
-                _navItem(4, Icons.person_outline_rounded, Icons.person_rounded, 'حساب من', scheme),
-              ],
+        child: Padding(
+          padding: EdgeInsets.only(bottom: _compact ? 0 : bottomInset),
+          child: AnimatedSize(
+            duration: anim,
+            curve: Curves.easeInOut,
+            alignment: Alignment.bottomCenter,
+            child: SizedBox(
+              height: _compact ? 58 : 66,
+              child: Row(
+                children: [
+                  _navItem(0, Icons.home_outlined, Icons.home_rounded, 'خانه', scheme),
+                  _navItem(1, Icons.search_outlined, Icons.search_rounded, 'جستجو', scheme, weight: 2),
+                  Expanded(child: _centerCta(scheme)),
+                  _navItem(3, Icons.chat_bubble_outline_rounded, Icons.chat_bubble_rounded, 'پیام‌ها', scheme, badge: unread, weight: 2),
+                  _navItem(4, Icons.person_outline_rounded, Icons.person_rounded, 'حساب من', scheme),
+                ],
+              ),
             ),
           ),
         ),
@@ -71,15 +118,17 @@ class _MainShellState extends State<MainShell> {
     return Center(
       child: GestureDetector(
         onTap: _openWizard,
-        child: Container(
-          width: 58,
-          height: 58,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 260),
+          curve: Curves.easeInOut,
+          width: _compact ? 48 : 58,
+          height: _compact ? 48 : 58,
           decoration: BoxDecoration(
             shape: BoxShape.circle,
             gradient: LinearGradient(colors: [scheme.primary, const Color(0xFF2DD4BF)]),
             boxShadow: [BoxShadow(color: scheme.primary.withValues(alpha: 0.4), blurRadius: 12, offset: const Offset(0, 4))],
           ),
-          child: const Icon(Icons.add_rounded, color: Colors.white, size: 32),
+          child: Icon(Icons.add_rounded, color: Colors.white, size: _compact ? 28 : 32),
         ),
       ),
     );
@@ -99,17 +148,36 @@ class _MainShellState extends State<MainShell> {
     return Expanded(
       flex: weight,
       child: InkWell(
-        onTap: () => setState(() => _index = index),
+        onTap: () => setState(() {
+          _index = index;
+          _compact = false; // با تعویض تب، نوار کامل برمی‌گردد
+        }),
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Badge(
-              isLabelVisible: badge > 0,
-              label: Text(badge > 99 ? '۹۹+' : badge.toString(), style: const TextStyle(fontSize: 11)),
-              child: Icon(selected ? filled : outline, color: color, size: 23),
+            Container(
+              padding: const EdgeInsets.all(5),
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: selected ? scheme.primaryContainer.withValues(alpha: 0.55) : Colors.transparent,
+              ),
+              child: Badge(
+                isLabelVisible: badge > 0,
+                label: Text(badge > 99 ? '۹۹+' : badge.toString(), style: const TextStyle(fontSize: 11)),
+                child: Icon(selected ? filled : outline, color: color, size: 22),
+              ),
             ),
-            const SizedBox(height: 2),
-            Text(label, style: TextStyle(fontSize: 12, color: color, fontWeight: selected ? FontWeight.w700 : FontWeight.w400)),
+            AnimatedSize(
+              duration: const Duration(milliseconds: 220),
+              curve: Curves.easeInOut,
+              alignment: Alignment.topCenter,
+              child: _compact
+                  ? const SizedBox.shrink()
+                  : Padding(
+                      padding: const EdgeInsets.only(top: 1),
+                      child: Text(label, style: TextStyle(fontSize: 12, color: color, fontWeight: selected ? FontWeight.w700 : FontWeight.w400)),
+                    ),
+            ),
           ],
         ),
       ),
