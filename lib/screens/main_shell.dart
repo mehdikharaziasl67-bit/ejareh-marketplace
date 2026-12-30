@@ -43,13 +43,21 @@ class _MainShellState extends State<MainShell> {
     if (n.metrics.axis != Axis.vertical) return false;
     if (n is ScrollUpdateNotification) {
       final delta = n.scrollDelta ?? 0;
-      if (n.metrics.pixels <= 0) {
-        // بالای فهرست: همیشه نوار کامل
-        if (_compact) setState(() => _compact = false);
-      } else if (delta > 3 && !_compact) {
-        setState(() => _compact = true);
-      } else if (delta < -3 && _compact) {
-        setState(() => _compact = false);
+      final pixels = n.metrics.pixels;
+      final bool? target;
+      if (pixels <= 40) {
+        target = false; // نزدیک بالای فهرست: همیشه نوار کامل
+      } else if (pixels > 140) {
+        target = true; // عمق صفحه: کپسول شناور
+      } else if (delta > 3) {
+        target = true; // اسکرول به سمت انتها (انگشت به بالا)
+      } else if (delta < -3) {
+        target = false; // اسکرول به سمت ابتدا (انگشت به پایین)
+      } else {
+        target = null;
+      }
+      if (target != null && target != _compact) {
+        setState(() => _compact = target);
       }
     }
     return false;
@@ -72,7 +80,7 @@ class _MainShellState extends State<MainShell> {
         curve: Curves.easeInOut,
         clipBehavior: Clip.antiAlias,
         margin: _compact
-            ? EdgeInsets.fromLTRB(28, 0, 28, 12 + bottomInset)
+            ? EdgeInsets.fromLTRB(44, 0, 44, 12 + bottomInset)
             : EdgeInsets.zero,
         decoration: BoxDecoration(
           color: Theme.of(context).bottomNavigationBarTheme.backgroundColor,
