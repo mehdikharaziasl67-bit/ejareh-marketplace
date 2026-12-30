@@ -44,7 +44,7 @@ class _MainShellState extends State<MainShell> {
     if (n is ScrollUpdateNotification) {
       final delta = n.scrollDelta ?? 0;
       final pixels = n.metrics.pixels;
-      final bool? target;
+      bool target = _compact;
       if (pixels <= 40) {
         target = false; // نزدیک بالای فهرست: همیشه نوار کامل
       } else if (pixels > 140) {
@@ -53,10 +53,8 @@ class _MainShellState extends State<MainShell> {
         target = true; // اسکرول به سمت انتها (انگشت به بالا)
       } else if (delta < -3) {
         target = false; // اسکرول به سمت ابتدا (انگشت به پایین)
-      } else {
-        target = null;
       }
-      if (target != null && target != _compact) {
+      if (target != _compact) {
         setState(() => _compact = target);
       }
     }
