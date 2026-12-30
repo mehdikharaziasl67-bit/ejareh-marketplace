@@ -54,7 +54,7 @@ class _ListingDetailScreenState extends State<ListingDetailScreen> {
     }
   }
 
-  int? get _nightlyPrice {
+  int? get _dailyPrice {
     if (listing.priceDaily != null) return listing.priceDaily;
     if (listing.priceWeekly != null) return (listing.priceWeekly! / 7).round();
     if (listing.priceMonthly != null) return (listing.priceMonthly! / 30).round();
@@ -64,9 +64,9 @@ class _ListingDetailScreenState extends State<ListingDetailScreen> {
 
   ({int nights, int rent, int discount, int total})? get _quote {
     final nights = _range.nights;
-    final nightly = _nightlyPrice;
-    if (nights == null || nights <= 0 || nightly == null) return null;
-    final rent = nightly * nights;
+    final daily = _dailyPrice;
+    if (nights == null || nights <= 0 || daily == null) return null;
+    final rent = daily * nights;
     final discount = (rent * listing.discountPct) ~/ 100;
     return (nights: nights, rent: rent, discount: discount, total: rent - discount);
   }
@@ -521,7 +521,7 @@ class _ListingDetailScreenState extends State<ListingDetailScreen> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(_nightlyPrice != null ? '${formatToman(_nightlyPrice)} / شب' : 'قیمت توافقی',
+                    Text(_dailyPrice != null ? 'روزانه ${formatToman(_dailyPrice)} تومان' : 'قیمت توافقی',
                         style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: scheme.primary)),
                     Text('ودیعه: ${formatToman(listing.deposit)}', style: TextStyle(fontSize: 12.5, color: scheme.onSurfaceVariant)),
                   ],
