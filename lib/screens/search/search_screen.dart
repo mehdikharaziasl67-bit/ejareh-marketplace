@@ -504,7 +504,6 @@ class _FilterSheetState extends State<_FilterSheet> {
                 return ChoiceChip(
                   label: Text(opt, style: TextStyle(fontSize: 13.5, color: selected ? Colors.white : null)),
                   selectedColor: const Color(0xFF0F766E),
-                  checkColor: Colors.white,
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                   selected: selected,
                   onSelected: (v) => setState(() => ctrl.text = v ? opt : ''),
@@ -558,7 +557,6 @@ class _FilterSheetState extends State<_FilterSheet> {
                 return ChoiceChip(
                   label: Text(cat.title, style: TextStyle(fontSize: 13, color: selected ? Colors.white : null)),
                   selectedColor: const Color(0xFF0F766E),
-                  checkColor: Colors.white,
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                   selected: selected,
                   onSelected: (v) {
@@ -580,7 +578,6 @@ class _FilterSheetState extends State<_FilterSheet> {
                   return ChoiceChip(
                     label: Text(sub, style: TextStyle(fontSize: 13.5, color: selected ? Colors.white : null)),
                     selectedColor: const Color(0xFF0F766E),
-                    checkColor: Colors.white,
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                     selected: selected,
                     onSelected: (v) => market.setSubcategory(v ? sub : null),

@@ -74,7 +74,6 @@ class Step1Category extends StatelessWidget {
               return ChoiceChip(
                 label: Text(sub, style: TextStyle(fontSize: 14.5, color: selected ? Colors.white : null)),
                 selectedColor: const Color(0xFF0F766E),
-                checkColor: Colors.white,
                 selected: selected,
                 onSelected: (v) => w.setSpec(kSubcategorySpecKey, v ? sub : ''),
               );
