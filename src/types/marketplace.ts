@@ -216,6 +216,8 @@ export interface Listing {
   unavailableDays?: number[]; // day indices relative to today (0..30)
   reviews: ReviewItem[];
   photoCount: number;
+  /** Present on light list payloads: fetch the full detail record before showing the gallery. */
+  light?: boolean;
   cancellationPolicy: string;
   requiredDocs: string;
   // 5-Layer Safety terms
@@ -325,7 +327,7 @@ export interface NotificationItem {
   timeAgo: string;
   createdAt?: string;
   read: boolean;
-  type: 'request' | 'message' | 'system' | 'safety' | 'payment';
+  type: 'request' | 'message' | 'system' | 'safety' | 'payment' | 'security';
 }
 
 export interface ListingDraft {
@@ -409,6 +411,56 @@ export interface MonetizationSettings {
   manualCardNumber: string;
   manualAccountOwner: string;
   configuredGateways?: { zarinpal: boolean; zibal: boolean };
+}
+
+/** Per-listing owner statistics (dashboard «آمار آگهی‌ها» tab). */
+export interface MyListingStatsItem {
+  id: string;
+  title: string;
+  status: string;
+  image: string;
+  viewsTotal: number;
+  viewsLast7Days: number;
+  dailySeries: { date: string; count: number }[];
+  requestsCount: number;
+  favoritesCount: number;
+  avgRating: number;
+  reviewCount: number;
+  conversionRate: number;
+  expiresAt?: string;
+}
+
+export interface IncomeTrendBucket {
+  /** Jalali year-month key, e.g. "1404-02". */
+  key: string;
+  label: string;
+  amount: number;
+  requests: number;
+}
+
+export interface MyIncomeTrend {
+  series: IncomeTrendBucket[];
+  totalAllTime: number;
+  thisMonthAmount: number;
+  previousMonthAmount: number;
+  /** Month-over-month change in percent; null when previous month is 0. */
+  growthPercent: number | null;
+  months: number;
+}
+
+export interface MyListingStatsPayload {
+  listings: MyListingStatsItem[];
+  income: MyIncomeTrend;
+}
+
+export interface UserSessionItem {
+  id: string;
+  ipAddress: string | null;
+  userAgent: string | null;
+  deviceLabel: string;
+  createdAt: string;
+  lastSeenAt: string;
+  isCurrent: boolean;
 }
 
 export interface PaymentOrder {

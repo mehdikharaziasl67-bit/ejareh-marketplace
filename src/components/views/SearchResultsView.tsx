@@ -1,16 +1,21 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Grid2x2,
   List,
+  MapPin,
   RotateCcw,
   Search,
   SlidersHorizontal,
   X,
 } from 'lucide-react';
 import { fetchMarketplace } from '../../lib/api';
-import { IRAN_CITIES, IRAN_PROVINCES } from '../../constants/iranCities';
+import { readRecentCities, pushRecentCities } from '../../lib/recentCities';
+import { cityButtonLabel, formatCityList, splitCityList } from '../../lib/searchCity';
+import { CityPickerDialog } from '../ui/CityPickerDialog';
 import {
   MAX_SEARCH_DEPOSIT_SLIDER,
   MAX_SEARCH_PRICE_SLIDER,
@@ -105,6 +110,9 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
   const [query, setQuery] = useState(initialQuery);
   const [categoryId, setCategoryId] = useState<CategoryId | 'all'>(initialCategory);
   const [city, setCity] = useState(initialCity);
+  const [cityDialogOpen, setCityDialogOpen] = useState(false);
+  const [recentCities, setRecentCities] = useState<string[]>([]);
+  const selectedCities = useMemo(() => splitCityList(city), [city]);
   const [rentalUnit, setRentalUnit] = useState<RentalUnit>(initialRentalUnit);
   const [maxPrice, setMaxPrice] = useState<number>(initialMaxPrice);
   const [maxDeposit, setMaxDeposit] = useState<number>(initialMaxDeposit);
@@ -214,7 +222,7 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
           q: debouncedQuery.trim() || undefined,
           category: categoryId !== 'all' ? categoryId : undefined,
           city: city !== 'همه شهرها' ? city : undefined,
-          maxPrice: maxPrice < MAX_SEARCH_PRICE_SLIDER ? maxPrice : undefined,
+            maxPrice: maxPrice < MAX_SEARCH_PRICE_SLIDER ? maxPrice : undefined,
           maxDeposit: maxDeposit < MAX_SEARCH_DEPOSIT_SLIDER ? maxDeposit : undefined,
           verifiedOnly: verifiedOnly || undefined,
           condition: condition !== 'all' ? condition : undefined,
@@ -390,22 +398,38 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
 
       <div className="space-y-2">
         <label className="block font-semibold text-xs text-slate-500 dark:text-slate-400">شهر</label>
-        <select
-          value={city}
-          onChange={(e) => setCity(e.target.value)}
-          className="w-full h-10 px-3 rounded-xl bg-slate-50 dark:bg-slate-900 border border-[#E2E8F0] dark:border-[#1E293B] outline-none"
+        {/* Same modal and selection as the header city button. */}
+        <button
+          type="button"
+          onClick={() => {
+            setRecentCities(readRecentCities());
+            setCityDialogOpen(true);
+          }}
+          aria-label="انتخاب شهر"
+          className="w-full h-10 px-3 rounded-xl bg-slate-50 dark:bg-slate-900 border border-[#E2E8F0] dark:border-[#1E293B] outline-none flex items-center justify-between gap-2 cursor-pointer text-start"
         >
-          <option value="همه شهرها">همه شهرها</option>
-          {IRAN_PROVINCES.map((prov) => (
-            <optgroup key={prov} label={prov}>
-              {IRAN_CITIES.filter((c) => c.province === prov).map((c) => (
-                <option key={c.name} value={c.name}>
-                  {c.name}
-                </option>
-              ))}
-            </optgroup>
-          ))}
-        </select>
+          <span className="flex items-center gap-1.5 min-w-0">
+            <MapPin className="w-4 h-4 shrink-0 text-[#0F766E] dark:text-[#2DD4BF]" />
+            <span className="truncate">{cityButtonLabel(selectedCities)}</span>
+          </span>
+          <ChevronDown className="w-4 h-4 shrink-0 text-slate-400" />
+        </button>
+        {/* Portal to <body>: the filter panel has its own stacking context and
+            transforms, which would clip the fixed overlay and let cards show over it. */}
+        {cityDialogOpen &&
+          createPortal(
+            <CityPickerDialog
+              appliedCities={selectedCities}
+              recentCities={recentCities}
+              onClose={() => setCityDialogOpen(false)}
+              onApply={(cities) => {
+                setCityDialogOpen(false);
+                pushRecentCities(cities);
+                setCity(formatCityList(cities));
+              }}
+            />,
+            document.body
+          )}
       </div>
 
       <div className="space-y-2">
@@ -602,7 +626,7 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
               onClick={() => setCategoryId('all')}
               className={`px-3.5 py-2 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 border transition-colors cursor-pointer ${
                 categoryId === 'all'
-                  ? 'bg-[#111827] dark:bg-[#14B8A6] text-white border-transparent'
+                  ? 'bg-[#0F766E] dark:bg-[#14B8A6] text-white border-transparent'
                   : 'bg-white dark:bg-[#111827] border-[#E2E8F0] dark:border-[#1E293B] text-slate-600 dark:text-slate-300'
               }`}
             >
@@ -615,7 +639,7 @@ export const SearchResultsView: React.FC<SearchResultsViewProps> = ({
                 onClick={() => setCategoryId(cat.id)}
                 className={`px-3.5 py-2 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 border transition-colors cursor-pointer ${
                   categoryId === cat.id
-                    ? 'bg-[#111827] dark:bg-[#14B8A6] text-white border-transparent'
+                    ? 'bg-[#0F766E] dark:bg-[#14B8A6] text-white border-transparent'
                     : 'bg-white dark:bg-[#111827] border-[#E2E8F0] dark:border-[#1E293B] text-slate-600 dark:text-slate-300 hover:border-[#14B8A6]'
                 }`}
               >

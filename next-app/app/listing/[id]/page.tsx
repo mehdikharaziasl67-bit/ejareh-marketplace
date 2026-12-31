@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
-import { getListingDetailData } from '@shared/db/repository.ts';
+import { getListingDetailData, recordListingView } from '@shared/db/repository.ts';
+import { getServerAnonViewerKey, getServerViewerId } from '../../../lib/viewer';
 import { formatToman } from '@shared/utils/format.ts';
 import { getSiteBaseUrl } from '../../../lib/site';
 import { ListingCard } from '../../../components/listing-card';
@@ -17,8 +18,8 @@ function listingDescription(listing: NonNullable<DetailData>['listing']): string
   const parts = [
     `${listing.title} برای اجاره در ${listing.city}`,
     listing.neighborhood ? `(${listing.neighborhood})` : '',
-    `قیمت روزانه ${formatToman(listing.priceDaily)} تومان`,
-    listing.deposit ? `ودیعه ${formatToman(listing.deposit)} تومان` : '',
+    `قیمت روزانه ${formatToman(listing.priceDaily)}`,
+    listing.deposit ? `ودیعه ${formatToman(listing.deposit)}` : '',
   ];
   return parts.join(' ').trim().slice(0, 160);
 }
@@ -33,7 +34,11 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
     const { listing } = data;
     const url = `/listing/${listing.id}`;
     const description = listingDescription(listing);
-    const image = Array.isArray(listing.images) ? listing.images[0] : undefined;
+    // OpenGraph/Twitter validators only fetch http(s) image URLs; listing
+    // photos stored as data URLs cannot be used as social preview images.
+    const image = (Array.isArray(listing.images) ? listing.images : []).find((src) =>
+      /^https?:\/\//i.test(src)
+    );
     return {
       title: listing.title,
       description,
@@ -82,15 +87,31 @@ async function ListingDetailPageSsr({ params }: { params: Params }) {
   }
 
   const { listing, similarListings, owners } = data;
+
+  // View tracking + owner banner: the owner's own visit is never counted.
+  const viewerId = await getServerViewerId();
+  const isOwnerViewer = viewerId !== null && viewerId === Number(listing.ownerId);
+  try {
+    await recordListingView({
+      listingId: num,
+      userId: viewerId,
+      anonKey: viewerId ? undefined : await getServerAnonViewerKey(),
+    });
+  } catch {
+    // View tracking must never break the public listing page.
+  }
+
   const owner = owners[listing.ownerId];
   const images = Array.isArray(listing.images) ? listing.images : [];
   const baseUrl = getSiteBaseUrl();
+  const httpImages = images.filter((src) => /^https?:\/\//i.test(src));
   const jsonLd = {
     '@context': 'https://schema.org',
     '@type': 'Product',
     name: listing.title,
     description: listing.description || listingDescription(listing),
-    image: images.length > 0 ? images : undefined,
+    image: httpImages.length > 0 ? httpImages : undefined,
+    sku: String(listing.id),
     url: `${baseUrl}/listing/${listing.id}`,
     offers: {
       '@type': 'Offer',
@@ -113,12 +134,51 @@ async function ListingDetailPageSsr({ params }: { params: Params }) {
       : {}),
   };
 
+  const breadcrumbLd = {
+    '@context': 'https://schema.org',
+    '@type': 'BreadcrumbList',
+    itemListElement: [
+      { '@type': 'ListItem', position: 1, name: 'خانه', item: `${baseUrl}/` },
+      {
+        '@type': 'ListItem',
+        position: 2,
+        name: `اجاره در ${listing.city}`,
+        item: `${baseUrl}/city/${encodeURIComponent(listing.city)}`,
+      },
+      {
+        '@type': 'ListItem',
+        position: 3,
+        name: listing.title,
+        item: `${baseUrl}/listing/${listing.id}`,
+      },
+    ],
+  };
+
   return (
     <main className="mx-auto w-full max-w-7xl px-4 py-10 sm:px-6 lg:px-8">
+      {isOwnerViewer && (
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-teal-300 bg-teal-50 px-4 py-3 dark:border-teal-800 dark:bg-teal-950/40">
+          <p className="text-sm font-bold text-teal-800 dark:text-teal-200">
+            این آگهی شماست — آمار بازدید و درخواست‌ها در پنل کاربری قابل مشاهده است.
+          </p>
+          <a
+            href="/dashboard"
+            className="rounded-xl bg-[#0F766E] px-3.5 py-1.5 text-xs font-bold text-white transition hover:bg-[#0D625B]"
+          >
+            مشاهده آمار و مدیریت آگهی
+          </a>
+        </div>
+      )}
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{
           __html: JSON.stringify(jsonLd).replace(/</g, '\\u003c'),
+        }}
+      />
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{
+          __html: JSON.stringify(breadcrumbLd).replace(/</g, '\\u003c'),
         }}
       />
       <div className="grid gap-8 lg:grid-cols-[1.4fr_1fr]">
@@ -128,6 +188,7 @@ async function ListingDetailPageSsr({ params }: { params: Params }) {
               <img
                 src={images[0]}
                 alt={listing.title}
+                fetchPriority="high"
                 style={{ aspectRatio: '100 / 80' }}
                 className="aspect-[100/80] w-full rounded-3xl border border-[var(--app-border)] object-cover"
               />

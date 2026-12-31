@@ -1,4 +1,5 @@
-import { createHash, randomBytes } from 'crypto';
+import { createHash, randomInt } from 'crypto';
+import { PROFILE_INCOMPLETE_ERROR, isHandoverProfileComplete } from '../lib/profileCompleteness.ts';
 import { and, asc, count, desc, eq, inArray, isNull, like, lt, max, ne, or, sql } from 'drizzle-orm';
 import { db } from './index.ts';
 import {
@@ -222,9 +223,10 @@ async function findConflictingCardEvidenceTx(
 }
 
 export function makeOrderCode(): string {
-  // Cryptographically random (48-bit) — the DB unique constraint on
-  // order_code makes collisions practically impossible without retry loops.
-  return `INV-${randomBytes(6).toString('hex').toUpperCase()}`;
+  // Digits-only numeric code (always 10 digits, above the 6-digit minimum)
+  // so it is easy to read aloud and type. The unique constraint on
+  // order_code guards against collisions.
+  return `INV-${randomInt(1_000_000_000, 10_000_000_000)}`;
 }
 
 export async function getMonetizationSettingsRow() {
@@ -492,6 +494,21 @@ export async function saveRequestHandover(
   const isRenter = reqRow.renterId === userId;
   if (!isOwner && !isRenter) {
     throw new Error('FORBIDDEN');
+  }
+
+  // Handover/return requires a completed profile (name, mobile, national code, card digits).
+  const [profile] = await db
+    .select({
+      fullName: users.fullName,
+      phone: users.phone,
+      nationalCode: users.nationalCode,
+      bankCardLast4: users.bankCardLast4,
+    })
+    .from(users)
+    .where(eq(users.id, userId))
+    .limit(1);
+  if (!profile || !isHandoverProfileComplete(profile)) {
+    throw new Error(PROFILE_INCOMPLETE_ERROR);
   }
 
   const safePhotos = input.photos.filter(isSafeImageUrl).slice(0, 6);

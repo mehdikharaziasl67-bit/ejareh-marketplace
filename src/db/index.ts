@@ -28,6 +28,9 @@ export const createPool = () => {
         ...(sslOption ? { ssl: sslOption } : {}),
         max: 10,
         connectionTimeoutMillis: 15000,
+        idleTimeoutMillis: 30_000,
+        keepAlive: true,
+        keepAliveInitialDelayMillis: 10_000,
       });
     } else {
       const rawPort = process.env['SQL_PORT'];
@@ -42,6 +45,9 @@ export const createPool = () => {
         ...(sslOption ? { ssl: sslOption } : {}),
         max: 10,
         connectionTimeoutMillis: 15000,
+        idleTimeoutMillis: 30_000,
+        keepAlive: true,
+        keepAliveInitialDelayMillis: 10_000,
       });
     }
 

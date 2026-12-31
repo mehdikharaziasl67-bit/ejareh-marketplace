@@ -1,5 +1,4 @@
 import { findValidUserSession, getUserByUid } from '@shared/db/repository.ts';
-import { adminAuth } from '@shared/lib/firebase-admin.ts';
 import {
   BlacklistedUserError,
   CSRF_HEADER_NAME,
@@ -19,8 +18,7 @@ import { jsonError } from './http';
  * src/lib/session.ts, keeping identical resolution order, CSRF rules,
  * status codes and Persian error messages.
  *
- * Order: (1) Authorization Bearer (opaque mobile session token or Firebase
- * ID token), (2) HttpOnly session cookie with CSRF check on mutations.
+ * Order: (1) Authorization Bearer (opaque phone-login session token), (2) HttpOnly session cookie with CSRF check on mutations.
  */
 export interface AuthenticatedUser {
   uid: string;
@@ -28,7 +26,7 @@ export interface AuthenticatedUser {
   email?: string;
   name?: string;
   phone?: string;
-  provider: 'firebase' | 'otp';
+  provider: 'otp';
 }
 
 export type RequireAuthResult =
@@ -116,7 +114,7 @@ export function isValidCsrfRequest(req: Request): boolean {
 
 async function resolveBearerUser(bearerToken: string): Promise<AuthenticatedUser | null> {
   // 1) Opaque OTP session token (native mobile clients sharing this DB).
-  // Opaque tokens have no dots, whereas Firebase JWTs have 3 segments.
+  // Opaque phone-login session tokens only; Firebase/Google identities are not accepted.
   if (!bearerToken.includes('.') && bearerToken.length >= 32) {
     const sessionRecord = await findValidUserSession(hashSessionToken(bearerToken));
     if (sessionRecord) {
@@ -135,29 +133,11 @@ async function resolveBearerUser(bearerToken: string): Promise<AuthenticatedUser
     return null;
   }
 
-  // 2) Firebase ID token (Google Sign-In on web or mobile)
-  let decoded: Awaited<ReturnType<typeof adminAuth.verifyIdToken>>;
-  try {
-    decoded = await adminAuth.verifyIdToken(bearerToken);
-  } catch (error) {
-    console.error('Error verifying Firebase token:', error);
-    return null;
-  }
-  // Firebase identity alone says nothing about the local account state:
-  // enforce the blacklist against the DB row (when one exists) here too.
-  const dbUser = await getUserByUid(decoded.uid);
-  assertNotBlacklisted(dbUser);
-  return {
-    uid: decoded.uid,
-    email: decoded.email,
-    name: decoded.name,
-    phone: decoded.phone_number,
-    provider: 'firebase',
-  };
+  return null;
 }
 
 export async function requireAuth(req: Request): Promise<RequireAuthResult> {
-  // 1) Authorization: Bearer <mobile-otp-session-token | firebase-id-token>
+  // 1) Authorization: Bearer <phone-login session token>
   const bearerToken = getBearerToken(req);
   if (bearerToken) {
     try {

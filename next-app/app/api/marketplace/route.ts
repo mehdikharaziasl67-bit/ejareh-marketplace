@@ -1,5 +1,6 @@
-import { getMarketplaceData } from '@shared/db/repository.ts';
+import { findUserIdByUid, getMarketplaceData } from '@shared/db/repository.ts';
 import { getSafeClientErrorMessage } from '@shared/lib/httpErrors.ts';
+import { getOptionalUser } from '../../../lib/auth';
 import { jsonError } from '../../../lib/http';
 
 // Port of GET /api/marketplace (src/server/routes/public.ts) — identical
@@ -42,10 +43,17 @@ export async function GET(req: Request) {
           .slice(0, 100)
       : undefined;
 
+    // Signed-in owners don't see their own ads in public browse/search.
+    const viewer = await getOptionalUser(req);
+    const viewerId =
+      viewer?.userId ?? (viewer?.uid ? await findUserIdByUid(viewer.uid) : null) ?? undefined;
+
     const data = await getMarketplaceData({
+      excludeOwnerId: viewerId,
       q: strParam(searchParams.get('q')),
       category: strParam(searchParams.get('category')),
       city: strParam(searchParams.get('city')),
+      nearby: searchParams.get('nearby') === '1',
       maxPrice: parseIntParam(searchParams.get('maxPrice')),
       maxDeposit: parseIntParam(searchParams.get('maxDeposit')),
       verifiedOnly:
@@ -59,6 +67,7 @@ export async function GET(req: Request) {
       ids: ids && ids.length > 0 ? ids : undefined,
       ownerId: parseIntParam(searchParams.get('ownerId')),
       excludeId: parseIntParam(searchParams.get('excludeId')),
+      light: searchParams.get('light') === '1',
       // Showcase (demo data) is included for the legacy bare call and when
       // explicitly requested, but skipped on paginated/search requests.
       includeShowcase:

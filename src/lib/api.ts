@@ -1,4 +1,3 @@
-import { auth, authFetch } from './firebase.ts';
 import type {
   BlacklistEntry,
   Category,
@@ -6,6 +5,8 @@ import type {
   Listing,
   MessageThread,
   MonetizationSettings,
+  MyListingStatsPayload,
+  UserSessionItem,
   NotificationItem,
   OwnerProfile,
   PaymentOrder,
@@ -80,22 +81,7 @@ async function smartAuthFetch(url: string, options: RequestInit = {}): Promise<R
     headers.set('Content-Type', 'application/json');
   }
 
-  // If signed in with Firebase Auth (Google), use its verified Bearer ID token
-  if (auth.currentUser) {
-    const timeout = createTimeoutSignal(options.signal);
-    try {
-      return await authFetch(url, { ...options, headers, signal: timeout.signal });
-    } catch (err) {
-      if (timeout.timedOut) {
-        throw new Error('اتصال به سرور کند است؛ لطفاً دوباره تلاش کنید.');
-      }
-      throw err;
-    } finally {
-      timeout.cleanup();
-    }
-  }
-
-  // Otherwise rely on the 14-day HttpOnly session cookie
+  // Session is carried by the 14-day HttpOnly OTP cookie (phone login only).
   return fetchWithTimeout(url, { ...options, credentials: 'include', headers });
 }
 
@@ -123,6 +109,8 @@ export interface MarketplaceQuery {
   q?: string;
   category?: string;
   city?: string;
+  /** Include neighbouring cities' listings when `city` is set. */
+  nearby?: boolean;
   maxPrice?: number;
   maxDeposit?: number;
   verifiedOnly?: boolean;
@@ -153,6 +141,7 @@ export interface UserBootstrapPayload {
     fullName: string;
     avatarInitials: string;
     city: string;
+    lastSearchCity?: string | null;
     role: 'renter' | 'owner';
     verified: boolean;
     isAdmin?: boolean;
@@ -238,6 +227,7 @@ export async function fetchMarketplace(params: MarketplaceQuery = {}): Promise<M
   setIfPresent('q', params.q?.trim() || undefined);
   setIfPresent('category', params.category);
   setIfPresent('city', params.city);
+  if (params.city && params.nearby) query.set('nearby', '1');
   setIfPresent('maxPrice', params.maxPrice);
   setIfPresent('maxDeposit', params.maxDeposit);
   if (params.verifiedOnly) query.set('verifiedOnly', '1');
@@ -247,6 +237,10 @@ export async function fetchMarketplace(params: MarketplaceQuery = {}): Promise<M
   setIfPresent('sort', params.sort);
   setIfPresent('page', params.page);
   setIfPresent('limit', params.limit);
+  // Web lists only ever render card covers: ask for light payloads (first
+  // image only). The detail view upgrades light cache entries via
+  // fetchListingDetail (see App.tsx).
+  query.set('light', '1');
   setIfPresent('ids', params.ids);
   setIfPresent('ownerId', params.ownerId);
   setIfPresent('excludeId', params.excludeId);
@@ -294,6 +288,7 @@ export async function apiUpdateProfile(payload: {
   fullName?: string;
   email?: string;
   city?: string;
+  lastSearchCity?: string;
   role?: 'renter' | 'owner';
   smsOptIn?: boolean;
 }): Promise<{ user: UserBootstrapPayload['user'] }> {
@@ -661,6 +656,41 @@ export async function apiFetchMyBilling(): Promise<UserBillingPayload> {
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || 'دریافت سوابق مالی ناموفق بود.');
   return data;
+}
+
+/** Record a listing view (deduped server-side per viewer/day). Fire-and-forget. */
+export async function apiRecordListingView(listingId: string | number): Promise<boolean> {
+  const res = await smartAuthFetch(`/api/listings/${listingId}/view`, { method: 'POST' });
+  if (!res.ok) return false;
+  const data = await res.json().catch(() => null);
+  return data?.counted === true;
+}
+
+export async function apiFetchMyListingStats(): Promise<MyListingStatsPayload> {
+  const res = await smartAuthFetch('/api/me/listing-stats');
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'دریافت آمار آگهی‌ها ناموفق بود.');
+  return data;
+}
+
+export async function apiFetchUserSessions(): Promise<UserSessionItem[]> {
+  const res = await smartAuthFetch('/api/me/sessions');
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'دریافت نشست‌های فعال ناموفق بود.');
+  return Array.isArray(data.sessions) ? (data.sessions as UserSessionItem[]) : [];
+}
+
+export async function apiRevokeUserSession(sessionId: string): Promise<void> {
+  const res = await smartAuthFetch(`/api/me/sessions/${sessionId}`, { method: 'DELETE' });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'لغو نشست ناموفق بود.');
+}
+
+export async function apiRevokeOtherUserSessions(): Promise<number> {
+  const res = await smartAuthFetch('/api/me/sessions/revoke-others', { method: 'POST' });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'لغو نشست‌های دیگر ناموفق بود.');
+  return typeof data.revoked === 'number' ? data.revoked : 0;
 }
 
 export async function apiFetchActivePromos(): Promise<DiscountCodeItem[]> {

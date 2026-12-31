@@ -7,12 +7,17 @@ import { ListingCard } from '../../components/listing-card';
 import { ShellGate } from '@/components/shell-gate';
 import { SearchShellPage } from '@/components/shell-pages';
 import { cookies } from 'next/headers';
+import { getServerViewerId } from '../../lib/viewer';
 
 export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = {
   title: 'جستجوی آگهی‌ها',
   description: 'جستجو و فیلتر آگهی‌های اجاره کالا، تجهیزات و املاک در سراسر ایران.',
+  // Query-string result pages must not compete with category/city pages in
+  // the index; links on them still pass ranking signals.
+  robots: { index: false, follow: true },
+  alternates: { canonical: '/search' },
 };
 
 type SearchParams = Promise<{
@@ -39,13 +44,16 @@ async function SearchPageSsr({ searchParams }: { searchParams: SearchParams }) {
   let pagination: Awaited<ReturnType<typeof getMarketplaceData>>['pagination'] | null = null;
   let dbUnavailable = false;
   try {
+    const viewerId = await getServerViewerId();
     const data = await getMarketplaceData({
+      excludeOwnerId: viewerId ?? undefined,
       q: sp.q?.trim() || undefined,
       category: sp.cat && sp.cat !== 'all' ? sp.cat : undefined,
       city: sp.city && sp.city !== 'همه شهرها' ? sp.city : undefined,
       sort,
       page,
       limit: 24,
+      light: true,
     });
     categories = data.categories;
     listings = data.listings;

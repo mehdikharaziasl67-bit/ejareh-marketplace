@@ -1,5 +1,5 @@
 import React from 'react';
-import { Heart, MapPin, ShieldCheck, Star, Camera, Video } from 'lucide-react';
+import { Heart, MapPin, ShieldCheck, Star, Camera, Video, Pin, TrendingUp, Zap } from 'lucide-react';
 import type { DesignConcept, Listing, OwnerProfile } from '../../types/marketplace';
 import {
   formatToman,
@@ -78,6 +78,49 @@ export const ListingCard: React.FC<ListingCardProps> = ({
     </div>
   );
 
+  // Paid visibility promotions are shown as prominent pills in the card
+  // body (under the title) instead of tiny overlays on the photo.
+  // Ladder has no expiry in the data model (it only boosts sort order),
+  // so its badge is shown for same-day ladders only.
+  const isLadderedRecent = Boolean(
+    listing.ladderedAt && Date.now() - new Date(listing.ladderedAt).getTime() < 24 * 60 * 60 * 1000
+  );
+  const hasPromotion = Boolean(listing.isPelle || listing.isUrgent || isLadderedRecent);
+  const promotionBadges = hasPromotion && (
+    <div className={`flex flex-wrap items-center ${compact ? 'gap-1' : 'gap-1.5'}`}>
+      {listing.isPelle && (
+        <span
+          className={`inline-flex items-center gap-1 rounded-full bg-amber-500 font-bold text-white shadow-sm ${
+            compact ? 'px-1.5 py-0.5 text-[10px]' : 'px-2 py-0.5 text-[11px]'
+          }`}
+        >
+          <Pin className={compact ? 'h-3 w-3' : 'h-3.5 w-3.5'} />
+          پله
+        </span>
+      )}
+      {isLadderedRecent && (
+        <span
+          className={`inline-flex items-center gap-1 rounded-full bg-teal-600 font-bold text-white shadow-sm ${
+            compact ? 'px-1.5 py-0.5 text-[10px]' : 'px-2 py-0.5 text-[11px]'
+          }`}
+        >
+          <TrendingUp className={compact ? 'h-3 w-3' : 'h-3.5 w-3.5'} />
+          نردبان
+        </span>
+      )}
+      {listing.isUrgent && (
+        <span
+          className={`inline-flex items-center gap-1 rounded-full bg-rose-600 font-bold text-white shadow-sm ${
+            compact ? 'px-1.5 py-0.5 text-[10px]' : 'px-2 py-0.5 text-[11px]'
+          }`}
+        >
+          <Zap className={compact ? 'h-3 w-3' : 'h-3.5 w-3.5'} />
+          فوری
+        </span>
+      )}
+    </div>
+  );
+
   const mutedText = isForcedDark ? 'text-slate-400' : 'text-[#64748B] dark:text-slate-400';
   const priceText = isForcedDark ? 'text-[#2DD4BF]' : 'text-[#0F766E] dark:text-[#2DD4BF]';
   const dividerClass = isForcedDark ? 'border-slate-800' : 'border-slate-100 dark:border-slate-800';
@@ -95,6 +138,7 @@ export const ListingCard: React.FC<ListingCardProps> = ({
             <div className="flex items-start justify-between gap-2">
               <h3 className="text-sm font-semibold leading-snug line-clamp-2">{listing.title}</h3>
             </div>
+            {hasPromotion && <div className="mt-1.5">{promotionBadges}</div>}
             <div className={`mt-1.5 flex items-center gap-1.5 text-xs ${mutedText}`}>
               <MapPin className="w-3.5 h-3.5 shrink-0" />
               <span className="truncate">
@@ -136,20 +180,6 @@ export const ListingCard: React.FC<ListingCardProps> = ({
           >
             <Heart className={`w-4 h-4 ${isFavorite ? 'fill-rose-500 text-rose-500' : ''}`} />
           </button>
-          {(listing.isPelle || listing.isUrgent) && (
-            <div className="absolute top-2 right-2 flex items-center gap-1">
-              {listing.isPelle && (
-                <span className="px-1.5 py-0.5 rounded-md bg-amber-500 text-white text-[10px] font-bold">
-                  پله
-                </span>
-              )}
-              {listing.isUrgent && (
-                <span className="px-1.5 py-0.5 rounded-md bg-rose-600 text-white text-[10px] font-bold">
-                  فوری
-                </span>
-              )}
-            </div>
-          )}
           <div className="absolute bottom-0 inset-x-0 px-2 py-1.5 bg-gradient-to-t from-black/75 to-transparent flex items-center justify-between text-[11px] text-white tabular-nums">
             <span className="inline-flex items-center gap-0.5">
               <Star className="w-3 h-3 fill-amber-400 text-amber-400" />
@@ -191,20 +221,6 @@ export const ListingCard: React.FC<ListingCardProps> = ({
           >
             <Heart className={`w-4 h-4 ${isFavorite ? 'fill-rose-500 text-rose-500' : ''}`} />
           </button>
-          {(listing.isPelle || listing.isUrgent) && (
-            <div className="absolute top-3 right-3 flex items-center gap-1.5">
-              {listing.isPelle && (
-                <span className="px-2 py-0.5 rounded-md bg-amber-500 text-white text-[11px] font-bold">
-                  پله
-                </span>
-              )}
-              {listing.isUrgent && (
-                <span className="px-2 py-0.5 rounded-md bg-rose-600 text-white text-[11px] font-bold">
-                  فوری
-                </span>
-              )}
-            </div>
-          )}
           {mediaCountBadge}
         </div>
 
@@ -231,6 +247,7 @@ export const ListingCard: React.FC<ListingCardProps> = ({
             <h3 className="mt-2 text-lg font-bold leading-snug group-hover:text-[#0F766E] dark:group-hover:text-[#2DD4BF] transition-colors">
               {listing.title}
             </h3>
+            {hasPromotion && <div className="mt-2">{promotionBadges}</div>}
             <p className={`mt-2 text-sm leading-relaxed line-clamp-2 ${mutedText}`}>
               {listing.description}
             </p>
@@ -296,28 +313,6 @@ export const ListingCard: React.FC<ListingCardProps> = ({
             className={`${compact ? 'w-3.5 h-3.5' : 'w-4 h-4'} ${isFavorite ? 'fill-rose-500 text-rose-500' : ''}`}
           />
         </button>
-        {(listing.isPelle || listing.isUrgent) && (
-          <div className={`absolute ${compact ? 'top-2 right-2' : 'top-3 right-3'} flex items-center gap-1.5`}>
-            {listing.isPelle && (
-              <span
-                className={`py-0.5 rounded-md bg-amber-500 text-white font-bold ${
-                  compact ? 'px-1.5 text-[10px]' : 'px-2 text-[11px]'
-                }`}
-              >
-                پله
-              </span>
-            )}
-            {listing.isUrgent && (
-              <span
-                className={`py-0.5 rounded-md bg-rose-600 text-white font-bold ${
-                  compact ? 'px-1.5 text-[10px]' : 'px-2 text-[11px]'
-                }`}
-              >
-                فوری
-              </span>
-            )}
-          </div>
-        )}
         {mediaCountBadge}
       </div>
 
@@ -345,6 +340,8 @@ export const ListingCard: React.FC<ListingCardProps> = ({
         >
           {listing.title}
         </h3>
+
+        {hasPromotion && <div className={compact ? 'mt-1.5' : 'mt-2'}>{promotionBadges}</div>}
 
         <div
           className={`flex items-center gap-2 ${compact ? 'mt-1.5 text-[11px]' : 'mt-2 text-xs'} ${mutedText}`}

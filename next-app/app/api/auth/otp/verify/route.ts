@@ -12,7 +12,7 @@ import {
   generateSessionToken,
   hashSessionToken,
 } from '@shared/lib/session.ts';
-import { checkDbRateLimit } from '../../../../../lib/rate-limit';
+import { checkDbRateLimit, getClientIp } from '../../../../../lib/rate-limit';
 import { applySessionCookie } from '../../../../../lib/auth';
 import { jsonError, parseJsonBody } from '../../../../../lib/http';
 // normalizeIranPhone lives in the shared melipayamak lib.
@@ -28,10 +28,12 @@ const otpVerifySchema = z.object({
 });
 
 export async function POST(req: Request) {
+  // Generous per-IP cap: shared VPN exit IPs must not lock out strangers
+  // (mirrors the Express limiter; OTP codes also expire quickly).
   const limited = await checkDbRateLimit(
     req,
     'otp-verify',
-    15,
+    60,
     15 * 60_000,
     'تعداد تلاش برای بررسی کد تأیید زیاد است؛ لطفاً کمی صبر کنید.'
   );
@@ -88,7 +90,8 @@ export async function POST(req: Request) {
       user.id,
       hashSessionToken(rawSessionToken),
       expiresAt,
-      req.headers.get('user-agent') ?? undefined
+      req.headers.get('user-agent') ?? undefined,
+      getClientIp(req)
     );
 
     const isMobileClient =

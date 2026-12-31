@@ -71,6 +71,14 @@ CREATE TABLE "favorites" (
 	"created_at" timestamp DEFAULT now() NOT NULL
 );
 --> statement-breakpoint
+CREATE TABLE "listing_views" (
+	"id" serial PRIMARY KEY NOT NULL,
+	"listing_id" integer NOT NULL,
+	"viewer_key" text NOT NULL,
+	"view_date" text NOT NULL,
+	"created_at" timestamp DEFAULT now() NOT NULL
+);
+--> statement-breakpoint
 CREATE TABLE "listing_monthly_rental_stats" (
 	"id" serial PRIMARY KEY NOT NULL,
 	"listing_id" integer NOT NULL,
@@ -388,6 +396,7 @@ CREATE TABLE "user_sessions" (
 	"user_id" integer NOT NULL,
 	"token_hash" text NOT NULL,
 	"user_agent" text,
+	"ip_address" text,
 	"expires_at" timestamp NOT NULL,
 	"last_seen_at" timestamp DEFAULT now() NOT NULL,
 	"revoked_at" timestamp,
@@ -423,6 +432,7 @@ CREATE TABLE "users" (
 	"ad_credit_balance" integer DEFAULT 0 NOT NULL,
 	"wallet_balance" bigint DEFAULT 0 NOT NULL,
 	"sms_opt_in" boolean DEFAULT true NOT NULL,
+	"last_search_city" text,
 	"created_at" timestamp DEFAULT now() NOT NULL,
 	"updated_at" timestamp DEFAULT now() NOT NULL,
 	CONSTRAINT "users_uid_unique" UNIQUE("uid")
@@ -437,6 +447,7 @@ ALTER TABLE "discount_redemptions" ADD CONSTRAINT "discount_redemptions_user_id_
 ALTER TABLE "discount_redemptions" ADD CONSTRAINT "discount_redemptions_order_id_payment_orders_id_fk" FOREIGN KEY ("order_id") REFERENCES "public"."payment_orders"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "favorites" ADD CONSTRAINT "favorites_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "favorites" ADD CONSTRAINT "favorites_listing_id_listings_id_fk" FOREIGN KEY ("listing_id") REFERENCES "public"."listings"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "listing_views" ADD CONSTRAINT "listing_views_listing_id_listings_id_fk" FOREIGN KEY ("listing_id") REFERENCES "public"."listings"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "listing_monthly_rental_stats" ADD CONSTRAINT "listing_monthly_rental_stats_listing_id_listings_id_fk" FOREIGN KEY ("listing_id") REFERENCES "public"."listings"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "listing_specs" ADD CONSTRAINT "listing_specs_listing_id_listings_id_fk" FOREIGN KEY ("listing_id") REFERENCES "public"."listings"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "listings" ADD CONSTRAINT "listings_owner_id_users_id_fk" FOREIGN KEY ("owner_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
@@ -468,12 +479,25 @@ CREATE INDEX "conversations_owner_idx" ON "conversations" USING btree ("owner_id
 CREATE INDEX "discount_redemptions_code_user_idx" ON "discount_redemptions" USING btree ("discount_code_id","user_id");--> statement-breakpoint
 CREATE UNIQUE INDEX "favorites_user_listing_idx" ON "favorites" USING btree ("user_id","listing_id");--> statement-breakpoint
 CREATE INDEX "favorites_listing_idx" ON "favorites" USING btree ("listing_id");--> statement-breakpoint
+CREATE UNIQUE INDEX "listing_views_dedup_idx" ON "listing_views" USING btree ("listing_id","viewer_key","view_date");--> statement-breakpoint
+CREATE INDEX "listing_views_listing_date_idx" ON "listing_views" USING btree ("listing_id","view_date");--> statement-breakpoint
 CREATE UNIQUE INDEX "listing_monthly_rental_stats_listing_period_idx" ON "listing_monthly_rental_stats" USING btree ("listing_id","period_key");--> statement-breakpoint
 CREATE INDEX "listing_monthly_rental_stats_period_idx" ON "listing_monthly_rental_stats" USING btree ("period_key");--> statement-breakpoint
 CREATE INDEX "listing_specs_listing_idx" ON "listing_specs" USING btree ("listing_id");--> statement-breakpoint
 CREATE INDEX "listings_status_expires_idx" ON "listings" USING btree ("status","expires_at");--> statement-breakpoint
 CREATE INDEX "listings_owner_idx" ON "listings" USING btree ("owner_id");--> statement-breakpoint
-CREATE INDEX "listings_status_category_idx" ON "listings" USING btree ("status","category_id");--> statement-breakpoint
+CREATE INDEX "listings_status_category_idx" ON "listings" USING btree ("status","category_id");
+--> statement-breakpoint
+CREATE INDEX "listings_status_created_idx" ON "listings" USING btree ("status","created_at");--> statement-breakpoint
+CREATE INDEX "listings_status_ladder_idx" ON "listings" USING btree ("status","laddered_at");--> statement-breakpoint
+CREATE INDEX "listings_status_price_idx" ON "listings" USING btree ("status","price_daily");--> statement-breakpoint
+CREATE INDEX "listings_status_city_idx" ON "listings" USING btree ("status","city");--> statement-breakpoint
+CREATE EXTENSION IF NOT EXISTS pg_trgm;--> statement-breakpoint
+CREATE INDEX "listings_title_trgm_idx" ON "listings" USING gin ("title" gin_trgm_ops);--> statement-breakpoint
+CREATE INDEX "listings_description_trgm_idx" ON "listings" USING gin ("description" gin_trgm_ops);--> statement-breakpoint
+CREATE INDEX "listings_city_trgm_idx" ON "listings" USING gin ("city" gin_trgm_ops);--> statement-breakpoint
+CREATE INDEX "listings_neighborhood_trgm_idx" ON "listings" USING gin ("neighborhood" gin_trgm_ops);--> statement-breakpoint
+CREATE INDEX "listings_brand_trgm_idx" ON "listings" USING gin ("brand" gin_trgm_ops);--> statement-breakpoint
 CREATE INDEX "messages_conversation_created_idx" ON "messages" USING btree ("conversation_id","created_at");--> statement-breakpoint
 CREATE INDEX "messages_conversation_read_idx" ON "messages" USING btree ("conversation_id","read_at");--> statement-breakpoint
 CREATE INDEX "notifications_user_read_idx" ON "notifications" USING btree ("user_id","read");--> statement-breakpoint
@@ -489,7 +513,8 @@ CREATE INDEX "rate_limit_hits_reset_at_idx" ON "rate_limit_hits" USING btree ("r
 CREATE INDEX "rental_requests_listing_idx" ON "rental_requests" USING btree ("listing_id");--> statement-breakpoint
 CREATE INDEX "rental_requests_renter_idx" ON "rental_requests" USING btree ("renter_id");--> statement-breakpoint
 CREATE INDEX "rental_requests_owner_idx" ON "rental_requests" USING btree ("owner_id");--> statement-breakpoint
-CREATE INDEX "rental_requests_status_created_idx" ON "rental_requests" USING btree ("status","created_at");--> statement-breakpoint
+CREATE INDEX "rental_requests_status_created_idx" ON "rental_requests" USING btree ("status","created_at");
+CREATE INDEX "rental_requests_owner_status_approved_idx" ON "rental_requests" USING btree ("owner_id","status","approved_at");--> statement-breakpoint
 CREATE UNIQUE INDEX "renter_reviews_request_idx" ON "renter_reviews" USING btree ("request_id");--> statement-breakpoint
 CREATE INDEX "renter_reviews_renter_idx" ON "renter_reviews" USING btree ("renter_id");--> statement-breakpoint
 CREATE INDEX "renter_reviews_owner_idx" ON "renter_reviews" USING btree ("owner_id");--> statement-breakpoint

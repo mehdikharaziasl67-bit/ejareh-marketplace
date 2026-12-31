@@ -1,6 +1,5 @@
 import type { Request, Response, NextFunction } from 'express';
 import { findValidUserSession, getUserByUid } from '../db/repository.ts';
-import { adminAuth } from '../lib/firebase-admin.ts';
 import {
   BlacklistedUserError,
   assertNotBlacklisted,
@@ -16,7 +15,7 @@ export interface AuthenticatedUser {
   email?: string;
   name?: string;
   phone?: string;
-  provider: 'firebase' | 'otp';
+  provider: 'otp';
 }
 
 export interface AuthRequest extends Request {
@@ -32,7 +31,7 @@ function getBearerToken(req: Request): string | null {
 
 async function resolveBearerUser(bearerToken: string): Promise<AuthenticatedUser | null> {
   // 1) Try 14-day opaque OTP session token (used by native Mobile App clients sharing this DB)
-  // Opaque hex session tokens have no dots, whereas Firebase JWTs have 3 dot-separated segments.
+  // Opaque hex session tokens (phone login only); Firebase/Google identities are not accepted.
   if (!bearerToken.includes('.') && bearerToken.length >= 32) {
     const sessionRecord = await findValidUserSession(hashSessionToken(bearerToken));
     if (sessionRecord) {
@@ -51,25 +50,7 @@ async function resolveBearerUser(bearerToken: string): Promise<AuthenticatedUser
     return null;
   }
 
-  // 2) Try Firebase ID token (Google Sign-In on Web or Mobile)
-  let decoded: Awaited<ReturnType<typeof adminAuth.verifyIdToken>>;
-  try {
-    decoded = await adminAuth.verifyIdToken(bearerToken);
-  } catch (error) {
-    console.error('Error verifying Firebase token:', error);
-    return null;
-  }
-  // Firebase identity alone says nothing about the local account state:
-  // enforce the blacklist against the DB row (when one exists) here too.
-  const dbUser = await getUserByUid(decoded.uid);
-  assertNotBlacklisted(dbUser);
-  return {
-    uid: decoded.uid,
-    email: decoded.email,
-    name: decoded.name,
-    phone: decoded.phone_number,
-    provider: 'firebase',
-  };
+  return null;
 }
 
 export const requireAuth = async (
@@ -77,7 +58,7 @@ export const requireAuth = async (
   res: Response,
   next: NextFunction
 ): Promise<void> => {
-  // 1) Try Authorization: Bearer <mobile-otp-session-token | firebase-id-token>
+  // 1) Try Authorization: Bearer <phone-login session token>
   const bearerToken = getBearerToken(req);
   if (bearerToken) {
     try {

@@ -24,6 +24,8 @@ export const users = pgTable(
     avatarInitials: text('avatar_initials').notNull().default('کا'),
     avatarBg: text('avatar_bg').notNull().default('bg-teal-700'),
     city: text('city').notNull().default('تهران'),
+    // City last chosen in the home/search filter; restored on the next login (null = never chosen).
+    lastSearchCity: text('last_search_city'),
     role: text('role').notNull().default('renter'), // 'renter' | 'owner'
     verified: boolean('verified').notNull().default(false),
     verificationNote: text('verification_note'),
@@ -126,6 +128,10 @@ export const listings = pgTable('listings', {
   index('listings_status_expires_idx').on(table.status, table.expiresAt),
   index('listings_owner_idx').on(table.ownerId),
   index('listings_status_category_idx').on(table.status, table.categoryId),
+  index('listings_status_created_idx').on(table.status, table.createdAt),
+  index('listings_status_ladder_idx').on(table.status, table.ladderedAt),
+  index('listings_status_price_idx').on(table.status, table.priceDaily),
+  index('listings_status_city_idx').on(table.status, table.city),
 ]);
 
 export const listingSpecs = pgTable('listing_specs', {
@@ -153,6 +159,30 @@ export const favorites = pgTable(
   (table) => [
     uniqueIndex('favorites_user_listing_idx').on(table.userId, table.listingId),
     index('favorites_listing_idx').on(table.listingId),
+  ]
+);
+
+/**
+ * One row per (listing, viewer, UTC day) — the unique index is the dedup
+ * mechanism for view counting: repeat views by the same viewer on the
+ * same day do not inflate the owner's statistics. viewerKey is either
+ * `u:<userId>` for signed-in viewers or `a:<sha256(ip|ua)[:32]>` for
+ * guests (raw IPs are never stored). Owner views are never recorded.
+ */
+export const listingViews = pgTable(
+  'listing_views',
+  {
+    id: serial('id').primaryKey(),
+    listingId: integer('listing_id')
+      .references(() => listings.id, { onDelete: 'cascade' })
+      .notNull(),
+    viewerKey: text('viewer_key').notNull(),
+    viewDate: text('view_date').notNull(), // YYYY-MM-DD (UTC)
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('listing_views_dedup_idx').on(table.listingId, table.viewerKey, table.viewDate),
+    index('listing_views_listing_date_idx').on(table.listingId, table.viewDate),
   ]
 );
 
@@ -213,6 +243,11 @@ export const rentalRequests = pgTable('rental_requests', {
   index('rental_requests_renter_idx').on(table.renterId),
   index('rental_requests_owner_idx').on(table.ownerId),
   index('rental_requests_status_created_idx').on(table.status, table.createdAt),
+  index('rental_requests_owner_status_approved_idx').on(
+    table.ownerId,
+    table.status,
+    table.approvedAt
+  ),
 ]);
 
 // Persisted monthly approved rental counter per listing (Jalali period key e.g. '1405-10')
@@ -342,6 +377,7 @@ export const userSessions = pgTable(
       .notNull(),
     tokenHash: text('token_hash').notNull(),
     userAgent: text('user_agent'),
+    ipAddress: text('ip_address'),
     expiresAt: timestamp('expires_at').notNull(),
     lastSeenAt: timestamp('last_seen_at').defaultNow().notNull(),
     revokedAt: timestamp('revoked_at'),

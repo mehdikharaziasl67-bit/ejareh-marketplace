@@ -3,6 +3,7 @@
 import { useEffect } from 'react';
 import { ArrowRight } from 'lucide-react';
 import { AppLoadingSkeleton, useAppShell } from './shell-context';
+import { formatCityList } from '@shared/lib/searchCity.ts';
 import {
   AdminConsoleView,
   ConceptComparisonView,
@@ -53,6 +54,7 @@ export function HomeShellPage() {
       onToggleFavorite={shell.handleToggleFavorite}
       onSelectListing={shell.handleSelectListing}
       onSearchSubmit={shell.handleSearchSubmit}
+      city={formatCityList(shell.homeCities)}
       onOpenWizard={() => shell.navigate('wizard')}
       onOpenGuides={() => shell.navigate('guides')}
       onOpenSafety={() => shell.navigate('safety')}
@@ -168,6 +170,10 @@ export function ListingShellPage({ id }: { id: string }) {
       }}
       authUser={shell.authUser}
       onRequestLogin={() => shell.setAuthModalOpen(true)}
+      onOpenListingStats={() => {
+        shell.setDashboardTab('stats');
+        shell.navigate('dashboard');
+      }}
       concept={shell.concept}
       compactMobile={false}
     />

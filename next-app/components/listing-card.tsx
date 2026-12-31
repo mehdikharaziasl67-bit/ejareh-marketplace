@@ -1,4 +1,4 @@
-import { Camera, Video } from 'lucide-react';
+import { Camera, Pin, TrendingUp, Video, Zap } from 'lucide-react';
 import type { getMarketplaceData } from '@shared/db/repository.ts';
 import { formatToman, toPersianDigits } from '@shared/utils/format.ts';
 
@@ -10,6 +10,14 @@ export function ListingCard({ listing }: { listing: MarketplaceListing }) {
   const image = Array.isArray(listing.images) ? listing.images[0] : undefined;
   const imageCount = Array.isArray(listing.images) ? listing.images.length : 0;
   const hasVideo = (listing as { hasVideo?: boolean }).hasVideo === true;
+  // Paid visibility promotions, shown as prominent pills under the title
+  // (mirrors the shared card). Ladder badge: same-day ladders only.
+  const nowMs = Date.now();
+  const isPelle = Boolean(listing.isPelle);
+  const isUrgent = Boolean(listing.isUrgent);
+  const isLaddered = Boolean(
+    listing.ladderedAt && nowMs - new Date(listing.ladderedAt).getTime() < 24 * 60 * 60 * 1000
+  );
   return (
     <a
       href={`/listing/${listing.id}`}
@@ -51,6 +59,28 @@ export function ListingCard({ listing }: { listing: MarketplaceListing }) {
       </div>
       <div className="space-y-1 p-3">
         <h3 className="line-clamp-1 text-[13px] font-bold leading-snug text-[var(--app-text)]">{listing.title}</h3>
+        {(isPelle || isLaddered || isUrgent) && (
+          <div className="flex flex-wrap items-center gap-1 pt-1.5">
+            {isPelle && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-amber-500 px-2 py-0.5 text-[10px] font-bold text-white shadow-sm">
+                <Pin className="h-3 w-3" />
+                پله
+              </span>
+            )}
+            {isLaddered && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-teal-600 px-2 py-0.5 text-[10px] font-bold text-white shadow-sm">
+                <TrendingUp className="h-3 w-3" />
+                نردبان
+              </span>
+            )}
+            {isUrgent && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-rose-600 px-2 py-0.5 text-[10px] font-bold text-white shadow-sm">
+                <Zap className="h-3 w-3" />
+                فوری
+              </span>
+            )}
+          </div>
+        )}
         <p className="truncate text-[11px] text-[var(--app-text-secondary)]">
           {listing.city}
           {listing.neighborhood ? ` • ${listing.neighborhood}` : ''}
