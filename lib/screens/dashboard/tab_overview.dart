@@ -41,7 +41,7 @@ class _TabOverviewState extends State<TabOverview> {
     return RefreshIndicator(
       onRefresh: () => dash.load(myUserId: auth.user?.id),
       child: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
         children: [
           // ---------- آمار سریع ----------
           Row(

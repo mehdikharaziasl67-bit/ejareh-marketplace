@@ -48,7 +48,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
                         subtitle: 'از صفحه‌ی هر آگهی می‌توانید با مالک گفتگو را شروع کنید.',
                       )
                     : ListView.separated(
-                        padding: const EdgeInsets.symmetric(vertical: 8),
+                        padding: const EdgeInsets.fromLTRB(0, 8, 0, 96),
                         itemCount: chat.conversations.length,
                         separatorBuilder: (_, __) => const Divider(height: 1, indent: 76),
                         itemBuilder: (context, i) {

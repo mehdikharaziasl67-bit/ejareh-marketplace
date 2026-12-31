@@ -307,7 +307,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     childCount: newestCount,
                   ),
                 ),
-              const SliverToBoxAdapter(child: SizedBox(height: 28)),
+              const SliverToBoxAdapter(child: SizedBox(height: 96)),
                   ],
                 ),
               ),

@@ -75,6 +75,8 @@ class _MainShellState extends State<MainShell> {
     const anim = Duration(milliseconds: 280);
 
     return Scaffold(
+      // بدنه پشت نوبار شناور امتداد می‌یابد؛ فقط کپسول نوبار و زمینه‌ی صفحه زیرش دیده می‌شود
+      extendBody: true,
       body: NotificationListener<ScrollNotification>(
         onNotification: _handleScroll,
         child: IndexedStack(index: _index == 2 ? 0 : _index, children: _tabs),
@@ -86,7 +88,7 @@ class _MainShellState extends State<MainShell> {
         margin: EdgeInsets.fromLTRB(_compact ? 44 : 20, 0, _compact ? 44 : 20, 12 + bottomInset),
         decoration: BoxDecoration(
           color: Theme.of(context).bottomNavigationBarTheme.backgroundColor,
-          borderRadius: BorderRadius.circular(999),
+          borderRadius: BorderRadius.circular(24),
           border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.5)),
           boxShadow: [
             BoxShadow(
@@ -97,7 +99,7 @@ class _MainShellState extends State<MainShell> {
           ],
         ),
         child: Padding(
-          padding: EdgeInsets.zero,
+          padding: const EdgeInsets.all(2),
           child: AnimatedSize(
             duration: anim,
             curve: Curves.easeInOut,
