@@ -214,7 +214,7 @@ export const ConceptComparisonView: React.FC<ConceptComparisonViewProps> = ({
         <div>
           <h2 className="text-xl font-bold">سیستم طراحی یکپارچه (توکن‌های رنگی و تایپوگرافی)</h2>
           <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-            تمامی صفحات وب دسکتاپ، وب موبایل و پیش‌نمایش اپلیکیشن از این توکن‌ها و فونت Vazirmatn با
+            تمامی صفحات وب دسکتاپ، وب موبایل و پیش‌نمایش اپلیکیشن از این توکن‌ها و فونت IRANSansX با
             پشتیبانی کامل RTL و اعداد هم‌عرض فارسی استفاده می‌کنند.
           </p>
         </div>
@@ -240,7 +240,7 @@ export const ConceptComparisonView: React.FC<ConceptComparisonViewProps> = ({
         {/* Typography Scale Specimen */}
         <div className="rounded-2xl border border-[#E2E8F0] dark:border-[#1E293B] bg-white dark:bg-[#111827] p-6 space-y-5">
           <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
-            <span className="text-sm font-bold">نمونه تایپوگرافی فارسی · فونت Vazirmatn</span>
+            <span className="text-sm font-bold">نمونه تایپوگرافی فارسی · فونت IRANSansX</span>
             <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
               {formatToman(1_200_000)}
             </span>
