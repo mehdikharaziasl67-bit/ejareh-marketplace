@@ -96,7 +96,8 @@ class HomeScreenState extends State<HomeScreen> {
       _filterAccum = 0;
     }
     if (down != null && down != _filterScrollDown && mounted) {
-      setState(() => _filterScrollDown = down);
+      final d = down;
+      setState(() => _filterScrollDown = d);
     }
   }
 
