@@ -25,6 +25,9 @@ class _MainShellState extends State<MainShell> {
   /// بالای فهرست / اسکرول به سمت بالا ← فقط آیکن. حالت پیش‌فرض: فقط آیکن.
   bool _compact = true;
 
+  /// انباشت حرکت اسکرول؛ تغییر حالت درست پس از ۲ پیکسل حرکت کاربر اعمال می‌شود
+  double _scrollAccum = 0;
+
   static const _tabs = [
     HomeScreen(),
     SearchScreen(),
@@ -47,16 +50,15 @@ class _MainShellState extends State<MainShell> {
     if (n.metrics.axis != Axis.vertical) return false;
     if (n is ScrollUpdateNotification) {
       final delta = n.scrollDelta ?? 0;
-      final pixels = n.metrics.pixels;
       bool target = _compact;
-      if (pixels <= 40) {
-        target = true; // بالای فهرست: فقط آیکن
-      } else if (pixels > 140) {
-        target = false; // عمق صفحه (اسکرول به پایین): آیکن + نام صفحه
-      } else if (delta > 3) {
-        target = false; // اسکرول به سمت انتها (انگشت به بالا): آیکن + نام صفحه
-      } else if (delta < -3) {
-        target = true; // اسکرول به سمت ابتدا (انگشت به پایین): فقط آیکن
+      _scrollAccum += delta;
+      // تغییر حالت بلافاصله، درست پس از ۲ پیکسل اسکرول کاربر در هر جهت
+      if (_scrollAccum > 2) {
+        target = false; // اسکرول به سمت پایین: آیکن + نام صفحه
+        _scrollAccum = 0;
+      } else if (_scrollAccum < -2) {
+        target = true; // اسکرول به سمت بالا: فقط آیکن
+        _scrollAccum = 0;
       }
       if (target != _compact) {
         setState(() => _compact = target);
@@ -159,6 +161,7 @@ class _MainShellState extends State<MainShell> {
           setState(() {
             _index = index;
             _compact = true; // با تعویض تب، حالت پیش‌فرض (فقط آیکن) برمی‌گردد
+            _scrollAccum = 0;
           });
         },
         child: Column(
