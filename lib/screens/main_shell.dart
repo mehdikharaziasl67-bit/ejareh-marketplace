@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../providers/chat_provider.dart';
 import '../providers/notifications_provider.dart';
+import 'foryou/foryou_screen.dart';
 import 'home/home_screen.dart';
 import 'messages/messages_screen.dart';
 import 'dashboard/dashboard_screen.dart';
@@ -32,6 +33,7 @@ class _MainShellState extends State<MainShell> {
   // صفحه جستجو با صفحه اصلی یکی است: تب جستجو همان خانه را با فوکوس روی فیلد سرچ نشان می‌دهد
   late final List<Widget> _tabs = [
     HomeScreen(key: _homeKey),
+    const ForYouScreen(),
     SizedBox.shrink(), // تب جستجو: خانه نمایش داده می‌شود (این اسلات در IndexedStack دیده نمی‌شود)
     SizedBox.shrink(), // جای دکمه‌ی ثبت آگهی
     MessagesScreen(),
@@ -81,7 +83,7 @@ class _MainShellState extends State<MainShell> {
       extendBody: true,
       body: NotificationListener<ScrollNotification>(
         onNotification: _handleScroll,
-        child: IndexedStack(index: _index == 1 || _index == 2 ? 0 : _index, children: _tabs),
+        child: IndexedStack(index: _index == 2 || _index == 3 ? 0 : _index, children: _tabs),
       ),
       bottomNavigationBar: AnimatedContainer(
         duration: anim,
@@ -111,10 +113,11 @@ class _MainShellState extends State<MainShell> {
               child: Row(
                 children: [
                   _navItem(0, Icons.home_outlined, Icons.home_rounded, 'خانه', scheme),
-                  _navItem(1, Icons.search_outlined, Icons.search_rounded, 'جستجو', scheme, weight: 2),
+                  _navItem(1, Icons.auto_awesome_outlined, Icons.auto_awesome, 'برای شما', scheme),
+                  _navItem(2, Icons.search_outlined, Icons.search_rounded, 'جستجو', scheme, weight: 2),
                   Expanded(child: _centerCta(scheme)),
-                  _navItem(3, Icons.chat_bubble_outline_rounded, Icons.chat_bubble_rounded, 'پیام‌ها', scheme, badge: unread, weight: 2),
-                  _navItem(4, Icons.person_outline_rounded, Icons.person_rounded, 'حساب من', scheme),
+                  _navItem(4, Icons.chat_bubble_outline_rounded, Icons.chat_bubble_rounded, 'پیام‌ها', scheme, badge: unread, weight: 2),
+                  _navItem(5, Icons.person_outline_rounded, Icons.person_rounded, 'حساب من', scheme),
                 ],
               ),
             ),
@@ -160,12 +163,12 @@ class _MainShellState extends State<MainShell> {
       child: InkWell(
         onTap: () async {
           // پیام‌ها و حساب من شخصی‌اند: مهمان به صفحه ورود می‌رود
-          if ((index == 3 || index == 4) && !await requireAuth(context)) return;
+          if ((index == 4 || index == 5) && !await requireAuth(context)) return;
           if (!mounted) return;
-          if (index == 1) {
+          if (index == 2) {
             // تب جستجو همان صفحه اصلی است: خانه را نشان بده و روی فیلد جستجو فوکوس کن
             setState(() {
-              _index = 1;
+              _index = 2;
               _compact = true;
               _scrollAccum = 0;
             });
