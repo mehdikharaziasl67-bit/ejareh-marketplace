@@ -114,11 +114,11 @@ class _RequestList extends StatelessWidget {
               children: [
                 Row(
                   children: [
-                    Expanded(child: Text(r.listingTitle ?? 'آگهی', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15))),
+                    Expanded(child: Text(r.listingTitle ?? 'آگهی', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15))),
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                       decoration: BoxDecoration(color: _statusColor(r.status).withValues(alpha: 0.15), borderRadius: BorderRadius.circular(8)),
-                      child: Text(rentalRequestStatusLabel(r.status), style: TextStyle(fontSize: 12, color: _statusColor(r.status), fontWeight: FontWeight.w800)),
+                      child: Text(rentalRequestStatusLabel(r.status), style: TextStyle(fontSize: 12, color: _statusColor(r.status), fontWeight: FontWeight.w700)),
                     ),
                   ],
                 ),
@@ -222,7 +222,7 @@ class _RequestList extends StatelessWidget {
                         padding: const EdgeInsets.symmetric(vertical: 4),
                         child: Text(
                           'کارمزد تأیید اجاره ${formatToman(r.commissionAmount)} در انتظار پرداخت است${r.commissionOrderCode != null && r.commissionOrderCode!.isNotEmpty ? ' (کد سفارش: ${toPersianDigits(r.commissionOrderCode!)})' : ''}؛ پس از پرداخت، درخواست نهایی می‌شود.',
-                          style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: scheme.error),
+                          style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: scheme.error),
                         ),
                       ),
                       FilledButton.tonalIcon(
@@ -250,7 +250,7 @@ class _RequestList extends StatelessWidget {
                       const Padding(
                         padding: EdgeInsets.symmetric(vertical: 6),
                         child: Text('درخواست تمدید در انتظار بررسی مالک است',
-                            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+                            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
                       ),
                     if (!asOwner &&
                         (r.status == 'approved' || r.status == 'active') &&
@@ -409,7 +409,7 @@ class _RequestList extends StatelessWidget {
             children: [
               Text('پایان فعلی قرارداد: ${_faDate(r.endDate)}', style: const TextStyle(fontSize: 14)),
               const SizedBox(height: 12),
-              const Text('چند روز تمدید می‌خواهید؟', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
+              const Text('چند روز تمدید می‌خواهید؟', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
               const SizedBox(height: 8),
               Wrap(
                 spacing: 8,
@@ -583,7 +583,7 @@ class _ProtocolSheet extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Text('پروتکل ۵ لایه‌ی اجاره', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900)),
+          const Text('پروتکل ۵ لایه‌ی اجاره', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800)),
           const SizedBox(height: 2),
           Text('اجاره «${request.listingTitle ?? 'کالا'}» — وضعیت: ${rentalRequestStatusLabel(status)}',
               style: TextStyle(fontSize: 13.5, color: scheme.onSurfaceVariant)),
@@ -614,7 +614,7 @@ class _ProtocolSheet extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('لایه ${toPersianDigits((i + 1).toString())}: $title', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
+                        Text('لایه ${toPersianDigits((i + 1).toString())}: $title', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
                         const SizedBox(height: 2),
                         Text(subtitle, style: TextStyle(fontSize: 12.5, color: scheme.onSurfaceVariant, height: 1.7)),
                       ],

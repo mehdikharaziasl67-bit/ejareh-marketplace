@@ -92,7 +92,7 @@ class _PolicySection extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(title, style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800)),
+            Text(title, style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700)),
             const SizedBox(height: 8),
             Text(body, style: const TextStyle(fontSize: 14, height: 2.0)),
           ],

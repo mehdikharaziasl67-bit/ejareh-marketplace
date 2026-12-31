@@ -20,7 +20,7 @@ class Step7Preview extends StatelessWidget {
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
       children: [
-        const Text('بازبینی و انتشار', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+        const Text('بازبینی و انتشار', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
         const SizedBox(height: 10),
 
         // ---------- کارت خلاصه ----------
@@ -42,7 +42,7 @@ class Step7Preview extends StatelessWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(w.title.isEmpty ? 'بدون عنوان' : w.title, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+                          Text(w.title.isEmpty ? 'بدون عنوان' : w.title, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
                           Text('دسته: $categoryTitle', style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant)),
                         ],
                       ),
@@ -56,7 +56,7 @@ class Step7Preview extends StatelessWidget {
                 _kv('توضیحات', w.description.isEmpty ? '—' : w.description),
                 if (w.specs.values.any((v) => v.trim().isNotEmpty)) ...[
                   const SizedBox(height: 6),
-                  const Text('مشخصات فنی', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
+                  const Text('مشخصات فنی', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
                   ...w.specs.entries
                       .where((e) => e.value.trim().isNotEmpty)
                       .map((e) => _kv(e.key, e.value)),
@@ -74,7 +74,7 @@ class Step7Preview extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Row(children: [Icon(Icons.payments_outlined, size: 18), SizedBox(width: 6), Text('قیمت و ودیعه', style: TextStyle(fontWeight: FontWeight.w800))]),
+                const Row(children: [Icon(Icons.payments_outlined, size: 18), SizedBox(width: 6), Text('قیمت و ودیعه', style: TextStyle(fontWeight: FontWeight.w700))]),
                 const SizedBox(height: 8),
                 if (w.isLongTerm) ...[
                   _kv('اجاره ماهانه', formatToman(w.priceMonthly)),
@@ -100,7 +100,7 @@ class Step7Preview extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Row(children: [Icon(Icons.place_outlined, size: 18), SizedBox(width: 6), Text('موقعیت و تحویل', style: TextStyle(fontWeight: FontWeight.w800))]),
+                const Row(children: [Icon(Icons.place_outlined, size: 18), SizedBox(width: 6), Text('موقعیت و تحویل', style: TextStyle(fontWeight: FontWeight.w700))]),
                 const SizedBox(height: 8),
                 _kv('استان / شهر', [w.province, w.city].whereType<String>().join(' — ')),
                 if (w.neighborhood.isNotEmpty) _kv('محله', w.neighborhood),
@@ -124,7 +124,7 @@ class Step7Preview extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Row(children: [Icon(Icons.gavel_outlined, size: 18), SizedBox(width: 6), Text('قوانین و تضمین', style: TextStyle(fontWeight: FontWeight.w800))]),
+                const Row(children: [Icon(Icons.gavel_outlined, size: 18), SizedBox(width: 6), Text('قوانین و تضمین', style: TextStyle(fontWeight: FontWeight.w700))]),
                 const SizedBox(height: 8),
                 _kv('سیاست لغو', w.cancellationPolicy ?? '—'),
                 _kv('نوع تضمین', w.guaranteeType ?? '—'),
@@ -147,7 +147,7 @@ class Step7Preview extends StatelessWidget {
                 children: [
                   Row(
                     children: [
-                      const Text('تصاویر', style: TextStyle(fontWeight: FontWeight.w800)),
+                      const Text('تصاویر', style: TextStyle(fontWeight: FontWeight.w700)),
                       const SizedBox(width: 6),
                       Text('(${toPersianDigits(w.photos.length.toString())} تصویر)', style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 13)),
                     ],

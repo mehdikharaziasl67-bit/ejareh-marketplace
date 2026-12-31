@@ -23,7 +23,7 @@ class VerifiedBadge extends StatelessWidget {
         children: [
           Icon(Icons.verified, size: 13, color: Color(0xFF10B981)),
           SizedBox(width: 4),
-          Text('احراز شده', style: TextStyle(fontSize: 12, color: Color(0xFF047857), fontWeight: FontWeight.w700)),
+          Text('احراز شده', style: TextStyle(fontSize: 12, color: Color(0xFF047857), fontWeight: FontWeight.w600)),
         ],
       ),
     );

@@ -80,7 +80,7 @@ class _BillingScreenState extends State<BillingScreen> {
                       const SizedBox(height: 14),
                     ],
                     // ---------- تاریخچه فاکتورها ----------
-                    Text('تاریخچه فاکتورها', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: scheme.onSurfaceVariant)),
+                    Text('تاریخچه فاکتورها', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: scheme.onSurfaceVariant)),
                     const SizedBox(height: 8),
                     if (billing.orders.isEmpty)
                       const EmptyState(icon: Icons.receipt_long_outlined, title: 'فاکتوری ثبت نشده است', subtitle: 'پس از ثبت آگهی یا خرید بسته‌ها، فاکتورها اینجا نمایش داده می‌شوند.')
@@ -246,7 +246,7 @@ class _WalletCard extends StatelessWidget {
                 children: [
                   const Text('موجودی کیف پول', style: TextStyle(fontSize: 13)),
                   const SizedBox(height: 2),
-                  Text(formatToman(balance), style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: scheme.primary)),
+                  Text(formatToman(balance), style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: scheme.primary)),
                 ],
               ),
             ),
@@ -300,19 +300,19 @@ class _HighlightedInvoiceCard extends StatelessWidget {
             children: [
               const Icon(Icons.priority_high_rounded, color: Colors.amber),
               const SizedBox(width: 6),
-              const Text('فاکتور در انتظار پرداخت', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 17)),
+              const Text('فاکتور در انتظار پرداخت', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 17)),
               const Spacer(),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                 decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.2), borderRadius: BorderRadius.circular(8)),
-                child: const Text('کارت‌به‌کارت', style: TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700)),
+                child: const Text('کارت‌به‌کارت', style: TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600)),
               ),
             ],
           ),
           const SizedBox(height: 12),
-          Text(orderTypeTitle(order.orderType, proPackageListings: proPackageListings, agencyPackageListings: agencyPackageListings), style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w600)),
+          Text(orderTypeTitle(order.orderType, proPackageListings: proPackageListings, agencyPackageListings: agencyPackageListings), style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w500)),
           const SizedBox(height: 2),
-          Text(formatToman(order.amount), style: const TextStyle(color: Colors.white, fontSize: 26, fontWeight: FontWeight.w900)),
+          Text(formatToman(order.amount), style: const TextStyle(color: Colors.white, fontSize: 26, fontWeight: FontWeight.w800)),
           const SizedBox(height: 12),
           Container(
             padding: const EdgeInsets.all(10),
@@ -325,7 +325,7 @@ class _HighlightedInvoiceCard extends StatelessWidget {
                     children: [
                       const Text('شماره کارت رسمی اجاره', style: TextStyle(color: Colors.white70, fontSize: 12)),
                       const SizedBox(height: 2),
-                      Text(officialCard == null ? 'شماره کارت از تنظیمات سرور خوانده می‌شود' : _formatCard(officialCard!), textDirection: TextDirection.ltr, style: TextStyle(color: Colors.white, fontSize: officialCard == null ? 14 : 19, fontWeight: FontWeight.w800, letterSpacing: 1.2)),
+                      Text(officialCard == null ? 'شماره کارت از تنظیمات سرور خوانده می‌شود' : _formatCard(officialCard!), textDirection: TextDirection.ltr, style: TextStyle(color: Colors.white, fontSize: officialCard == null ? 14 : 19, fontWeight: FontWeight.w700, letterSpacing: 1.2)),
                       Text(officialOwner == null ? '' : 'به نام: $officialOwner', style: const TextStyle(color: Colors.white70, fontSize: 12)),
                     ],
                   ),
@@ -420,11 +420,11 @@ class _OrderTile extends StatelessWidget {
           backgroundColor: statusColor.withValues(alpha: 0.15),
           child: Icon(Icons.receipt_long_outlined, color: statusColor),
         ),
-        title: Text(orderTypeTitle(order.orderType, proPackageListings: proPackageListings, agencyPackageListings: agencyPackageListings), style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700)),
+        title: Text(orderTypeTitle(order.orderType, proPackageListings: proPackageListings, agencyPackageListings: agencyPackageListings), style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600)),
         subtitle: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('${formatToman(order.amount)} • ${orderStatusLabel(order.status)}', style: TextStyle(fontSize: 13, color: statusColor, fontWeight: FontWeight.w600)),
+            Text('${formatToman(order.amount)} • ${orderStatusLabel(order.status)}', style: TextStyle(fontSize: 13, color: statusColor, fontWeight: FontWeight.w500)),
             if (order.trackingRef != null)
               Text('کد رهگیری: ${toPersianDigits(order.trackingRef!)}', style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
             if (order.isPendingPayment)
@@ -544,7 +544,7 @@ class _CardToCardSheetState extends State<_CardToCardSheet> {
               children: [
                 const Icon(Icons.credit_card_outlined, color: Color(0xFF0F766E)),
                 const SizedBox(width: 8),
-                const Expanded(child: Text('ثبت پرداخت کارت‌به‌کارت', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800))),
+                const Expanded(child: Text('ثبت پرداخت کارت‌به‌کارت', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700))),
                 IconButton(onPressed: () => Navigator.pop(context), icon: const Icon(Icons.close)),
               ],
             ),
@@ -554,7 +554,7 @@ class _CardToCardSheetState extends State<_CardToCardSheet> {
               child: Row(
                 children: [
                   Expanded(child: Text(orderTypeTitle(order.orderType, proPackageListings: widget.proPackageListings, agencyPackageListings: widget.agencyPackageListings), style: const TextStyle(fontSize: 14))),
-                  Text(formatToman(order.amount), style: TextStyle(fontWeight: FontWeight.w800, color: scheme.primary)),
+                  Text(formatToman(order.amount), style: TextStyle(fontWeight: FontWeight.w700, color: scheme.primary)),
                 ],
               ),
             ),

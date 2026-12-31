@@ -58,17 +58,17 @@ class TabMyListings extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(listing.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, height: 1.6)),
+                        Text(listing.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600, height: 1.6)),
                         const SizedBox(height: 4),
                         Row(
                           children: [
                             Container(
                               padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                               decoration: BoxDecoration(color: _statusColor(listing.status).withValues(alpha: 0.15), borderRadius: BorderRadius.circular(8)),
-                              child: Text(listingStatusLabel(listing.status), style: TextStyle(fontSize: 11.5, color: _statusColor(listing.status), fontWeight: FontWeight.w800)),
+                              child: Text(listingStatusLabel(listing.status), style: TextStyle(fontSize: 11.5, color: _statusColor(listing.status), fontWeight: FontWeight.w700)),
                             ),
                             const SizedBox(width: 8),
-                            Text(formatToman(listing.priceDaily ?? listing.priceMonthly), style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
+                            Text(formatToman(listing.priceDaily ?? listing.priceMonthly), style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500)),
                           ],
                         ),
                       ],

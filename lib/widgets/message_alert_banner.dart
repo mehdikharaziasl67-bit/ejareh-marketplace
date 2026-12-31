@@ -81,7 +81,7 @@ class _MessageAlertBannerState extends State<MessageAlertBanner> {
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
                                   fontSize: 15,
-                                  fontWeight: FontWeight.w800,
+                                  fontWeight: FontWeight.w700,
                                   color: scheme.onInverseSurface,
                                 ),
                               ),

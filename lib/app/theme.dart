@@ -39,7 +39,7 @@ class EjarehTheme {
         elevation: 0,
         scrolledUnderElevation: 0.5,
         centerTitle: true,
-        titleTextStyle: TextStyle(fontFamily: 'Vazirmatn', fontWeight: FontWeight.w700, fontSize: 20, color: Color(0xFF0F172A)),
+        titleTextStyle: TextStyle(fontFamily: 'Vazirmatn', fontWeight: FontWeight.w600, fontSize: 20, color: Color(0xFF0F172A)),
       ),
       cardTheme: CardThemeData(
         color: Colors.white,
@@ -107,7 +107,7 @@ class EjarehTheme {
         foregroundColor: Color(0xFFF1F5F9),
         elevation: 0,
         centerTitle: true,
-        titleTextStyle: TextStyle(fontFamily: 'Vazirmatn', fontWeight: FontWeight.w700, fontSize: 20, color: Color(0xFFF1F5F9)),
+        titleTextStyle: TextStyle(fontFamily: 'Vazirmatn', fontWeight: FontWeight.w600, fontSize: 20, color: Color(0xFFF1F5F9)),
       ),
       cardTheme: CardThemeData(
         color: darkSurface,
@@ -156,21 +156,21 @@ class EjarehTheme {
   /// با اندازه و ارتفاع خط مقیاس Tailwind وب (xs=۱۲، sm=۱۴، base=۱۶، lg=۱۸، xl=۲۰، 2xl=۲۴، 3xl=۳۰)
   /// همه اندازه‌ها برای خوانایی ۲ واحد بزرگ‌تر از مقیاس وب هستند
   static TextTheme _textTheme(ColorScheme scheme) => TextTheme(
-        displayLarge: TextStyle(fontFamily: 'Vazirmatn', fontSize: 32, height: 1.2, fontWeight: FontWeight.w800, color: scheme.onSurface),
-        displayMedium: TextStyle(fontFamily: 'Vazirmatn', fontSize: 26, height: 1.33, fontWeight: FontWeight.w800, color: scheme.onSurface),
-        displaySmall: TextStyle(fontFamily: 'Vazirmatn', fontSize: 22, height: 1.4, fontWeight: FontWeight.w700, color: scheme.onSurface),
-        headlineLarge: TextStyle(fontFamily: 'Vazirmatn', fontSize: 32, height: 1.2, fontWeight: FontWeight.w800, color: scheme.onSurface),
-        headlineMedium: TextStyle(fontFamily: 'Vazirmatn', fontSize: 26, height: 1.33, fontWeight: FontWeight.w800, color: scheme.onSurface),
-        headlineSmall: TextStyle(fontFamily: 'Vazirmatn', fontSize: 22, height: 1.4, fontWeight: FontWeight.w700, color: scheme.onSurface),
-        titleLarge: TextStyle(fontFamily: 'Vazirmatn', fontSize: 20, height: 1.55, fontWeight: FontWeight.w700, color: scheme.onSurface),
-        titleMedium: TextStyle(fontFamily: 'Vazirmatn', fontSize: 18, height: 1.5, fontWeight: FontWeight.w600, color: scheme.onSurface),
-        titleSmall: TextStyle(fontFamily: 'Vazirmatn', fontSize: 16, height: 1.43, fontWeight: FontWeight.w600, color: scheme.onSurface),
-        bodyLarge: TextStyle(fontFamily: 'Vazirmatn', fontSize: 18, height: 1.5, color: scheme.onSurface),
-        bodyMedium: TextStyle(fontFamily: 'Vazirmatn', fontSize: 16, height: 1.43, color: scheme.onSurface),
-        bodySmall: TextStyle(fontFamily: 'Vazirmatn', fontSize: 14, height: 1.33, color: scheme.onSurfaceVariant),
-        labelLarge: const TextStyle(fontFamily: 'Vazirmatn', fontSize: 16, height: 1.43, fontWeight: FontWeight.w600),
-        labelMedium: const TextStyle(fontFamily: 'Vazirmatn', fontSize: 14, height: 1.33, fontWeight: FontWeight.w500),
-        labelSmall: const TextStyle(fontFamily: 'Vazirmatn', fontSize: 13, height: 1.45, fontWeight: FontWeight.w500),
+        displayLarge: TextStyle(fontFamily: 'Vazirmatn', fontSize: 32, height: 1.2, fontWeight: FontWeight.w700, color: scheme.onSurface),
+        displayMedium: TextStyle(fontFamily: 'Vazirmatn', fontSize: 26, height: 1.33, fontWeight: FontWeight.w700, color: scheme.onSurface),
+        displaySmall: TextStyle(fontFamily: 'Vazirmatn', fontSize: 22, height: 1.4, fontWeight: FontWeight.w600, color: scheme.onSurface),
+        headlineLarge: TextStyle(fontFamily: 'Vazirmatn', fontSize: 32, height: 1.2, fontWeight: FontWeight.w700, color: scheme.onSurface),
+        headlineMedium: TextStyle(fontFamily: 'Vazirmatn', fontSize: 26, height: 1.33, fontWeight: FontWeight.w700, color: scheme.onSurface),
+        headlineSmall: TextStyle(fontFamily: 'Vazirmatn', fontSize: 22, height: 1.4, fontWeight: FontWeight.w600, color: scheme.onSurface),
+        titleLarge: TextStyle(fontFamily: 'Vazirmatn', fontSize: 20, height: 1.55, fontWeight: FontWeight.w600, color: scheme.onSurface),
+        titleMedium: TextStyle(fontFamily: 'Vazirmatn', fontSize: 18, height: 1.5, fontWeight: FontWeight.w500, color: scheme.onSurface),
+        titleSmall: TextStyle(fontFamily: 'Vazirmatn', fontSize: 16, height: 1.43, fontWeight: FontWeight.w500, color: scheme.onSurface),
+        bodyLarge: TextStyle(fontFamily: 'Vazirmatn', fontSize: 18, height: 1.5, fontWeight: FontWeight.w300, color: scheme.onSurface),
+        bodyMedium: TextStyle(fontFamily: 'Vazirmatn', fontSize: 16, height: 1.43, fontWeight: FontWeight.w300, color: scheme.onSurface),
+        bodySmall: TextStyle(fontFamily: 'Vazirmatn', fontSize: 14, height: 1.33, fontWeight: FontWeight.w300, color: scheme.onSurfaceVariant),
+        labelLarge: const TextStyle(fontFamily: 'Vazirmatn', fontSize: 16, height: 1.43, fontWeight: FontWeight.w500),
+        labelMedium: const TextStyle(fontFamily: 'Vazirmatn', fontSize: 14, height: 1.33, fontWeight: FontWeight.w400),
+        labelSmall: const TextStyle(fontFamily: 'Vazirmatn', fontSize: 13, height: 1.45, fontWeight: FontWeight.w400),
       );
 
   static InputDecorationTheme _inputTheme(ColorScheme scheme, Color borderColor, Color fill) =>
@@ -202,7 +202,7 @@ class EjarehTheme {
         style: FilledButton.styleFrom(
           minimumSize: const Size.fromHeight(52),
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-          textStyle: const TextStyle(fontFamily: 'Vazirmatn', fontWeight: FontWeight.w700, fontSize: 17),
+          textStyle: const TextStyle(fontFamily: 'Vazirmatn', fontWeight: FontWeight.w600, fontSize: 17),
         ),
       );
 
@@ -211,7 +211,7 @@ class EjarehTheme {
           minimumSize: const Size.fromHeight(48),
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
           side: BorderSide(color: scheme.primary),
-          textStyle: const TextStyle(fontFamily: 'Vazirmatn', fontWeight: FontWeight.w600),
+          textStyle: const TextStyle(fontFamily: 'Vazirmatn', fontWeight: FontWeight.w500),
         ),
       );
 }

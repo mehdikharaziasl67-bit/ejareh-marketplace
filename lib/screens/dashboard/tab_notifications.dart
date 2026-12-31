@@ -57,7 +57,7 @@ class TabNotifications extends StatelessWidget {
                           n.read ? Icons.notifications_none_rounded : Icons.notifications_active_rounded,
                           color: n.read ? scheme.onSurfaceVariant : scheme.primary,
                         ),
-                        title: Text(n.title, style: TextStyle(fontSize: 14.5, fontWeight: n.read ? FontWeight.w500 : FontWeight.w800)),
+                        title: Text(n.title, style: TextStyle(fontSize: 14.5, fontWeight: n.read ? FontWeight.w400 : FontWeight.w700)),
                         subtitle: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [

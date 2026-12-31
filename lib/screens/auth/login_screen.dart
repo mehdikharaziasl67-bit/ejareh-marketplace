@@ -148,13 +148,13 @@ class _LoginScreenState extends State<LoginScreen> {
                   gradient: LinearGradient(colors: [scheme.primary, const Color(0xFF2DD4BF)]),
                   borderRadius: BorderRadius.circular(26),
                 ),
-                child: const Text('اجاره', style: TextStyle(fontSize: 32, fontWeight: FontWeight.w900, color: Colors.white)),
+                child: const Text('اجاره', style: TextStyle(fontSize: 32, fontWeight: FontWeight.w800, color: Colors.white)),
               ),
               const SizedBox(height: 18),
               Text(
                 _otpSent ? 'کد تایید را وارد کنید' : 'ورود / ثبت‌نام در اجاره',
                 textAlign: TextAlign.center,
-                style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
+                style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700),
               ),
               const SizedBox(height: 6),
               Text(
@@ -195,7 +195,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     FilteringTextInputFormatter.allow(RegExp(r'[0-9۰-۹٠-٩]')),
                     LengthLimitingTextInputFormatter(6),
                   ],
-                  style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w800, letterSpacing: 10),
+                  style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w700, letterSpacing: 10),
                   decoration: const InputDecoration(
                     labelText: 'کد یک‌بارمصرف',
                     counterText: '',
@@ -255,7 +255,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       const Text(
                         'حالت دمو / تست آفلاین فعال است',
                         textAlign: TextAlign.center,
-                        style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800),
+                        style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700),
                       ),
                       const SizedBox(height: 6),
                       Text(
@@ -285,7 +285,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     ),
                     child: Text(
                       '«قوانین و حریم خصوصی»',
-                      style: TextStyle(fontSize: 13, color: scheme.primary, fontWeight: FontWeight.w700),
+                      style: TextStyle(fontSize: 13, color: scheme.primary, fontWeight: FontWeight.w600),
                     ),
                   ),
                   Text(' را می‌پذیرید.', style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant)),

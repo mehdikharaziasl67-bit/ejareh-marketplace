@@ -82,7 +82,7 @@ class _Step5LocationState extends State<Step5Location> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
       children: [
-        const Text('موقعیت و تحویل', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+        const Text('موقعیت و تحویل', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
         const SizedBox(height: 10),
 
         // هشدار GPS خارج از ایران / VPN

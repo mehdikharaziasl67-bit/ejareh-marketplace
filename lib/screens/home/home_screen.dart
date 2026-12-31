@@ -209,7 +209,7 @@ class _HomeScreenState extends State<HomeScreen> {
                               citySelectionLabel(market.filters.cities),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: scheme.primary),
+                              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: scheme.primary),
                             ),
                           ),
                         ],

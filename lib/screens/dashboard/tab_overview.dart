@@ -115,7 +115,7 @@ class _TabOverviewState extends State<TabOverview> {
                   contentPadding: EdgeInsets.zero,
                   dense: true,
                   leading: Icon(n.read ? Icons.notifications_none_rounded : Icons.notifications_active_rounded, size: 20, color: n.read ? scheme.onSurfaceVariant : scheme.primary),
-                  title: Text(n.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
+                  title: Text(n.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
                   subtitle: Text(n.body, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5, height: 1.7)),
                 )),
         ],
@@ -149,7 +149,7 @@ class _StatCard extends StatelessWidget {
             children: [
               Icon(icon, color: color, size: 20),
               const SizedBox(height: 4),
-              Text(value, style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900, color: color)),
+              Text(value, style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: color)),
               Text(label, textAlign: TextAlign.center, style: const TextStyle(fontSize: 11.5, height: 1.5)),
             ],
           ),
@@ -178,7 +178,7 @@ class _Shortcut extends StatelessWidget {
           children: [
             Icon(icon, color: scheme.primary, size: 22),
             const SizedBox(height: 6),
-            Text(label, textAlign: TextAlign.center, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+            Text(label, textAlign: TextAlign.center, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500)),
           ],
         ),
       ),

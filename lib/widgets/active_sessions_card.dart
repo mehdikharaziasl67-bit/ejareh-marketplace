@@ -176,7 +176,7 @@ class _ActiveSessionsCardState extends State<ActiveSessionsCard> {
               child: Text(device,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+                  style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
             ),
             if (s.isCurrent)
               Container(
@@ -186,7 +186,7 @@ class _ActiveSessionsCardState extends State<ActiveSessionsCard> {
                   borderRadius: BorderRadius.circular(999),
                 ),
                 child: Text('دستگاه فعلی',
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: scheme.onPrimaryContainer)),
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: scheme.onPrimaryContainer)),
               ),
           ],
         ),

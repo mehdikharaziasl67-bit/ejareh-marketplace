@@ -76,7 +76,7 @@ class DashboardScreen extends StatelessWidget {
                                 user?.fullName?.trim().isNotEmpty == true ? user!.fullName! : 'کاربر اجاره',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+                                style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
                               ),
                             ),
                             if (user?.isVerified ?? false) ...[const SizedBox(width: 6), const VerifiedBadge(compact: true)],
@@ -97,7 +97,7 @@ class DashboardScreen extends StatelessWidget {
             const TabBar(
               isScrollable: true,
               tabAlignment: TabAlignment.start,
-              labelStyle: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+              labelStyle: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
               unselectedLabelStyle: TextStyle(fontSize: 14),
               dividerColor: Colors.transparent,
               tabs: _tabs,
@@ -152,7 +152,7 @@ class _KycChip extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
       decoration: BoxDecoration(color: color.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(20), border: Border.all(color: color.withValues(alpha: 0.45))),
-      child: Text(label, style: TextStyle(fontSize: 11.5, color: color, fontWeight: FontWeight.w800)),
+      child: Text(label, style: TextStyle(fontSize: 11.5, color: color, fontWeight: FontWeight.w700)),
     );
   }
 }

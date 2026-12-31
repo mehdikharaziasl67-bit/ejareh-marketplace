@@ -142,7 +142,7 @@ class _TabProfileState extends State<TabProfile> {
           value: _smsOptIn,
           onChanged: (v) => setState(() => _smsOptIn = v),
         ),
-        if (_message != null) Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(_message!, style: TextStyle(fontSize: 13.5, color: scheme.primary, fontWeight: FontWeight.w600))),
+        if (_message != null) Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(_message!, style: TextStyle(fontSize: 13.5, color: scheme.primary, fontWeight: FontWeight.w500))),
         _saving
             ? const Center(child: Padding(padding: EdgeInsets.all(8), child: CircularProgressIndicator()))
             : FilledButton.icon(onPressed: _saveProfile, icon: const Icon(Icons.save_outlined), label: const Text('ذخیره پروفایل')),

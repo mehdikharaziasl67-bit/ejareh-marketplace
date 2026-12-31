@@ -96,12 +96,12 @@ abstract class _ProtocolBase<T extends StatefulWidget> extends State<T> {
           Card(
             child: ListTile(
               leading: const Icon(Icons.inventory_2_outlined),
-              title: Text(request.listingTitle ?? 'آگهی', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+              title: Text(request.listingTitle ?? 'آگهی', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
               subtitle: Text('${request.startDate ?? ''} ← ${request.endDate ?? ''}'),
             ),
           ),
           const SizedBox(height: 12),
-          const Text('چک‌لیست', style: TextStyle(fontWeight: FontWeight.w800)),
+          const Text('چک‌لیست', style: TextStyle(fontWeight: FontWeight.w700)),
           ...items.map((item) => CheckboxListTile(
                 contentPadding: EdgeInsets.zero,
                 title: Text(item.label, style: const TextStyle(fontSize: 15)),
@@ -110,7 +110,7 @@ abstract class _ProtocolBase<T extends StatefulWidget> extends State<T> {
               )),
           ...extraFields,
           const SizedBox(height: 8),
-          const Text('عکس‌ها (قبل/بعد)', style: TextStyle(fontWeight: FontWeight.w800)),
+          const Text('عکس‌ها (قبل/بعد)', style: TextStyle(fontWeight: FontWeight.w700)),
           const SizedBox(height: 6),
           OutlinedButton.icon(
             onPressed: pickPhotos,
@@ -228,7 +228,7 @@ class _HandoverScreenState extends _ProtocolBase<HandoverScreen> {
           const SizedBox(height: 8),
           Text('کد قرارداد سامانه: ${request.contractCode}',
               textDirection: TextDirection.rtl,
-              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
+              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
         ],
       ],
     );
@@ -339,7 +339,7 @@ class _ReturnScreenState extends _ProtocolBase<ReturnScreen> {
         if (lateFee != null && lateFee > 0)
           Padding(
             padding: const EdgeInsets.only(top: 8),
-            child: Text('جریمه دیرکرد محاسبه‌شده: ${formatToman(lateFee)}', style: const TextStyle(color: Color(0xFFF43F5E), fontWeight: FontWeight.w800, fontSize: 15)),
+            child: Text('جریمه دیرکرد محاسبه‌شده: ${formatToman(lateFee)}', style: const TextStyle(color: Color(0xFFF43F5E), fontWeight: FontWeight.w700, fontSize: 15)),
           ),
       ],
     );

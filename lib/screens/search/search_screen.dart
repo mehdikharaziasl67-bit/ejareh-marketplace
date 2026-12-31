@@ -128,7 +128,7 @@ class _SearchScreenState extends State<SearchScreen> {
                                 market.filters.activeFilterCount > 0
                                     ? '${toPersianDigits(market.filters.activeFilterCount.toString())} فیلتر'
                                     : 'فیلتر',
-                                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: scheme.onSurface),
+                                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500, color: scheme.onSurface),
                               ),
                             ],
                           ),
@@ -215,7 +215,7 @@ class _SearchScreenState extends State<SearchScreen> {
               children: [
                 Text(
                   '${toPersianDigits(results.length.toString())} آگهی',
-                  style: TextStyle(fontSize: 15.5, color: scheme.onSurface, fontWeight: FontWeight.w800),
+                  style: TextStyle(fontSize: 15.5, color: scheme.onSurface, fontWeight: FontWeight.w700),
                 ),
                 const Spacer(),
                 PopupMenuButton<MarketplaceSort>(
@@ -225,7 +225,7 @@ class _SearchScreenState extends State<SearchScreen> {
                       .toList(),
                   child: Row(
                     children: [
-                      Text(marketplaceSortLabel(market.filters.sort), style: TextStyle(fontSize: 15.5, color: scheme.primary, fontWeight: FontWeight.w700)),
+                      Text(marketplaceSortLabel(market.filters.sort), style: TextStyle(fontSize: 15.5, color: scheme.primary, fontWeight: FontWeight.w600)),
                       Icon(Icons.arrow_drop_down, color: scheme.primary),
                     ],
                   ),
@@ -318,7 +318,7 @@ class _QuickChip extends StatelessWidget {
       padding: const EdgeInsets.only(left: 8),
       child: FilterChip(
         avatar: Icon(icon, size: 15, color: selected ? scheme.onSecondaryContainer : scheme.onSurfaceVariant),
-        label: Text(label, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+        label: Text(label, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500)),
         selected: selected,
         showCheckmark: false,
         visualDensity: VisualDensity.compact,
@@ -358,7 +358,7 @@ class _ActiveChip extends StatelessWidget {
             ],
             Text(
               label,
-              style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600, color: scheme.onPrimaryContainer),
+              style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w500, color: scheme.onPrimaryContainer),
             ),
             const SizedBox(width: 4),
             InkWell(
@@ -523,7 +523,7 @@ class _FilterSheetState extends State<_FilterSheet> {
           children: [
             Row(
               children: [
-                const Text('فیلتر جستجو', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800)),
+                const Text('فیلتر جستجو', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w700)),
                 const Spacer(),
                 TextButton(onPressed: () { market.clearFilters(); Navigator.pop(context); }, child: const Text('پاک‌کردن همه')),
               ],
@@ -589,7 +589,7 @@ class _FilterSheetState extends State<_FilterSheet> {
             ListTile(
               contentPadding: EdgeInsets.zero,
               leading: const Icon(Icons.location_city_outlined),
-              title: Text(citySelectionLabel(_cities), style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700)),
+              title: Text(citySelectionLabel(_cities), style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w600)),
               subtitle: const Text('فقط آگهی‌های همین شهرها نمایش داده می‌شوند.', style: TextStyle(fontSize: 12.5)),
               trailing: const Icon(Icons.chevron_left),
               onTap: _pickCities,
@@ -688,7 +688,7 @@ class _Label extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 6),
-      child: Text(text, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: Theme.of(context).colorScheme.onSurfaceVariant)),
+      child: Text(text, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: Theme.of(context).colorScheme.onSurfaceVariant)),
     );
   }
 }

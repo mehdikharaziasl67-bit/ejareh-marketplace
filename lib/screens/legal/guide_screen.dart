@@ -72,7 +72,7 @@ class _GuideScreenState extends State<GuideScreen> {
                   child: ListTile(
                     contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
                     leading: const Icon(Icons.menu_book_outlined, color: Color(0xFF0F766E)),
-                    title: Text(guide.title, style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700)),
+                    title: Text(guide.title, style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w600)),
                     subtitle: guide.summary != null
                         ? Padding(
                             padding: const EdgeInsets.only(top: 4),

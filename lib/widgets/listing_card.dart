@@ -47,7 +47,7 @@ class ListingCard extends StatelessWidget {
                     listing.title,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                    style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
                   ),
                   if (_promotionBadges.isNotEmpty) ...[
                     const SizedBox(height: 4),
@@ -59,7 +59,7 @@ class ListingCard extends StatelessWidget {
                       Expanded(
                         child: Text(
                           _priceLine(),
-                          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: scheme.primary),
+                          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: scheme.primary),
                         ),
                       ),
                       if (listing.discountPct > 0)
@@ -67,7 +67,7 @@ class ListingCard extends StatelessWidget {
                           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                           decoration: BoxDecoration(color: const Color(0xFFF43F5E).withValues(alpha: 0.12), borderRadius: BorderRadius.circular(8)),
                           child: Text('٪${toPersianDigits(listing.discountPct.toString())} تخفیف',
-                              style: const TextStyle(fontSize: 12, color: Color(0xFFF43F5E), fontWeight: FontWeight.w700)),
+                              style: const TextStyle(fontSize: 12, color: Color(0xFFF43F5E), fontWeight: FontWeight.w600)),
                         ),
                     ],
                   ),
@@ -121,7 +121,7 @@ class ListingCard extends StatelessWidget {
             children: [
               Icon(icon, size: 10, color: Colors.white),
               const SizedBox(width: 3),
-              Text(text, style: const TextStyle(fontSize: 12, color: Colors.white, fontWeight: FontWeight.w700)),
+              Text(text, style: const TextStyle(fontSize: 12, color: Colors.white, fontWeight: FontWeight.w600)),
             ],
           ),
         );

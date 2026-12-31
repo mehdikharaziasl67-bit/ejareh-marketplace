@@ -71,7 +71,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                             leading: Icon(n.read ? Icons.notifications_none_rounded : Icons.notifications_active_rounded,
                                 color: n.read ? scheme.onSurfaceVariant : scheme.primary),
-                            title: Text(n.title, style: TextStyle(fontSize: 14.5, fontWeight: n.read ? FontWeight.w500 : FontWeight.w800)),
+                            title: Text(n.title, style: TextStyle(fontSize: 14.5, fontWeight: n.read ? FontWeight.w400 : FontWeight.w700)),
                             subtitle: Text(n.body, style: const TextStyle(fontSize: 13, height: 1.7)),
                             trailing: Text(n.timeAgo ?? (n.createdAt != null ? _time(n.createdAt!) : ''), style: TextStyle(fontSize: 11.5, color: scheme.onSurfaceVariant)),
                           );
@@ -156,7 +156,7 @@ class _NotificationDetailScreen extends StatelessWidget {
                             children: [
                               Text(
                                 notification.title,
-                                style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800, height: 1.5),
+                                style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700, height: 1.5),
                               ),
                               if (dateText.isNotEmpty) ...[
                                 const SizedBox(height: 4),

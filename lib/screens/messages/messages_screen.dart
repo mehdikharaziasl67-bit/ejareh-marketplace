@@ -79,13 +79,13 @@ class _MessagesScreenState extends State<MessagesScreen> {
                                       decoration: BoxDecoration(color: scheme.error, borderRadius: BorderRadius.circular(10)),
                                       child: Center(
                                         child: Text(toPersianDigits(c.unreadCount.toString()),
-                                            style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w800)),
+                                            style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700)),
                                       ),
                                     ),
                                   ),
                               ],
                             ),
-                            title: Text(c.counterpartName, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+                            title: Text(c.counterpartName, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15)),
                             subtitle: Text(
                               c.listingTitle != null ? '${c.listingTitle}\n${c.lastMessage ?? ''}' : (c.lastMessage ?? ''),
                               maxLines: 2,

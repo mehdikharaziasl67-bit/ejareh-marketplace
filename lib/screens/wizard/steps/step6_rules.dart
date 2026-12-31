@@ -16,7 +16,7 @@ class Step6Rules extends StatelessWidget {
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
       children: [
-        const Text('قوانین اجاره و تضمین', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+        const Text('قوانین اجاره و تضمین', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
         const SizedBox(height: 2),
         Text('شرایط اجاره را شفاف کنید تا اختلاف کاهش یابد.', style: TextStyle(fontSize: 14, color: scheme.onSurfaceVariant)),
         const SizedBox(height: 14),
@@ -36,7 +36,7 @@ class Step6Rules extends StatelessWidget {
         ),
         const SizedBox(height: 14),
 
-        const Text('ضریب دیرکرد (جریمه روزانه)', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+        const Text('ضریب دیرکرد (جریمه روزانه)', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
         const SizedBox(height: 6),
         SegmentedButton<double>(
           segments: const [
@@ -60,7 +60,7 @@ class Step6Rules extends StatelessWidget {
         ),
         const SizedBox(height: 14),
 
-        const Text('مدارک مورد نیاز از اجاره‌گیرنده', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+        const Text('مدارک مورد نیاز از اجاره‌گیرنده', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
         const SizedBox(height: 6),
         Wrap(
           spacing: 8,

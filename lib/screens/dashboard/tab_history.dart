@@ -33,7 +33,7 @@ class TabHistory extends StatelessWidget {
             backgroundColor: (done ? const Color(0xFF10B981) : const Color(0xFFF43F5E)).withValues(alpha: 0.15),
             child: Icon(done ? Icons.check_circle_outline : Icons.cancel_outlined, color: done ? const Color(0xFF10B981) : const Color(0xFFF43F5E)),
           ),
-          title: Text(r.listingTitle ?? 'آگهی', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700)),
+          title: Text(r.listingTitle ?? 'آگهی', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600)),
           subtitle: Text(
             '${rentalRequestStatusLabel(r.status)} • ${formatToman(r.totalPrice)}\n${r.endDate == null ? '' : JalaliDate.fromGregorian(DateTime.tryParse(r.endDate!) ?? DateTime.now()).toMediumString()}',
             style: const TextStyle(fontSize: 12.5, height: 1.7),

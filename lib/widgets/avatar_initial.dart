@@ -18,7 +18,7 @@ class AvatarInitial extends StatelessWidget {
       foregroundColor: scheme.onPrimaryContainer,
       child: Text(
         letter,
-        style: TextStyle(fontSize: radius * 0.85, fontWeight: FontWeight.w800, fontFamily: 'Vazirmatn'),
+        style: TextStyle(fontSize: radius * 0.85, fontWeight: FontWeight.w700, fontFamily: 'Vazirmatn'),
       ),
     );
   }

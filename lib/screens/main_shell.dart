@@ -188,7 +188,7 @@ class _MainShellState extends State<MainShell> {
                   ? const SizedBox.shrink()
                   : Padding(
                       padding: const EdgeInsets.only(top: 1),
-                      child: Text(label, style: TextStyle(fontSize: 12, color: color, fontWeight: selected ? FontWeight.w700 : FontWeight.w400)),
+                      child: Text(label, style: TextStyle(fontSize: 12, color: color, fontWeight: selected ? FontWeight.w600 : FontWeight.w300)),
                     ),
             ),
           ],

@@ -137,7 +137,7 @@ class _CityPickerDialogState extends State<_CityPickerDialog> {
           children: [
             Text(
               city,
-              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: _rose),
+              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: _rose),
             ),
             const SizedBox(width: 4),
             InkWell(
@@ -184,7 +184,7 @@ class _CityPickerDialogState extends State<_CityPickerDialog> {
                       children: [
                         Expanded(
                           child: Text(prov.name,
-                              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+                              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
                         ),
                         Icon(
                           open ? Icons.expand_more : Icons.chevron_left,
@@ -246,13 +246,13 @@ class _CityPickerDialogState extends State<_CityPickerDialog> {
                         ),
                         child: const Text(
                           'حذف همه',
-                          style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: _rose),
+                          style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: _rose),
                         ),
                       ),
                     ),
                     const Spacer(),
                     const Text('انتخاب شهر',
-                        style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+                        style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
                     IconButton(
                       onPressed: () => Navigator.of(context).pop(),
                       icon: const Icon(Icons.close),
@@ -276,7 +276,7 @@ class _CityPickerDialogState extends State<_CityPickerDialog> {
                       ),
                       child: const Text(
                         'لیست شهرها',
-                        style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: _rose),
+                        style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: _rose),
                       ),
                     ),
                     const SizedBox(width: 24),
@@ -345,7 +345,7 @@ class _CityPickerDialogState extends State<_CityPickerDialog> {
                             const Padding(
                               padding: EdgeInsets.only(top: 4, bottom: 4),
                               child: Text('انتخاب‌های قبلی',
-                                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
+                                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
                             ),
                             ..._recents.map(_cityRow),
                             const SizedBox(height: 8),
@@ -353,7 +353,7 @@ class _CityPickerDialogState extends State<_CityPickerDialog> {
                           const Padding(
                             padding: EdgeInsets.only(top: 8, bottom: 2),
                             child: Text('همه شهرها',
-                                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
+                                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
                           ),
                           InkWell(
                             onTap: () => _toggleNames(allNames),
@@ -370,7 +370,7 @@ class _CityPickerDialogState extends State<_CityPickerDialog> {
                                   _triIcon(_triState(allNames)),
                                   const SizedBox(width: 12),
                                   const Text('کل ایران',
-                                      style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+                                      style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
                                 ],
                               ),
                             ),

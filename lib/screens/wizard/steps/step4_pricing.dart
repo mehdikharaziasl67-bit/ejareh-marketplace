@@ -52,7 +52,7 @@ class _Step4PricingState extends State<Step4Pricing> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
       children: [
-        const Text('قیمت و ودیعه', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+        const Text('قیمت و ودیعه', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
         const SizedBox(height: 2),
         Text('قیمت‌ها را وارد کنید؛ اعداد با ارقام فارسی نمایش داده می‌شوند.', style: TextStyle(fontSize: 14, color: scheme.onSurfaceVariant)),
         const SizedBox(height: 12),
@@ -127,7 +127,7 @@ class _Step4PricingState extends State<Step4Pricing> {
                 children: [
                   Icon(Icons.receipt_long_outlined, size: 18, color: scheme.primary),
                   const SizedBox(width: 6),
-                  const Text('پیش‌نمایش هزینه ثبت آگهی', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+                  const Text('پیش‌نمایش هزینه ثبت آگهی', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
                 ],
               ),
               const SizedBox(height: 8),
@@ -153,7 +153,7 @@ class _Step4PricingState extends State<Step4Pricing> {
       child: Row(
         children: [
           Expanded(child: Text(label, style: TextStyle(fontSize: 13.5, color: bold ? null : null))),
-          Text(value, style: TextStyle(fontSize: 13.5, fontWeight: bold ? FontWeight.w800 : FontWeight.w600, color: bold ? const Color(0xFF0F766E) : null)),
+          Text(value, style: TextStyle(fontSize: 13.5, fontWeight: bold ? FontWeight.w700 : FontWeight.w500, color: bold ? const Color(0xFF0F766E) : null)),
         ],
       ),
     );

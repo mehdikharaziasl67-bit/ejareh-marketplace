@@ -69,7 +69,7 @@ class _TabStatsState extends State<TabStats> {
         padding: const EdgeInsets.all(14),
         children: [
           Text('آمار آگهی‌های شما',
-              style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: scheme.onSurface)),
+              style: TextStyle(fontSize: 19, fontWeight: FontWeight.w700, color: scheme.onSurface)),
           const SizedBox(height: 4),
           Text('بازدید، درخواست‌های اجاره، نشان‌شده‌ها و امتیاز هر آگهی فقط به شما نمایش داده می‌شود.',
               style: TextStyle(fontSize: 14, color: scheme.onSurfaceVariant)),
@@ -119,7 +119,7 @@ class _TabStatsState extends State<TabStats> {
             ),
             const SizedBox(height: 6),
             Text(toPersianDigits(value.toString()),
-                style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: color)),
+                style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700, color: color)),
           ],
         ),
       ),
@@ -154,7 +154,7 @@ class _StatsCard extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 3),
-            Text(value, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+            Text(value, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
             if (hint != null)
               Text(hint, style: TextStyle(fontSize: 11.5, color: scheme.onSurfaceVariant)),
           ],
@@ -190,7 +190,7 @@ class _StatsCard extends StatelessWidget {
                       Text(item.title,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700)),
+                          style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w600)),
                       const SizedBox(height: 2),
                       Text(listingStatusLabel(item.status),
                           style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant)),
@@ -239,7 +239,7 @@ class _StatsCard extends StatelessWidget {
             if (item.dailySeries.isNotEmpty) ...[
               const SizedBox(height: 14),
               Text('روند بازدید ۷ روز اخیر',
-                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: scheme.onSurface)),
+                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: scheme.onSurface)),
               const SizedBox(height: 8),
               SizedBox(
                 height: 72,
@@ -254,7 +254,7 @@ class _StatsCard extends StatelessWidget {
                         children: [
                           Text(
                             toPersianDigits(d.count.toString()),
-                            style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: scheme.onSurfaceVariant),
+                            style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: scheme.onSurfaceVariant),
                           ),
                           const SizedBox(height: 2),
                           Container(
@@ -332,7 +332,7 @@ class _IncomeCard extends StatelessWidget {
                 const SizedBox(width: 6),
                 Expanded(
                   child: Text('روند درآمد اجاره',
-                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: scheme.onSurface)),
+                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: scheme.onSurface)),
                 ),
                 if (growth != null && income.previousMonthAmount > 0)
                   Container(
@@ -345,7 +345,7 @@ class _IncomeCard extends StatelessWidget {
                       '${growth >= 0 ? '▲' : '▼'} ${formatPercent(growth.abs())}',
                       style: TextStyle(
                         fontSize: 13,
-                        fontWeight: FontWeight.w800,
+                        fontWeight: FontWeight.w700,
                         color: growth >= 0 ? const Color(0xFF059669) : const Color(0xFFE11D48),
                       ),
                     ),
@@ -360,7 +360,7 @@ class _IncomeCard extends StatelessWidget {
             const SizedBox(height: 2),
             Text(
               'این ماه: ${formatToman(income.thisMonthAmount)}',
-              style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700),
+              style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600),
             ),
             const SizedBox(height: 12),
             if (income.series.isEmpty || income.totalAllTime == 0)
@@ -387,7 +387,7 @@ class _IncomeCard extends StatelessWidget {
                               toPersianDigits((b.amount / 1000).round().toString()),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: scheme.onSurfaceVariant),
+                              style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600, color: scheme.onSurfaceVariant),
                             ),
                           if (b.amount > 0 && (b.amount == maxAmount || isThisMonth)) const SizedBox(height: 2),
                           Container(

@@ -17,10 +17,10 @@ class SectionHeader extends StatelessWidget {
           Container(width: 4, height: 18, decoration: BoxDecoration(color: scheme.primary, borderRadius: BorderRadius.circular(2))),
           const SizedBox(width: 8),
           Expanded(
-            child: Text(title, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+            child: Text(title, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
           ),
           if (actionLabel != null && onAction != null)
-            TextButton(onPressed: onAction, child: Text(actionLabel!, style: TextStyle(color: scheme.primary, fontWeight: FontWeight.w600))),
+            TextButton(onPressed: onAction, child: Text(actionLabel!, style: TextStyle(color: scheme.primary, fontWeight: FontWeight.w500))),
         ],
       ),
     );
