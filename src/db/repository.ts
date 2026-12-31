@@ -676,30 +676,39 @@ let categoriesCache: {
   countsByCat: Map<string, number>;
 } | null = null;
 
-async function getCategoriesWithCounts(): Promise<{
+// Per-category active counts, scoped to the selected cities (exact names, no
+// neighbours) so each category tile shows what the search will return.
+// Key '' = no city filter (all cities).
+const categoryCountsCache = new Map<string, { expiresAt: number; counts: Map<string, number> }>();
+
+async function getCategoriesWithCounts(cityNames: string[] = []): Promise<{
   rows: (typeof categories.$inferSelect)[];
   countsByCat: Map<string, number>;
 }> {
   const now = Date.now();
-  if (categoriesCache && categoriesCache.expiresAt > now) {
-    return { rows: categoriesCache.rows, countsByCat: categoriesCache.countsByCat };
+  if (!categoriesCache || categoriesCache.expiresAt <= now) {
+    const rows = await db.select().from(categories).orderBy(asc(categories.sortOrder));
+    categoriesCache = { expiresAt: now + CATEGORIES_CACHE_TTL_MS, rows, countsByCat: new Map() };
   }
-  const [rows, countsByCat] = await Promise.all([
-    db.select().from(categories).orderBy(asc(categories.sortOrder)),
-    fetchActiveCountsByCategory(),
-  ]);
-  categoriesCache = { expiresAt: now + CATEGORIES_CACHE_TTL_MS, rows, countsByCat };
-  return { rows, countsByCat };
+  const rows = categoriesCache.rows;
+  const key = [...new Set(cityNames)].sort().join('\u0001');
+  const hit = categoryCountsCache.get(key);
+  if (hit && hit.expiresAt > now) return { rows, countsByCat: hit.counts };
+  const counts = await fetchActiveCountsByCategory(cityNames);
+  if (categoryCountsCache.size > 200) categoryCountsCache.clear();
+  categoryCountsCache.set(key, { expiresAt: now + CATEGORIES_CACHE_TTL_MS, counts });
+  return { rows, countsByCat: counts };
 }
 
-async function fetchActiveCountsByCategory(): Promise<Map<string, number>> {
+async function fetchActiveCountsByCategory(cityNames: string[] = []): Promise<Map<string, number>> {
   const rows = await db
     .select({ categoryId: listings.categoryId, value: count() })
     .from(listings)
     .where(
       and(
         eq(listings.status, 'active'),
-        sql`(${listings.expiresAt} IS NULL OR ${listings.expiresAt} > NOW())`
+        sql`(${listings.expiresAt} IS NULL OR ${listings.expiresAt} > NOW())`,
+        cityNames.length > 0 ? inArray(listings.city, cityNames) : undefined
       )
     )
     .groupBy(listings.categoryId);
@@ -891,7 +900,7 @@ export async function getMarketplaceData(params: MarketplaceQueryParams = {}) {
     const page = Math.max(1, params.page ?? 1);
 
     const [categoriesData, countRows] = await Promise.all([
-      getCategoriesWithCounts(),
+      getCategoriesWithCounts(splitCityList(params.city)),
       db.select({ value: count() }).from(listings).where(whereClause),
     ]);
     const { rows: catRows, countsByCat: countByCat } = categoriesData;

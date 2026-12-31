@@ -328,7 +328,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
         <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 md:py-16 lg:py-24">
           <div className="max-w-2xl space-y-5">
             <h1
-              className={`text-3xl sm:text-4xl lg:text-[46px] font-extrabold leading-[1.28] tracking-tight text-balance ${
+              className={`text-3xl sm:text-4xl lg:text-[46px] font-bold leading-[1.28] tracking-tight text-balance ${
                 isClassic ? 'text-[#111827]' : 'text-white'
               }`}
             >
@@ -432,7 +432,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 <Icon className="w-5 h-5" />
               </div>
               <div className="min-w-0">
-                <div className={`text-sm font-bold leading-snug ${surfaceText}`}>{title}</div>
+                <div className={`text-sm font-semibold leading-snug ${surfaceText}`}>{title}</div>
                 <div className={`text-xs mt-0.5 leading-snug ${mutedText}`}>{sub}</div>
               </div>
             </div>
@@ -444,7 +444,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-5">
         <div className="flex items-end justify-between gap-4">
           <div>
-            <h2 className={`text-xl sm:text-2xl font-extrabold ${surfaceText}`}>
+            <h2 className={`text-xl sm:text-2xl font-bold ${surfaceText}`}>
               دسته‌بندی‌های اصلی
             </h2>
             <p className={`text-sm mt-1 ${mutedText}`}>
@@ -476,7 +476,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 <CategoryIcon name={cat.iconName} className="w-5 h-5" />
               </span>
               <span className="min-w-0">
-                <span className="block text-sm font-semibold truncate">{cat.shortName}</span>
+                <span className="block text-sm font-medium truncate">{cat.shortName}</span>
                 <span className={`block text-[11px] tabular-nums ${mutedText}`}>
                   {toPersianDigits(cat.count)} آگهی
                 </span>
@@ -493,7 +493,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
       >
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
           <div>
-            <h2 className={`text-xl sm:text-2xl font-extrabold ${surfaceText}`}>
+            <h2 className={`text-xl sm:text-2xl font-bold ${surfaceText}`}>
               کالاهای آماده اجاره
             </h2>
             <p className={`text-sm mt-1 ${mutedText}`}>
