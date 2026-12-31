@@ -4,7 +4,6 @@ import 'package:provider/provider.dart';
 import '../providers/chat_provider.dart';
 import '../providers/notifications_provider.dart';
 import 'home/home_screen.dart';
-import 'search/search_screen.dart';
 import 'messages/messages_screen.dart';
 import 'dashboard/dashboard_screen.dart';
 import 'wizard/wizard_screen.dart';
@@ -28,9 +27,12 @@ class _MainShellState extends State<MainShell> {
   /// انباشت حرکت اسکرول؛ تغییر حالت درست پس از ۲ پیکسل حرکت کاربر اعمال می‌شود
   double _scrollAccum = 0;
 
-  static const _tabs = [
-    HomeScreen(),
-    SearchScreen(),
+  final _homeKey = GlobalKey<HomeScreenState>();
+
+  // صفحه جستجو با صفحه اصلی یکی است: تب جستجو همان خانه را با فوکوس روی فیلد سرچ نشان می‌دهد
+  late final List<Widget> _tabs = [
+    HomeScreen(key: _homeKey),
+    SizedBox.shrink(), // تب جستجو: خانه نمایش داده می‌شود (این اسلات در IndexedStack دیده نمی‌شود)
     SizedBox.shrink(), // جای دکمه‌ی ثبت آگهی
     MessagesScreen(),
     DashboardScreen(),
@@ -79,7 +81,7 @@ class _MainShellState extends State<MainShell> {
       extendBody: true,
       body: NotificationListener<ScrollNotification>(
         onNotification: _handleScroll,
-        child: IndexedStack(index: _index == 2 ? 0 : _index, children: _tabs),
+        child: IndexedStack(index: _index == 1 || _index == 2 ? 0 : _index, children: _tabs),
       ),
       bottomNavigationBar: AnimatedContainer(
         duration: anim,
@@ -160,6 +162,16 @@ class _MainShellState extends State<MainShell> {
           // پیام‌ها و حساب من شخصی‌اند: مهمان به صفحه ورود می‌رود
           if ((index == 3 || index == 4) && !await requireAuth(context)) return;
           if (!mounted) return;
+          if (index == 1) {
+            // تب جستجو همان صفحه اصلی است: خانه را نشان بده و روی فیلد جستجو فوکوس کن
+            setState(() {
+              _index = 1;
+              _compact = true;
+              _scrollAccum = 0;
+            });
+            WidgetsBinding.instance.addPostFrameCallback((_) => _homeKey.currentState?.focusSearch());
+            return;
+          }
           setState(() {
             _index = index;
             _compact = true; // با تعویض تب، حالت پیش‌فرض (فقط آیکن) برمی‌گردد

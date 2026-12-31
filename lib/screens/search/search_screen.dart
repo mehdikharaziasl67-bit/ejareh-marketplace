@@ -12,6 +12,16 @@ import '../../widgets/listing_row.dart';
 import '../../widgets/loading_skeleton.dart';
 import '../listing_detail_screen.dart';
 
+/// نمایش شیت فیلتر آگهی‌ها؛ مشترک بین صفحه جستجو و صفحه اصلی یکپارچه
+Future<void> showListingFilterSheet(BuildContext context) {
+  return showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    builder: (_) => const _FilterSheet(),
+  );
+}
+
 class SearchScreen extends StatefulWidget {
   const SearchScreen({super.key});
 
@@ -39,14 +49,7 @@ class _SearchScreenState extends State<SearchScreen> {
     super.dispose();
   }
 
-  Future<void> _openFilterSheet() async {
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      builder: (_) => const _FilterSheet(),
-    );
-  }
+  Future<void> _openFilterSheet() => showListingFilterSheet(context);
 
   @override
   Widget build(BuildContext context) {
