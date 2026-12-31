@@ -243,14 +243,18 @@ class _CityPickerDialogState extends State<_CityPickerDialog> {
     final searchResults = searching ? allNames.where((n) => n.contains(q)).toList() : null;
     final allTicked = _draft.length == allNames.length && _draft.isNotEmpty;
 
+    final mq = MediaQuery.of(context);
+    // سقف ارتفاع بر اساس فضای باقی‌مانده پس از کیبورد؛ وگرنه ستون دیالوگ سرریز می‌کند
+    final maxDialogHeight = (mq.size.height - mq.viewInsets.bottom) * 0.82;
+
     return Dialog(
       insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 28),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       clipBehavior: Clip.antiAlias,
       child: Padding(
-        padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+        padding: EdgeInsets.only(bottom: mq.viewInsets.bottom),
         child: ConstrainedBox(
-          constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.82),
+          constraints: BoxConstraints(maxHeight: maxDialogHeight),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [

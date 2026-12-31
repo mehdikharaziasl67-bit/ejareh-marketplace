@@ -109,8 +109,15 @@ class AppImage extends StatelessWidget {
       width: width,
       height: height,
       memCacheWidth: _cacheWidth(context),
+      // بعضی CDNها (مثل picsum) بدون User-Agent مرورگری ۴۰۳ می‌دهند
+      httpHeaders: const {
+        'User-Agent':
+            'Mozilla/5.0 (Linux; Android 13; SM-A107F) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36',
+      },
       placeholder: (_, __) => _placeholder(context),
       errorWidget: (_, __, ___) => _placeholder(context),
+      // خطای شبکه بی‌صدا رد شود؛ placeholder کافی است
+      errorListener: (_, __, ___) {},
     );
   }
 }

@@ -84,7 +84,7 @@ class _MainShellState extends State<MainShell> {
             : EdgeInsets.zero,
         decoration: BoxDecoration(
           color: Theme.of(context).bottomNavigationBarTheme.backgroundColor,
-          borderRadius: BorderRadius.circular(_compact ? 999 : 0),
+          borderRadius: _compact ? BorderRadius.circular(999) : null,
           border: _compact
               ? Border.all(color: scheme.outlineVariant.withValues(alpha: 0.5))
               : Border(top: BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.5))),

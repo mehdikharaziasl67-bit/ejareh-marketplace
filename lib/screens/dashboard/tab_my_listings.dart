@@ -51,7 +51,7 @@ class TabMyListings extends StatelessWidget {
                     borderRadius: BorderRadius.circular(12),
                     child: listing.images.isEmpty
                         ? Container(width: 86, height: 86, color: Theme.of(context).colorScheme.surfaceContainerHighest, child: const Icon(Icons.image_outlined))
-                        : Image.network(listing.images.first, width: 86, height: 86, fit: BoxFit.cover, errorBuilder: (_, __, ___) => Container(width: 86, height: 86, color: Theme.of(context).colorScheme.surfaceContainerHighest, child: const Icon(Icons.broken_image_outlined))),
+                        : Image.network(listing.images.first, width: 86, height: 86, fit: BoxFit.cover, httpHeaders: const {'User-Agent': 'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120.0.0.0 Mobile Safari/537.36'}, errorBuilder: (_, __, ___) => Container(width: 86, height: 86, color: Theme.of(context).colorScheme.surfaceContainerHighest, child: const Icon(Icons.broken_image_outlined))),
                   ),
                   const SizedBox(width: 10),
                   Expanded(

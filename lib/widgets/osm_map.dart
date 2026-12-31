@@ -151,6 +151,8 @@ class _OsmMapPickerState extends State<OsmMapPicker> {
                   urlTemplate: kOsmTileUrl,
                   userAgentPackageName: 'ir.ejareh.app',
                   maxZoom: 19,
+                  // خطای شبکه تایها (قطعی DNS و...) بی‌صدا رد شود
+                  errorTileCallback: (tile, error, stackTrace) {},
                 ),
                 // دایره‌ی حریم خصوصی — موقعیت تقریبی ۳۵۰ متری
                 CircleLayer(
