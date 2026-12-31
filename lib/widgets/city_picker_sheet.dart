@@ -210,6 +210,47 @@ class _CityPickerDialogState extends State<_CityPickerDialog> {
     );
   }
 
+  /// نتایج جستجو گروه‌بندی‌شده بر اساس استان: استان باز می‌شود و شهرهای منطبق
+  /// درست زیر کادر جستجو نمایش داده می‌شوند تا کاربر با یک ضربه انتخاب کند.
+  Widget _searchResultsList(Set<String> matches) {
+    final scheme = Theme.of(context).colorScheme;
+    return ListView(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      children: [
+        for (final prov in iranProvinces)
+          if (prov.cities.any(matches.contains)) ...[
+            Padding(
+              padding: const EdgeInsets.only(top: 10, bottom: 2),
+              child: Row(
+                children: [
+                  InkWell(
+                    onTap: () => _toggleNames(prov.cities.toList()),
+                    borderRadius: BorderRadius.circular(8),
+                    child: Padding(
+                      padding: const EdgeInsets.all(6),
+                      child: _triIcon(_triState(prov.cities.toList())),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(prov.name,
+                        style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
+                  ),
+                  Icon(Icons.expand_more, size: 20, color: scheme.onSurfaceVariant),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.only(right: 40, bottom: 6),
+              child: Column(
+                children: prov.cities.where(matches.contains).map(_cityRow).toList(),
+              ),
+            ),
+          ],
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
@@ -225,9 +266,10 @@ class _CityPickerDialogState extends State<_CityPickerDialog> {
       clipBehavior: Clip.antiAlias,
       child: Padding(
         padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
-        child: SizedBox(
-          height: MediaQuery.of(context).size.height * 0.82,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.82),
           child: Column(
+            mainAxisSize: MainAxisSize.min,
             children: [
               // ---------- سربرگ: حذف همه + عنوان (هم‌تراز وب) ----------
               Padding(
@@ -334,10 +376,7 @@ class _CityPickerDialogState extends State<_CityPickerDialog> {
                               style: TextStyle(color: scheme.onSurfaceVariant),
                             ),
                           )
-                        : ListView(
-                            padding: const EdgeInsets.symmetric(horizontal: 16),
-                            children: searchResults.map(_cityRow).toList(),
-                          ))
+                        : _searchResultsList(searchResults.toSet()))
                     : ListView(
                         padding: const EdgeInsets.symmetric(horizontal: 16),
                         children: [
