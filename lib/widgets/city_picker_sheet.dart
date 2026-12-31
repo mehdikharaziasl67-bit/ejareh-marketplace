@@ -109,16 +109,24 @@ class _CityPickerDialogState extends State<_CityPickerDialog> {
     return InkWell(
       onTap: () => _toggleNames([name]),
       child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 9),
+        padding: const EdgeInsets.symmetric(vertical: 10),
         child: Row(
           children: [
-            Icon(
-              checked ? Icons.check_box : Icons.check_box_outline_blank,
-              size: 22,
-              color: checked ? _rose : const Color(0xFF94A3B8),
+            Container(
+              width: 26,
+              height: 26,
+              decoration: BoxDecoration(
+                color: checked ? _rose : Colors.white,
+                borderRadius: BorderRadius.circular(7),
+                border: Border.all(
+                  color: checked ? _rose : const Color(0xFFCBD5E1),
+                  width: 1.5,
+                ),
+              ),
+              child: checked ? const Icon(Icons.check, size: 18, color: Colors.white) : null,
             ),
             const SizedBox(width: 12),
-            Text(name, style: const TextStyle(fontSize: 15)),
+            Expanded(child: Text(name, style: const TextStyle(fontSize: 17))),
           ],
         ),
       ),
@@ -210,43 +218,18 @@ class _CityPickerDialogState extends State<_CityPickerDialog> {
     );
   }
 
-  /// نتایج جستجو گروه‌بندی‌شده بر اساس استان: استان باز می‌شود و شهرهای منطبق
-  /// درست زیر کادر جستجو نمایش داده می‌شوند تا کاربر با یک ضربه انتخاب کند.
-  Widget _searchResultsList(Set<String> matches) {
-    final scheme = Theme.of(context).colorScheme;
+  /// نتایج جستجو به‌صورت فهرست تخت زیر عنوان «نتایج جستجو» (مثل بخش
+  /// انتخاب‌های قبلی): چک‌باکس سمت راست و نام شهر؛ با یک ضربه انتخاب می‌شود.
+  Widget _searchResultsList(List<String> matches) {
     return ListView(
       padding: const EdgeInsets.symmetric(horizontal: 16),
       children: [
-        for (final prov in iranProvinces)
-          if (prov.cities.any(matches.contains)) ...[
-            Padding(
-              padding: const EdgeInsets.only(top: 10, bottom: 2),
-              child: Row(
-                children: [
-                  InkWell(
-                    onTap: () => _toggleNames(prov.cities.toList()),
-                    borderRadius: BorderRadius.circular(8),
-                    child: Padding(
-                      padding: const EdgeInsets.all(6),
-                      child: _triIcon(_triState(prov.cities.toList())),
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(prov.name,
-                        style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
-                  ),
-                  Icon(Icons.expand_more, size: 20, color: scheme.onSurfaceVariant),
-                ],
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.only(right: 40, bottom: 6),
-              child: Column(
-                children: prov.cities.where(matches.contains).map(_cityRow).toList(),
-              ),
-            ),
-          ],
+        const Padding(
+          padding: EdgeInsets.only(top: 10, bottom: 4),
+          child: Text('نتایج جستجو',
+              style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+        ),
+        ...matches.map(_cityRow),
       ],
     );
   }
@@ -376,7 +359,7 @@ class _CityPickerDialogState extends State<_CityPickerDialog> {
                               style: TextStyle(color: scheme.onSurfaceVariant),
                             ),
                           )
-                        : _searchResultsList(searchResults.toSet()))
+                        : _searchResultsList(searchResults))
                     : ListView(
                         padding: const EdgeInsets.symmetric(horizontal: 16),
                         children: [
@@ -384,7 +367,7 @@ class _CityPickerDialogState extends State<_CityPickerDialog> {
                             const Padding(
                               padding: EdgeInsets.only(top: 4, bottom: 4),
                               child: Text('انتخاب‌های قبلی',
-                                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+                                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
                             ),
                             ..._recents.map(_cityRow),
                             const SizedBox(height: 8),
@@ -392,7 +375,7 @@ class _CityPickerDialogState extends State<_CityPickerDialog> {
                           const Padding(
                             padding: EdgeInsets.only(top: 8, bottom: 2),
                             child: Text('همه شهرها',
-                                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+                                style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
                           ),
                           InkWell(
                             onTap: () => _toggleNames(allNames),
