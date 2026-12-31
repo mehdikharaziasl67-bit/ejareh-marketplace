@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { getOrCreateUser } from '@shared/db/repository.ts';
 import { saveRequestHandover } from '@shared/db/trustAndRevenueRepo.ts';
 import { getSafeClientErrorMessage } from '@shared/lib/httpErrors.ts';
+import { PROFILE_INCOMPLETE_ERROR, PROFILE_INCOMPLETE_MESSAGE } from '@shared/lib/profileCompleteness.ts';
 import { requireAuth } from '@/lib/auth';
 import { jsonError, parseJsonBody } from '@/lib/http';
 
@@ -40,6 +41,9 @@ export async function POST(
   } catch (error) {
     if (error instanceof Error && error.message === 'FORBIDDEN') {
       return jsonError(403, 'دسترسی به این صورت‌جلسه ندارید.');
+    }
+    if (error instanceof Error && error.message === PROFILE_INCOMPLETE_ERROR) {
+      return jsonError(422, PROFILE_INCOMPLETE_MESSAGE);
     }
     return jsonError(500, getSafeClientErrorMessage(error, 'خطا در ثبت صورت‌جلسه تحویل'));
   }

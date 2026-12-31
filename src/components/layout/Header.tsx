@@ -12,10 +12,15 @@ import {
   ShieldCheck,
   Sun,
   User,
+  MapPin,
 } from 'lucide-react';
 import type { AppView, DesignConcept, UserRole } from '../../types/marketplace';
 import { toPersianDigits } from '../../utils/format';
 import { BrandLogo } from '../ui/BrandLogo';
+import { CityPickerDialog } from '../ui/CityPickerDialog';
+import { readRecentCities, pushRecentCities } from '../../lib/recentCities';
+import { cityButtonLabel } from '../../lib/searchCity';
+import { createPortal } from 'react-dom';
 import { MobileMenuDrawer } from './MobileMenuDrawer';
 
 interface HeaderProps {
@@ -44,6 +49,9 @@ interface HeaderProps {
   } | null;
   onSignIn: () => void;
   onSignOut: () => void;
+  /** Cities used for listings and search (empty = all cities). */
+  selectedCities: string[];
+  onCitiesChange: (cities: string[]) => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -64,7 +72,12 @@ export const Header: React.FC<HeaderProps> = ({
   authUser,
   onSignIn,
   onSignOut,
+  selectedCities,
+  onCitiesChange,
 }) => {
+  const [cityDialogOpen, setCityDialogOpen] = useState(false);
+  const [recentCities, setRecentCities] = useState<string[]>([]);
+  const cityLabel = cityButtonLabel(selectedCities);
   const isAdmin = Boolean(authUser?.isAdmin);
 
   const navItems: { id: AppView; label: string }[] = isAdmin
@@ -218,6 +231,33 @@ export const Header: React.FC<HeaderProps> = ({
 
           {/* Zone 3: Primary Action */}
           <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                setRecentCities(readRecentCities());
+                setCityDialogOpen(true);
+              }}
+              aria-label="انتخاب شهر"
+              title="انتخاب شهر"
+              className="inline-flex items-center gap-1.5 h-10 px-2.5 max-w-[8.5rem] sm:max-w-[11rem] rounded-xl border border-slate-200/80 dark:border-slate-700 bg-slate-50 dark:bg-[#111827] text-sm font-medium shrink-0 cursor-pointer hover:border-[#14B8A6]"
+            >
+              <MapPin className="w-4 h-4 shrink-0 text-[#0F766E] dark:text-[#2DD4BF]" />
+              <span className="truncate">{cityLabel}</span>
+            </button>
+            {cityDialogOpen &&
+              createPortal(
+                <CityPickerDialog
+                  appliedCities={selectedCities}
+                  recentCities={recentCities}
+                  onClose={() => setCityDialogOpen(false)}
+                  onApply={(cities) => {
+                    setCityDialogOpen(false);
+                    pushRecentCities(cities);
+                    onCitiesChange(cities);
+                  }}
+                />,
+                document.body
+              )}
             {/* Compact search button that appears next to "+ ثبت آگهی" once scrolled past Home hero */}
             <button
               type="button"

@@ -18,8 +18,8 @@ function listingDescription(listing: NonNullable<DetailData>['listing']): string
   const parts = [
     `${listing.title} برای اجاره در ${listing.city}`,
     listing.neighborhood ? `(${listing.neighborhood})` : '',
-    `قیمت روزانه ${formatToman(listing.priceDaily)} تومان`,
-    listing.deposit ? `ودیعه ${formatToman(listing.deposit)} تومان` : '',
+    `قیمت روزانه ${formatToman(listing.priceDaily)}`,
+    listing.deposit ? `ودیعه ${formatToman(listing.deposit)}` : '',
   ];
   return parts.join(' ').trim().slice(0, 160);
 }
@@ -34,7 +34,11 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
     const { listing } = data;
     const url = `/listing/${listing.id}`;
     const description = listingDescription(listing);
-    const image = Array.isArray(listing.images) ? listing.images[0] : undefined;
+    // OpenGraph/Twitter validators only fetch http(s) image URLs; listing
+    // photos stored as data URLs cannot be used as social preview images.
+    const image = (Array.isArray(listing.images) ? listing.images : []).find((src) =>
+      /^https?:\/\//i.test(src)
+    );
     return {
       title: listing.title,
       description,
@@ -100,12 +104,14 @@ async function ListingDetailPageSsr({ params }: { params: Params }) {
   const owner = owners[listing.ownerId];
   const images = Array.isArray(listing.images) ? listing.images : [];
   const baseUrl = getSiteBaseUrl();
+  const httpImages = images.filter((src) => /^https?:\/\//i.test(src));
   const jsonLd = {
     '@context': 'https://schema.org',
     '@type': 'Product',
     name: listing.title,
     description: listing.description || listingDescription(listing),
-    image: images.length > 0 ? images : undefined,
+    image: httpImages.length > 0 ? httpImages : undefined,
+    sku: String(listing.id),
     url: `${baseUrl}/listing/${listing.id}`,
     offers: {
       '@type': 'Offer',
@@ -126,6 +132,26 @@ async function ListingDetailPageSsr({ params }: { params: Params }) {
           },
         }
       : {}),
+  };
+
+  const breadcrumbLd = {
+    '@context': 'https://schema.org',
+    '@type': 'BreadcrumbList',
+    itemListElement: [
+      { '@type': 'ListItem', position: 1, name: 'خانه', item: `${baseUrl}/` },
+      {
+        '@type': 'ListItem',
+        position: 2,
+        name: `اجاره در ${listing.city}`,
+        item: `${baseUrl}/city/${encodeURIComponent(listing.city)}`,
+      },
+      {
+        '@type': 'ListItem',
+        position: 3,
+        name: listing.title,
+        item: `${baseUrl}/listing/${listing.id}`,
+      },
+    ],
   };
 
   return (
@@ -149,6 +175,12 @@ async function ListingDetailPageSsr({ params }: { params: Params }) {
           __html: JSON.stringify(jsonLd).replace(/</g, '\\u003c'),
         }}
       />
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{
+          __html: JSON.stringify(breadcrumbLd).replace(/</g, '\\u003c'),
+        }}
+      />
       <div className="grid gap-8 lg:grid-cols-[1.4fr_1fr]">
         <div>
           {images.length > 0 ? (
@@ -156,6 +188,7 @@ async function ListingDetailPageSsr({ params }: { params: Params }) {
               <img
                 src={images[0]}
                 alt={listing.title}
+                fetchPriority="high"
                 style={{ aspectRatio: '100 / 80' }}
                 className="aspect-[100/80] w-full rounded-3xl border border-[var(--app-border)] object-cover"
               />

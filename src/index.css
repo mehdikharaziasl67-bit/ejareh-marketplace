@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "./styles/iransansx.css";
 /* The Next.js build (cwd = next-app/) only auto-scans next-app/**, so the
    shared views under src/ must be declared explicitly or their utilities
    (responsive variants etc.) are missing from the Next CSS. Harmless under
@@ -7,7 +8,19 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
-  --font-sans: "Vazirmatn", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-sans: "IRANSansX", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Tahoma, sans-serif;
+  /* IRANSansX weights (Tailwind font-<name> utilities read these tokens). */
+  --font-weight-thin: 100;
+  --font-weight-ultralight: 200;
+  --font-weight-light: 300;
+  --font-weight-normal: 400;
+  --font-weight-medium: 500;
+  --font-weight-semibold: 600;
+  --font-weight-bold: 700;
+  --font-weight-extrabold: 800;
+  --font-weight-black: 900;
+  --font-weight-extrablack: 950;
+  --font-weight-heavy: 1000;
   --color-brand: #14B8A6;
   --color-brand-dark: #0F766E;
   --color-navy: #111827;
@@ -55,12 +68,23 @@
 
 html,
 body {
-  font-family: "Vazirmatn", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-family: "IRANSansX", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Tahoma, sans-serif;
+  font-weight: 400;
   direction: rtl;
   background-color: var(--app-bg);
   color: var(--app-text);
   overflow-x: clip;
   -webkit-tap-highlight-color: transparent;
+}
+
+/* Form controls and buttons use the site font and weight, not the UA default. */
+input,
+textarea,
+select,
+option,
+button {
+  font-family: inherit;
+  font-weight: inherit;
 }
 
 .tabular-nums {

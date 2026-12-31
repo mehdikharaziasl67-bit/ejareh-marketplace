@@ -519,7 +519,7 @@ export const LegalAndInfoView: React.FC<LegalAndInfoViewProps> = ({
                       type="text"
                       value={orderOrListingRef}
                       onChange={(e) => setOrderOrListingRef(e.target.value)}
-                      placeholder="مثلاً INV-12345 یا عنوان آگهی"
+                      placeholder="مثلاً INV-4829105736 یا عنوان آگهی"
                       className="w-full h-11 px-3.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-[#E2E8F0] dark:border-[#1E293B] outline-none focus:border-[#14B8A6]"
                     />
                   </label>

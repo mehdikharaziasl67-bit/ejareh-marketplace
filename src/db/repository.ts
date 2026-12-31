@@ -48,6 +48,12 @@ import {
   getLastNDayKeys,
   getUtcDayKey,
 } from '../lib/listingStats.ts';
+import { buildIncomeTrend } from '../lib/incomeTrend.ts';
+import { getCityNamesWithin, splitCityList } from '../lib/searchCity.ts';
+import {
+  describeUserAgent,
+  shouldAlertNewLogin,
+} from '../lib/sessionRisk.ts';
 
 /** Thrown when an owner tries to edit a listing beyond the per-listing edit cap. */
 export class ListingEditLimitError extends Error {
@@ -205,7 +211,14 @@ export async function getOrCreateUser(
 
 export async function updateUserProfile(
   uid: string,
-  data: { fullName?: string; email?: string; city?: string; role?: 'renter' | 'owner'; smsOptIn?: boolean }
+  data: {
+    fullName?: string;
+    email?: string;
+    city?: string;
+    lastSearchCity?: string;
+    role?: 'renter' | 'owner';
+    smsOptIn?: boolean;
+  }
 ) {
   try {
     const [updated] = await db
@@ -214,6 +227,7 @@ export async function updateUserProfile(
         ...(data.fullName ? { fullName: data.fullName, avatarInitials: makeInitials(data.fullName) } : {}),
         ...(data.email !== undefined ? { email: data.email } : {}),
         ...(data.city ? { city: data.city } : {}),
+        ...(data.lastSearchCity !== undefined ? { lastSearchCity: data.lastSearchCity } : {}),
         ...(data.role ? { role: data.role } : {}),
         ...(data.smsOptIn !== undefined ? { smsOptIn: data.smsOptIn } : {}),
         updatedAt: new Date(),
@@ -431,6 +445,8 @@ export interface MarketplaceQueryParams {
   q?: string;
   category?: string;
   city?: string;
+  /** With a city: also include listings from neighbouring cities (see NEARBY_CITY_RADIUS_KM). */
+  nearby?: boolean;
   maxPrice?: number;
   maxDeposit?: number;
   verifiedOnly?: boolean;
@@ -445,6 +461,13 @@ export interface MarketplaceQueryParams {
   excludeId?: number;
   /** Signed-in viewer's own listings are hidden from public browse/search. */
   excludeOwnerId?: number;
+  /**
+   * Light list payloads for web clients: only the first image per listing
+   * (cards never show more) plus `light: true` so the detail view knows to
+   * fetch the full record. Opt-in only — the mobile app opens details
+   * straight from list payloads and must keep receiving every image.
+   */
+  light?: boolean;
   includeShowcase?: boolean;
 }
 
@@ -461,7 +484,7 @@ type MappedReview = {
   verifiedRental: boolean;
 };
 
-async function fetchSpecsAndReviewsByListing(listingIds: number[]) {
+async function fetchSpecsAndReviewsByListing(listingIds: number[], includeReviews = true) {
   const specsByListing = new Map<number, { label: string; value: string }[]>();
   const reviewsByListing = new Map<number, MappedReview[]>();
   if (listingIds.length === 0) return { specsByListing, reviewsByListing };
@@ -472,11 +495,13 @@ async function fetchSpecsAndReviewsByListing(listingIds: number[]) {
       .from(listingSpecs)
       .where(inArray(listingSpecs.listingId, listingIds))
       .orderBy(asc(listingSpecs.sortOrder)),
-    db
-      .select()
-      .from(reviews)
-      .where(inArray(reviews.listingId, listingIds))
-      .orderBy(desc(reviews.createdAt)),
+    includeReviews
+      ? db
+          .select()
+          .from(reviews)
+          .where(inArray(reviews.listingId, listingIds))
+          .orderBy(desc(reviews.createdAt))
+      : Promise.resolve([] as (typeof reviews.$inferSelect)[]),
   ]);
 
   for (const s of specRows) {
@@ -505,7 +530,8 @@ async function fetchSpecsAndReviewsByListing(listingIds: number[]) {
 function mapListingRow(
   l: ListingRow,
   specsByListing: Map<number, { label: string; value: string }[]>,
-  reviewsByListing: Map<number, MappedReview[]>
+  reviewsByListing: Map<number, MappedReview[]>,
+  options?: { light?: boolean; trimReviews?: boolean }
 ) {
   return {
     id: String(l.id),
@@ -529,7 +555,11 @@ function mapListingRow(
     rules: Array.isArray(l.rules) ? l.rules : [],
     deliveryAvailable: l.deliveryAvailable,
     pickupAvailable: l.pickupAvailable,
-    images: Array.isArray(l.images) ? l.images : [],
+    images: Array.isArray(l.images)
+      ? options?.light
+        ? l.images.slice(0, 1)
+        : l.images
+      : [],
     hasVideo: l.hasVideo,
     artType: l.artType,
     ownerId: String(l.ownerId),
@@ -540,8 +570,12 @@ function mapListingRow(
     recommended: l.recommended,
     isNew: l.isNew,
     unavailableDays: Array.isArray(l.unavailableDays) ? l.unavailableDays : [],
-    reviews: reviewsByListing.get(l.id) ?? [],
+    // List payloads never embed review bodies (cards only show the rating
+    // scalars; detail screens fetch the detail record). This keeps the
+    // heaviest field out of every browse/search/home response.
+    reviews: options?.light || options?.trimReviews ? [] : reviewsByListing.get(l.id) ?? [],
     photoCount: Math.max(1, Array.isArray(l.images) ? l.images.length : 1),
+    light: options?.light ? true : undefined,
     cancellationPolicy: l.cancellationPolicy,
     requiredDocs: l.requiredDocs,
     guaranteeType: l.guaranteeType,
@@ -633,6 +667,31 @@ function buildMarketplaceOwnersMap(
   return ownersMap;
 }
 
+// Categories and their active counts change rarely but are read on every
+// public request; a short in-process TTL keeps browse/search snappy.
+const CATEGORIES_CACHE_TTL_MS = 60_000;
+let categoriesCache: {
+  expiresAt: number;
+  rows: (typeof categories.$inferSelect)[];
+  countsByCat: Map<string, number>;
+} | null = null;
+
+async function getCategoriesWithCounts(): Promise<{
+  rows: (typeof categories.$inferSelect)[];
+  countsByCat: Map<string, number>;
+}> {
+  const now = Date.now();
+  if (categoriesCache && categoriesCache.expiresAt > now) {
+    return { rows: categoriesCache.rows, countsByCat: categoriesCache.countsByCat };
+  }
+  const [rows, countsByCat] = await Promise.all([
+    db.select().from(categories).orderBy(asc(categories.sortOrder)),
+    fetchActiveCountsByCategory(),
+  ]);
+  categoriesCache = { expiresAt: now + CATEGORIES_CACHE_TTL_MS, rows, countsByCat };
+  return { rows, countsByCat };
+}
+
 async function fetchActiveCountsByCategory(): Promise<Map<string, number>> {
   const rows = await db
     .select({ categoryId: listings.categoryId, value: count() })
@@ -704,8 +763,13 @@ function buildMarketplaceConditions(params: MarketplaceQueryParams) {
   if (params.category && params.category !== 'all') {
     conditions.push(eq(listings.categoryId, params.category));
   }
-  if (params.city && params.city !== 'همه شهرها') {
-    conditions.push(eq(listings.city, params.city));
+  // `city` may hold several names ("مشهد,دهدشت"); "همه شهرها" means no filter.
+  const cities = splitCityList(params.city);
+  if (cities.length > 0) {
+    const names = params.nearby
+      ? [...new Set(cities.flatMap((c) => getCityNamesWithin(c)))]
+      : cities;
+    conditions.push(inArray(listings.city, names));
   }
   if (params.maxPrice !== undefined) {
     conditions.push(lte(listings.priceDaily, params.maxPrice));
@@ -826,11 +890,11 @@ export async function getMarketplaceData(params: MarketplaceQueryParams = {}) {
     const limit = paginated ? Math.min(100, Math.max(1, params.limit ?? 24)) : undefined;
     const page = Math.max(1, params.page ?? 1);
 
-    const [catRows, countRows, countByCat] = await Promise.all([
-      db.select().from(categories).orderBy(asc(categories.sortOrder)),
+    const [categoriesData, countRows] = await Promise.all([
+      getCategoriesWithCounts(),
       db.select({ value: count() }).from(listings).where(whereClause),
-      fetchActiveCountsByCategory(),
     ]);
+    const { rows: catRows, countsByCat: countByCat } = categoriesData;
     const total = Number(countRows[0]?.value ?? 0);
 
     const listingRows =
@@ -859,7 +923,7 @@ export async function getMarketplaceData(params: MarketplaceQueryParams = {}) {
             ? or(inArray(users.id, ownerIds), eq(users.uid, 'seed-demo-user'))
             : eq(users.uid, 'seed-demo-user')
         ),
-      fetchSpecsAndReviewsByListing(listingIds),
+      fetchSpecsAndReviewsByListing(listingIds, false),
       fetchActiveCountsByOwner(ownerIds),
     ]);
     const { specsByListing, reviewsByListing } = specsAndReviews;
@@ -871,7 +935,12 @@ export async function getMarketplaceData(params: MarketplaceQueryParams = {}) {
       activeCountsByOwner
     );
 
-    const mappedListings = listingRows.map((l) => mapListingRow(l, specsByListing, reviewsByListing));
+    const mappedListings = listingRows.map((l) =>
+      mapListingRow(l, specsByListing, reviewsByListing, {
+        light: params.light === true,
+        trimReviews: true,
+      })
+    );
 
     const mappedCategories = catRows.map((c) => ({
       id: c.id,
@@ -925,12 +994,17 @@ export async function getMarketplaceData(params: MarketplaceQueryParams = {}) {
  * loading full listing rows (including base64 images) the way the bare
  * getMarketplaceData() call used to: sitemap.xml only needs URLs.
  */
-export async function getSitemapRefs(): Promise<{ categoryIds: string[]; listingIds: string[] }> {
+export async function getSitemapRefs(): Promise<{
+  categoryIds: string[];
+  listings: { id: string; updatedAt: Date }[];
+  /** Category×city landing-page combos with real inventory (≥3 listings). */
+  combos: { categoryId: string; city: string }[];
+}> {
   try {
-    const [catRows, listingRows] = await Promise.all([
+    const [catRows, listingRows, comboRows] = await Promise.all([
       db.select({ id: categories.id }).from(categories).orderBy(asc(categories.sortOrder)),
       db
-        .select({ id: listings.id })
+        .select({ id: listings.id, updatedAt: listings.updatedAt })
         .from(listings)
         .where(
           and(
@@ -939,13 +1013,110 @@ export async function getSitemapRefs(): Promise<{ categoryIds: string[]; listing
           ),
         )
         .orderBy(asc(listings.id)),
+      db
+        .select({ categoryId: listings.categoryId, city: listings.city })
+        .from(listings)
+        .where(
+          and(
+            eq(listings.status, 'active'),
+            sql`(${listings.expiresAt} IS NULL OR ${listings.expiresAt} > NOW())`,
+          ),
+        )
+        .groupBy(listings.categoryId, listings.city)
+        .having(sql`count(*) >= 3`)
+        .orderBy(desc(count()))
+        .limit(2000),
     ]);
     return {
       categoryIds: catRows.map((c) => c.id),
-      listingIds: listingRows.map((l) => String(l.id)),
+      listings: listingRows.map((l) => ({ id: String(l.id), updatedAt: l.updatedAt })),
+      combos: comboRows.map((r) => ({ categoryId: r.categoryId, city: r.city })),
     };
   } catch (error) {
     handleDbError('getSitemapRefs', error);
+  }
+}
+
+/** Count publicly visible listings (same filters as the marketplace feed). */
+export async function countActivePublicListings(params: {
+  categoryId?: string;
+  city?: string;
+}): Promise<number> {
+  try {
+    const whereClause = and(
+      ...buildMarketplaceConditions({ category: params.categoryId, city: params.city })
+    );
+    const [row] = await db.select({ value: count() }).from(listings).where(whereClause);
+    return Number(row?.value ?? 0);
+  } catch (error) {
+    handleDbError('countActivePublicListings', error);
+  }
+}
+
+const activePublicListingsWhere = () =>
+  and(
+    eq(listings.status, 'active'),
+    sql`(${listings.expiresAt} IS NULL OR ${listings.expiresAt} > NOW())`
+  );
+
+/** Cities with the most active listings in a category (SEO cross-links). */
+export async function getTopCitiesForCategory(
+  categoryId: string,
+  limit = 12
+): Promise<{ city: string; count: number }[]> {
+  try {
+    const rows = await db
+      .select({ city: listings.city, value: count() })
+      .from(listings)
+      .where(and(activePublicListingsWhere(), eq(listings.categoryId, categoryId)))
+      .groupBy(listings.city)
+      .orderBy(desc(count()))
+      .limit(limit);
+    return rows.map((r) => ({ city: r.city, count: Number(r.value) }));
+  } catch (error) {
+    handleDbError('getTopCitiesForCategory', error);
+  }
+}
+
+/** Categories with the most active listings in a city (SEO cross-links). */
+export async function getTopCategoriesForCity(
+  city: string,
+  limit = 12
+): Promise<{ categoryId: string; count: number }[]> {
+  try {
+    const rows = await db
+      .select({ categoryId: listings.categoryId, value: count() })
+      .from(listings)
+      .where(and(activePublicListingsWhere(), eq(listings.city, city)))
+      .groupBy(listings.categoryId)
+      .orderBy(desc(count()))
+      .limit(limit);
+    return rows.map((r) => ({ categoryId: r.categoryId, count: Number(r.value) }));
+  } catch (error) {
+    handleDbError('getTopCategoriesForCity', error);
+  }
+}
+
+/** Min/max daily price across publicly visible listings (FAQ price ranges). */
+export async function getPriceRangeActiveListings(params: {
+  categoryId?: string;
+  city?: string;
+}): Promise<{ min: number; max: number } | null> {
+  try {
+    const whereClause = and(
+      ...buildMarketplaceConditions({ category: params.categoryId, city: params.city })
+    );
+    const [row] = await db
+      .select({
+        min: sql<number | null>`MIN(${listings.priceDaily})`,
+        max: sql<number | null>`MAX(${listings.priceDaily})`,
+      })
+      .from(listings)
+      .where(whereClause);
+    if (!row || row.min === null || row.max === null) return null;
+    return { min: Number(row.min), max: Number(row.max) };
+  } catch (error) {
+    handleDbError('getPriceRangeActiveListings', error);
   }
 }
 
@@ -993,7 +1164,9 @@ export async function getListingDetailData(listingId: number) {
 
     return {
       listing: mapListingRow(row, specsByListing, reviewsByListing),
-      similarListings: similarRows.map((l) => mapListingRow(l, specsByListing, reviewsByListing)),
+      similarListings: similarRows.map((l) =>
+        mapListingRow(l, specsByListing, reviewsByListing, { trimReviews: true })
+      ),
       owners: buildMarketplaceOwnersMap(ownerRows, allRows, reviewsByListing, activeCountsByOwner),
     };
   } catch (error) {
@@ -2768,24 +2941,78 @@ export async function createUserSession(
   userId: number,
   tokenHash: string,
   expiresAt: Date,
-  userAgent?: string
+  userAgent?: string,
+  ipAddress?: string | null
 ) {
   try {
+    const now = new Date();
     // Prune expired sessions for this user to keep the table compact
     await db
       .delete(userSessions)
-      .where(and(eq(userSessions.userId, userId), lt(userSessions.expiresAt, new Date())));
+      .where(and(eq(userSessions.userId, userId), lt(userSessions.expiresAt, now)));
 
     const safeUa = userAgent ? userAgent.slice(0, 240) : null;
+    const safeIp = ipAddress ? ipAddress.trim().slice(0, 64) || null : null;
+
+    // Fingerprints of recent sessions, captured before insert so the new
+    // login can be compared against them for the new-device alert.
+    const knownSessions = await db
+      .select({ ipAddress: userSessions.ipAddress, userAgent: userSessions.userAgent })
+      .from(userSessions)
+      .where(
+        and(
+          eq(userSessions.userId, userId),
+          gte(userSessions.createdAt, new Date(now.getTime() - 90 * 24 * 60 * 60 * 1000))
+        )
+      )
+      .orderBy(desc(userSessions.createdAt))
+      .limit(50);
+
     const [created] = await db
       .insert(userSessions)
       .values({
         userId,
         tokenHash,
         userAgent: safeUa,
+        ipAddress: safeIp,
         expiresAt,
       })
       .returning();
+
+    // Best-effort new-device security alert: notify (in-app) when this login
+    // looks like a new device/browser, throttled to one alert per 24h. IP-only
+    // changes (e.g. toggling a VPN on the same device) do not alert.
+    if (
+      created &&
+      shouldAlertNewLogin({ ipAddress: safeIp, userAgent: safeUa, known: knownSessions })
+    ) {
+      try {
+        const [recentAlert] = await db
+          .select({ id: notifications.id })
+          .from(notifications)
+          .where(
+            and(
+              eq(notifications.userId, userId),
+              eq(notifications.type, 'security'),
+              gte(notifications.createdAt, new Date(now.getTime() - 24 * 60 * 60 * 1000))
+            )
+          )
+          .limit(1);
+        if (!recentAlert) {
+          await db.insert(notifications).values({
+            userId,
+            title: 'ورود جدید به حساب شما',
+            description: `یک ورود جدید به حساب شما ثبت شد — دستگاه: ${describeUserAgent(safeUa)}${
+              safeIp ? ` — آی‌پی: ${safeIp}` : ''
+            }. اگر این ورود از طرف شما نبوده است، از بخش «پروفایل و تنظیمات» نشست‌های فعال را بررسی و لغو کنید.`,
+            type: 'security',
+          });
+        }
+      } catch {
+        // Security alert is best-effort; never fail the login because of it.
+      }
+    }
+
     return created;
   } catch (error) {
     handleDbError('createUserSession', error);
@@ -2875,11 +3102,13 @@ export async function getMyListingStats(userId: number) {
       .from(listings)
       .where(and(eq(listings.ownerId, userId), ne(listings.status, 'deleted')))
       .orderBy(desc(listings.createdAt));
-    if (myListings.length === 0) return { listings: [] as ReturnType<typeof buildStats>[] };
+    if (myListings.length === 0) {
+      return { listings: [] as ReturnType<typeof buildStats>[], income: buildIncomeTrend([]) };
+    }
 
     const listingIds = myListings.map((l) => l.id);
     const sinceKey = getLastNDayKeys(LISTING_STATS_TREND_DAYS)[0];
-    const [viewsTotalRows, viewsDailyRows, requestsRows, favoritesRows, reviewsRows] =
+    const [viewsTotalRows, viewsDailyRows, requestsRows, favoritesRows, reviewsRows, incomeRows] =
       await Promise.all([
         db
           .select({ listingId: listingViews.listingId, value: count() })
@@ -2918,6 +3147,22 @@ export async function getMyListingStats(userId: number) {
           .from(reviews)
           .where(inArray(reviews.listingId, listingIds))
           .groupBy(reviews.listingId),
+        // Owner rental income: rent amount (rentalFee, without refundable
+        // deposit) of approved rentals, bucketed later by approval month.
+        db
+          .select({
+            rentalFee: rentalRequests.rentalFee,
+            approvedAt: rentalRequests.approvedAt,
+            createdAt: rentalRequests.createdAt,
+          })
+          .from(rentalRequests)
+          .where(
+            and(
+              eq(rentalRequests.ownerId, userId),
+              inArray(rentalRequests.status, ['تایید شده', 'در حال اجاره', 'پایان‌یافته']),
+              isNotNull(rentalRequests.approvedAt)
+            )
+          ),
       ]);
 
     const viewsTotalMap = new Map(viewsTotalRows.map((r) => [r.listingId, Number(r.value)]));
@@ -2958,7 +3203,14 @@ export async function getMyListingStats(userId: number) {
       };
     }
 
-    return { listings: myListings.map(buildStats) };
+    const income = buildIncomeTrend(
+      incomeRows.map((r) => ({
+        at: r.approvedAt ?? r.createdAt,
+        amount: Number(r.rentalFee ?? 0),
+      }))
+    );
+
+    return { listings: myListings.map(buildStats), income };
   } catch (error) {
     handleDbError('getMyListingStats', error);
   }
@@ -3021,5 +3273,109 @@ export async function revokeAllUserSessionsForUser(userId: number) {
       .where(and(eq(userSessions.userId, userId), isNull(userSessions.revokedAt)));
   } catch (error) {
     handleDbError('revokeAllUserSessionsForUser', error);
+  }
+}
+
+/** Resolve the active session id for a raw session token (or null). */
+export async function findActiveSessionIdByToken(
+  rawToken: string | null | undefined
+): Promise<number | null> {
+  if (!rawToken) return null;
+  try {
+    const [row] = await db
+      .select({ id: userSessions.id })
+      .from(userSessions)
+      .where(
+        and(
+          eq(userSessions.tokenHash, hashSessionToken(rawToken)),
+          isNull(userSessions.revokedAt),
+          gt(userSessions.expiresAt, new Date())
+        )
+      )
+      .limit(1);
+    return row?.id ?? null;
+  } catch (error) {
+    handleDbError('findActiveSessionIdByToken', error);
+  }
+}
+
+/** Active (non-revoked, unexpired) sessions of a user, newest login first. */
+export async function listUserSessions(userId: number, currentSessionId: number | null) {
+  try {
+    const rows = await db
+      .select({
+        id: userSessions.id,
+        ipAddress: userSessions.ipAddress,
+        userAgent: userSessions.userAgent,
+        createdAt: userSessions.createdAt,
+        lastSeenAt: userSessions.lastSeenAt,
+      })
+      .from(userSessions)
+      .where(
+        and(
+          eq(userSessions.userId, userId),
+          isNull(userSessions.revokedAt),
+          gt(userSessions.expiresAt, new Date())
+        )
+      )
+      .orderBy(desc(userSessions.createdAt));
+    return rows.map((r) => ({
+      id: String(r.id),
+      ipAddress: r.ipAddress ?? null,
+      userAgent: r.userAgent ?? null,
+      deviceLabel: describeUserAgent(r.userAgent),
+      createdAt: r.createdAt.toISOString(),
+      lastSeenAt: r.lastSeenAt.toISOString(),
+      isCurrent: currentSessionId !== null && r.id === currentSessionId,
+    }));
+  } catch (error) {
+    handleDbError('listUserSessions', error);
+  }
+}
+
+/**
+ * Revoke one of the user's sessions. The current session cannot be revoked
+ * this way (use logout / logout-all instead).
+ */
+export async function revokeUserSession(
+  userId: number,
+  sessionId: number,
+  currentSessionId: number | null
+): Promise<'revoked' | 'not_found' | 'current'> {
+  try {
+    if (currentSessionId !== null && sessionId === currentSessionId) return 'current';
+    const updated = await db
+      .update(userSessions)
+      .set({ revokedAt: new Date() })
+      .where(
+        and(
+          eq(userSessions.id, sessionId),
+          eq(userSessions.userId, userId),
+          isNull(userSessions.revokedAt)
+        )
+      )
+      .returning({ id: userSessions.id });
+    return updated.length > 0 ? 'revoked' : 'not_found';
+  } catch (error) {
+    handleDbError('revokeUserSession', error);
+  }
+}
+
+/** Revoke every active session except the current one. Returns how many were revoked. */
+export async function revokeOtherUserSessions(
+  userId: number,
+  currentSessionId: number | null
+): Promise<number> {
+  try {
+    const conditions = [eq(userSessions.userId, userId), isNull(userSessions.revokedAt)];
+    if (currentSessionId !== null) conditions.push(ne(userSessions.id, currentSessionId));
+    const updated = await db
+      .update(userSessions)
+      .set({ revokedAt: new Date() })
+      .where(and(...conditions))
+      .returning({ id: userSessions.id });
+    return updated.length;
+  } catch (error) {
+    handleDbError('revokeOtherUserSessions', error);
   }
 }

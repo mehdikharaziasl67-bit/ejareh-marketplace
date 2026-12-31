@@ -62,7 +62,7 @@ export function registerPublicRoutes(app: Express): void {
     try {
       const baseUrl = getPublicBaseUrl(req);
       const today = new Date().toISOString().split('T')[0];
-      const urls: { loc: string; priority: string; changefreq: string }[] = [
+      const urls: { loc: string; priority: string; changefreq: string; lastmod?: string }[] = [
         { loc: `${baseUrl}/`, priority: '1.0', changefreq: 'daily' },
         { loc: `${baseUrl}/search`, priority: '0.9', changefreq: 'daily' },
         { loc: `${baseUrl}/guides`, priority: '0.8', changefreq: 'weekly' },
@@ -107,10 +107,18 @@ export function registerPublicRoutes(app: Express): void {
             changefreq: 'daily',
           });
         }
-        for (const listingId of refs.listingIds) {
+        for (const ref of refs.listings) {
           urls.push({
-            loc: `${baseUrl}/listing/${encodeURIComponent(listingId)}`,
+            loc: `${baseUrl}/listing/${encodeURIComponent(ref.id)}`,
             priority: '0.9',
+            changefreq: 'weekly',
+            lastmod: ref.updatedAt.toISOString().split('T')[0],
+          });
+        }
+        for (const combo of refs.combos) {
+          urls.push({
+            loc: `${baseUrl}/rent/${encodeURIComponent(combo.categoryId)}/${encodeURIComponent(combo.city)}`,
+            priority: '0.8',
             changefreq: 'weekly',
           });
         }
@@ -123,7 +131,7 @@ export function registerPublicRoutes(app: Express): void {
         '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
         ...urls.map(
           (u) =>
-            `  <url>\n    <loc>${escapeXml(u.loc)}</loc>\n    <lastmod>${today}</lastmod>\n    <changefreq>${u.changefreq}</changefreq>\n    <priority>${u.priority}</priority>\n  </url>`
+            `  <url>\n    <loc>${escapeXml(u.loc)}</loc>\n    <lastmod>${u.lastmod ?? today}</lastmod>\n    <changefreq>${u.changefreq}</changefreq>\n    <priority>${u.priority}</priority>\n  </url>`
         ),
         '</urlset>',
       ].join('\n');
@@ -182,6 +190,7 @@ export function registerPublicRoutes(app: Express): void {
         q: strParam(req.query['q']),
         category: strParam(req.query['category']),
         city: strParam(req.query['city']),
+        nearby: req.query['nearby'] === '1',
         maxPrice: parseIntParam(req.query['maxPrice']),
         maxDeposit: parseIntParam(req.query['maxDeposit']),
         verifiedOnly: req.query['verifiedOnly'] === '1' || req.query['verifiedOnly'] === 'true',
@@ -194,6 +203,7 @@ export function registerPublicRoutes(app: Express): void {
         ids: ids && ids.length > 0 ? ids : undefined,
         ownerId: parseIntParam(req.query['ownerId']),
         excludeId: parseIntParam(req.query['excludeId']),
+        light: req.query['light'] === '1',
         // Showcase (demo data) is included for the legacy bare call and when
         // explicitly requested, but skipped on paginated/search requests.
         includeShowcase: req.query['showcase'] === '1' || (!paginated && req.query['showcase'] !== '0'),

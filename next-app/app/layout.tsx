@@ -14,6 +14,33 @@ export const metadata: Metadata = {
     template: `%s | ${SITE_NAME}`,
   },
   description: DEFAULT_DESCRIPTION,
+  keywords: [
+    'اجاره کالا',
+    'اجاره تجهیزات',
+    'اجاره ابزار',
+    'اجاره وسایل',
+    'بازار اجاره ایران',
+    'اجاره روزانه',
+    'اجاره ماهانه',
+    'اجاره بدون واسطه',
+  ],
+  authors: [{ name: SITE_NAME }],
+  alternates: { canonical: '/' },
+  robots: {
+    index: true,
+    follow: true,
+    googleBot: {
+      index: true,
+      follow: true,
+      'max-image-preview': 'large',
+      'max-snippet': -1,
+    },
+  },
+  // Set NEXT_PUBLIC_GOOGLE_VERIFICATION on the host to the token from
+  // Google Search Console after claiming the property.
+  ...(process.env.NEXT_PUBLIC_GOOGLE_VERIFICATION
+    ? { verification: { google: process.env.NEXT_PUBLIC_GOOGLE_VERIFICATION } }
+    : {}),
   openGraph: {
     title: DEFAULT_TITLE,
     description: DEFAULT_DESCRIPTION,
@@ -33,12 +60,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="fa" dir="rtl">
       <body className="min-h-screen bg-[var(--app-bg)] text-[var(--app-text)] antialiased">
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
-        <link
-          href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;600;700;800&display=swap"
-          rel="stylesheet"
-        />
+        <link rel="preload" href="/fonts/iransansx/IRANSansX-Regular.woff2" as="font" type="font/woff2" crossOrigin="anonymous" />
         <AppFrame>{children}</AppFrame>
       </body>
     </html>

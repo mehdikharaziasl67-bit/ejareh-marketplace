@@ -16,8 +16,9 @@ dotenv.config();
 import crypto from 'crypto';
 import { and, eq, isNull } from 'drizzle-orm';
 import { db } from '../src/db/index.ts';
-import { listings, paymentOrders, userSessions, users } from '../src/db/schema.ts';
+import { listings, notifications, paymentOrders, userSessions, users } from '../src/db/schema.ts';
 import { isMelipayamakConfigured } from '../src/lib/melipayamak.ts';
+import { createUserSession } from '../src/db/repository.ts';
 
 const BASE = process.env.SMOKE_BASE_URL || 'http://127.0.0.1:3000';
 const CSRF = { 'x-requested-with': 'Ejareh-Web' };
@@ -313,6 +314,13 @@ async function main() {
     );
 
     const billingAfterFeePay = await get('/api/me/billing', renter.cookie);
+    const topupOrderMeta = (Array.isArray(billingAfterFeePay.body?.orders) ? billingAfterFeePay.body.orders : [])
+      .find((o: any) => String(o?.id) === String(topupOrderId));
+    check(
+      'کد سفارش ساخته‌شده فقط عددی و حداقل ۶ رقمی است (INV-<digits>)',
+      /^INV-\d{6,}$/.test(String(topupOrderMeta?.orderCode ?? '')),
+      `orderCode=${topupOrderMeta?.orderCode ?? '-'}`
+    );
     const feeMeta = Array.isArray(billingAfterFeePay.body?.listingsMeta)
       ? billingAfterFeePay.body.listingsMeta.find((l: any) => String(l.id) === String(createdId))
       : null;
@@ -732,6 +740,69 @@ async function main() {
     await db.delete(users).where(eq(users.id, throwaway.id));
   } else {
     check('حذف حساب: ساخت کاربر آزمایشی', false, 'insert/session failed');
+  }
+
+  // ---------- نشست‌ها: ذخیره IP، هشدار ورود جدید و لغو نشست ----------
+  // حذف هشدارهای امنیتی قبلی تا اجرای دوباره روی همان دیتابیس پایدار بماند (سقف ۲۴ ساعته هشدار)
+  await db
+    .delete(notifications)
+    .where(and(eq(notifications.userId, renter.userId), eq(notifications.type, 'security')));
+
+  const renterToken = renter.cookie.split('=')[1] ?? '';
+  const renterTokenHash = crypto.createHash('sha256').update(renterToken).digest('hex');
+  const [renterSessionRow] = await db
+    .select({ id: userSessions.id })
+    .from(userSessions)
+    .where(eq(userSessions.tokenHash, renterTokenHash))
+    .limit(1);
+
+  const secondToken = crypto.randomBytes(32).toString('base64url');
+  await createUserSession(
+    renter.userId,
+    crypto.createHash('sha256').update(secondToken).digest('hex'),
+    new Date(Date.now() + 60 * 60 * 1000),
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36',
+    '203.0.113.7'
+  );
+  const secondCookie = `ejareh_session=${secondToken}`;
+
+  const sessionsList = await get('/api/me/sessions', secondCookie);
+  const sessArr: any[] = Array.isArray(sessionsList.body?.sessions) ? sessionsList.body.sessions : [];
+  const mine = sessArr.find((s: any) => s.isCurrent);
+  const other = renterSessionRow
+    ? sessArr.find((s: any) => String(s.id) === String(renterSessionRow.id))
+    : undefined;
+  check(
+    'نشست‌ها: لیست نشست‌های فعال با تشخیص نشست جاری و IP ذخیره‌شده',
+    sessionsList.status === 200 && Boolean(mine) && mine?.ipAddress === '203.0.113.7' && Boolean(other),
+    `count=${sessArr.length} ip=${mine?.ipAddress ?? '-'}`
+  );
+
+  const [secNotif] = await db
+    .select()
+    .from(notifications)
+    .where(and(eq(notifications.userId, renter.userId), eq(notifications.type, 'security')))
+    .limit(1);
+  check('نشست‌ها: ورود از مرورگر جدید اعلان امنیتی ساخت', Boolean(secNotif), secNotif?.title ?? '-');
+
+  if (mine && other) {
+    const revokeCurrent = await send('DELETE', `/api/me/sessions/${mine.id}`, {}, secondCookie);
+    check('نشست‌ها: لغو نشست جاری از این مسیر ممنوع است (400)', revokeCurrent.status === 400, `status=${revokeCurrent.status}`);
+
+    const revokeOther = await send('DELETE', `/api/me/sessions/${other.id}`, {}, secondCookie);
+    const otherMe = await get('/api/me', renter.cookie);
+    check(
+      'نشست‌ها: لغو نشست دیگر آن دستگاه را بی‌اعتبار می‌کند (401)',
+      revokeOther.status === 200 && otherMe.status === 401,
+      `revoke=${revokeOther.status} me=${otherMe.status}`
+    );
+
+    // نشست اصلی تست لغو شد؛ نشست تازه برای بخش پاک‌سازی بساز
+    const restored = await createSession('seed:renter-negar');
+    if (restored) renter.cookie = restored.cookie;
+    check('نشست‌ها: بازیابی نشست تست پس از لغو', Boolean(restored));
+  } else {
+    check('نشست‌ها: لغو نشست جاری/دیگر', false, 'نشست جاری یا اصلی در لیست یافت نشد');
   }
 
   // ---------- 6) پاک‌سازی ----------

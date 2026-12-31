@@ -25,6 +25,7 @@ import {
   ShieldCheck,
   Star,
   Trash2,
+  TrendingUp,
   Wallet,
 } from 'lucide-react';
 import { CITIES } from '../../constants/marketplace';
@@ -32,6 +33,9 @@ import {
   apiCreateOrder,
   apiFetchMyBilling,
   apiFetchMyListingStats,
+  apiFetchUserSessions,
+  apiRevokeOtherUserSessions,
+  apiRevokeUserSession,
   apiSubmitKyc,
   type UserBillingPayload,
 } from '../../lib/api';
@@ -44,14 +48,16 @@ import type {
   DesignConcept,
   Listing,
   MonetizationSettings,
+  MyIncomeTrend,
   MyListingStatsItem,
+  UserSessionItem,
   NotificationItem,
   OwnerProfile,
   PaymentOrder,
   RentalRequest,
   UserRole,
 } from '../../types/marketplace';
-import { formatToman, toPersianDigits } from '../../utils/format';
+import { formatCompactToman, formatToman, toPersianDigits } from '../../utils/format';
 import { isValidIranianNationalCode, normalizeDigits } from '../../utils/nationalCode';
 import { BillingAndPromotionPanel } from '../dashboard/BillingAndPromotionPanel';
 import { RentalProtocolModal } from '../dashboard/RentalProtocolModal';
@@ -187,6 +193,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   };
   const [activeCard, setActiveCard] = useState<OverviewCardId | null>(null);
   const [listingStats, setListingStats] = useState<MyListingStatsItem[] | null>(null);
+  const [incomeTrend, setIncomeTrend] = useState<MyIncomeTrend | null>(null);
   const [statsLoading, setStatsLoading] = useState(false);
   const [statsError, setStatsError] = useState('');
 
@@ -196,6 +203,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     try {
       const data = await apiFetchMyListingStats();
       setListingStats(data.listings);
+      setIncomeTrend(data.income ?? null);
     } catch (err) {
       setStatsError(err instanceof Error ? err.message : 'دریافت آمار آگهی‌ها ناموفق بود.');
     } finally {
@@ -208,6 +216,65 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       void loadListingStats();
     }
   }, [tab, listingStats, statsLoading, loadListingStats]);
+
+  const [userSessions, setUserSessions] = useState<UserSessionItem[] | null>(null);
+  const [sessionsLoading, setSessionsLoading] = useState(false);
+  const [sessionsError, setSessionsError] = useState('');
+  const [sessionsNotice, setSessionsNotice] = useState('');
+  const [revokingSessionId, setRevokingSessionId] = useState<string | null>(null);
+  const [revokingOthers, setRevokingOthers] = useState(false);
+
+  const loadUserSessions = useCallback(async () => {
+    setSessionsLoading(true);
+    setSessionsError('');
+    try {
+      setUserSessions(await apiFetchUserSessions());
+    } catch (err) {
+      setSessionsError(err instanceof Error ? err.message : 'دریافت نشست‌های فعال ناموفق بود.');
+    } finally {
+      setSessionsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (tab === 'settings' && userSessions === null && !sessionsLoading) {
+      void loadUserSessions();
+    }
+  }, [tab, userSessions, sessionsLoading, loadUserSessions]);
+
+  const handleRevokeSession = async (sessionId: string) => {
+    setRevokingSessionId(sessionId);
+    setSessionsError('');
+    setSessionsNotice('');
+    try {
+      await apiRevokeUserSession(sessionId);
+      setUserSessions((prev) => prev?.filter((s) => s.id !== sessionId) ?? prev);
+      setSessionsNotice('نشست انتخاب‌شده لغو شد و آن دستگاه دیگر دسترسی به حساب شما ندارد.');
+    } catch (err) {
+      setSessionsError(err instanceof Error ? err.message : 'لغو نشست ناموفق بود.');
+    } finally {
+      setRevokingSessionId(null);
+    }
+  };
+
+  const handleRevokeOtherSessions = async () => {
+    setRevokingOthers(true);
+    setSessionsError('');
+    setSessionsNotice('');
+    try {
+      const revoked = await apiRevokeOtherUserSessions();
+      setUserSessions((prev) => prev?.filter((s) => s.isCurrent) ?? prev);
+      setSessionsNotice(
+        revoked > 0
+          ? `${toPersianDigits(revoked)} نشست دیگر لغو شد.`
+          : 'نشست دیگری (جدا از این دستگاه) برای لغو یافت نشد.'
+      );
+    } catch (err) {
+      setSessionsError(err instanceof Error ? err.message : 'لغو نشست‌های دیگر ناموفق بود.');
+    } finally {
+      setRevokingOthers(false);
+    }
+  };
   const [openNotificationId, setOpenNotificationId] = useState<string | null>(null);
   const [profileName, setProfileName] = useState(authUser?.fullName || 'کاربر نمونه اجاره');
   const [profileCity, setProfileCity] = useState(authUser?.city || 'تهران');
@@ -1627,6 +1694,98 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
           {!statsLoading && !statsError && listingStats && listingStats.length > 0 && (
             <>
+              {incomeTrend && (
+                <section className="rounded-2xl border border-[#E2E8F0] dark:border-slate-800 bg-white dark:bg-[#111827] p-4 space-y-3">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                      <h4 className="inline-flex items-center gap-2 text-sm font-bold">
+                        <TrendingUp className="w-4 h-4 text-[#0F766E] dark:text-[#2DD4BF]" />
+                        روند درآمد اجاره
+                      </h4>
+                      <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                        مجموع مبلغ اجاره درخواست‌های تأییدشده در ۱۲ ماه اخیر، بر اساس ماه تأیید درخواست
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap gap-2 text-[11px]">
+                      <span className="rounded-full bg-slate-100 dark:bg-slate-800 px-2.5 py-1 tabular-nums">
+                        مجموع درآمد: <b>{formatToman(incomeTrend.totalAllTime)}</b>
+                      </span>
+                      <span className="rounded-full bg-teal-50 dark:bg-teal-950/40 text-teal-700 dark:text-teal-300 px-2.5 py-1 tabular-nums">
+                        این ماه: <b>{formatToman(incomeTrend.thisMonthAmount)}</b>
+                      </span>
+                      {incomeTrend.growthPercent !== null && (
+                        <span
+                          className={`rounded-full px-2.5 py-1 tabular-nums ${
+                            incomeTrend.growthPercent >= 0
+                              ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300'
+                              : 'bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-300'
+                          }`}
+                        >
+                          {incomeTrend.growthPercent >= 0 ? '▲' : '▼'}{' '}
+                          {toPersianDigits(Math.abs(incomeTrend.growthPercent).toFixed(1))}٪ نسبت به
+                          ماه قبل
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="overflow-x-auto pb-1" dir="rtl">
+                    {(() => {
+                      const maxAmount = Math.max(1, ...incomeTrend.series.map((b) => b.amount));
+                      return (
+                        <div className="flex items-end gap-2 h-36 min-w-[560px]">
+                          {incomeTrend.series.map((b, idx) => {
+                            const isCurrentMonth = idx === incomeTrend.series.length - 1;
+                            return (
+                              <div
+                                key={b.key}
+                                className="flex-1 flex flex-col items-center justify-end h-full gap-1"
+                                title={`${b.label} — ${formatToman(b.amount)}${
+                                  b.requests > 0
+                                    ? ` (${toPersianDigits(b.requests)} اجاره تأییدشده)`
+                                    : ''
+                                }`}
+                              >
+                                {b.amount > 0 && (
+                                  <span className="text-[9px] font-bold tabular-nums whitespace-nowrap text-[#0F766E] dark:text-[#2DD4BF]">
+                                    {formatCompactToman(b.amount)}
+                                  </span>
+                                )}
+                                <div
+                                  className={`w-full max-w-10 rounded-t-md ${
+                                    b.amount > 0
+                                      ? isCurrentMonth
+                                        ? 'bg-[#0F766E]'
+                                        : 'bg-[#14B8A6]'
+                                      : 'bg-slate-200 dark:bg-slate-700'
+                                  }`}
+                                  style={{
+                                    height:
+                                      b.amount > 0
+                                        ? `${Math.max(10, (b.amount / maxAmount) * 100)}%`
+                                        : '6px',
+                                  }}
+                                />
+                                <span className="text-[10px] tabular-nums text-slate-400 whitespace-nowrap">
+                                  {b.label}
+                                </span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      );
+                    })()}
+                  </div>
+
+                  {incomeTrend.totalAllTime === 0 && (
+                    <p className="text-[11px] text-slate-400 dark:text-slate-500">
+                      هنوز درآمد اجاره‌ای ثبت نشده است؛ پس از تأیید اولین درخواست اجاره، روند درآمد
+                      شما اینجا نمایش داده می‌شود.
+                    </p>
+                  )}
+                </section>
+              )}
+
               <div className="grid grid-cols-3 gap-3">
                 <div className="rounded-2xl border border-[#E2E8F0] dark:border-slate-800 bg-white dark:bg-[#111827] p-4 text-center">
                   <div className="text-[11px] text-slate-500 dark:text-slate-400">مجموع بازدیدها</div>
@@ -2062,6 +2221,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   ? 'درخواست'
                   : nt.type === 'message'
                   ? 'پیام'
+                  : nt.type === 'security'
+                  ? 'امنیت حساب'
                   : nt.type === 'safety'
                   ? 'امنیت'
                   : 'اطلاع‌رسانی';
@@ -2402,6 +2563,118 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </div>
           )}
         </form>
+
+        {/* Active sessions & devices */}
+        <div className="max-w-2xl rounded-2xl border border-[#E2E8F0] dark:border-[#1E293B] bg-white dark:bg-[#111827] p-6 space-y-4 text-sm mt-6">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 font-bold">
+              <ShieldCheck className="w-5 h-5 text-[#0F766E] dark:text-[#2DD4BF]" />
+              <span>دستگاه‌ها و نشست‌های فعال</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => void loadUserSessions()}
+              disabled={sessionsLoading}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#E2E8F0] dark:border-slate-700 bg-white dark:bg-[#111827] px-3 py-1.5 text-xs font-semibold hover:border-[#14B8A6] disabled:opacity-60 cursor-pointer"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${sessionsLoading ? 'animate-spin' : ''}`} />
+              به‌روزرسانی
+            </button>
+          </div>
+
+          <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+            ورود از دستگاه یا مرورگر ناشناس با یک اعلان امنیتی به شما اطلاع داده می‌شود. اگر نشستی را
+            نمی‌شناسید، آن را لغو کنید تا آن دستگاه فوراً از حساب شما خارج شود.
+          </p>
+
+          {sessionsError && (
+            <div className="rounded-xl border border-rose-200 bg-rose-50 dark:border-rose-900/50 dark:bg-rose-950/30 px-3 py-2 text-xs text-rose-700 dark:text-rose-300 flex flex-wrap items-center justify-between gap-2">
+              <span>{sessionsError}</span>
+              <button
+                type="button"
+                onClick={() => void loadUserSessions()}
+                className="rounded-lg bg-rose-600 px-2.5 py-1 font-bold text-white hover:bg-rose-700 cursor-pointer"
+              >
+                تلاش دوباره
+              </button>
+            </div>
+          )}
+
+          {sessionsNotice && (
+            <div className="rounded-xl border border-teal-200 bg-teal-50 dark:border-teal-900/50 dark:bg-teal-950/30 px-3 py-2 text-xs text-teal-800 dark:text-teal-200">
+              {sessionsNotice}
+            </div>
+          )}
+
+          {sessionsLoading && (
+            <p className="text-xs text-slate-500 dark:text-slate-400">در حال دریافت نشست‌های فعال…</p>
+          )}
+
+          {!sessionsLoading && userSessions !== null && userSessions.length === 0 && (
+            <p className="text-xs text-slate-500 dark:text-slate-400">نشست فعالی یافت نشد.</p>
+          )}
+
+          {userSessions !== null && userSessions.length > 0 && (
+            <>
+              <ul className="divide-y divide-[#EEF2F7] dark:divide-slate-800">
+                {userSessions.map((s) => (
+                  <li key={s.id} className="py-3 flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-bold text-sm">{s.deviceLabel}</span>
+                        {s.isCurrent && (
+                          <span className="rounded-full bg-teal-50 dark:bg-teal-950/40 text-teal-700 dark:text-teal-300 px-2 py-0.5 text-[10px] font-bold">
+                            این دستگاه
+                          </span>
+                        )}
+                      </div>
+                      <div className="mt-1 text-[11px] text-slate-500 dark:text-slate-400 tabular-nums leading-relaxed">
+                        {s.ipAddress ? (
+                          <>
+                            آی‌پی: <span dir="ltr">{s.ipAddress}</span>
+                          </>
+                        ) : (
+                          'آی‌پی ثبت نشده'
+                        )}
+                        {' · ورود: '}
+                        {new Date(s.createdAt).toLocaleString('fa-IR')}
+                        {' · آخرین فعالیت: '}
+                        {new Date(s.lastSeenAt).toLocaleString('fa-IR')}
+                      </div>
+                      {s.userAgent && (
+                        <div
+                          className="mt-0.5 text-[10px] text-slate-400 dark:text-slate-500 truncate max-w-md"
+                          dir="ltr"
+                          title={s.userAgent}
+                        >
+                          {s.userAgent}
+                        </div>
+                      )}
+                    </div>
+                    {!s.isCurrent && (
+                      <button
+                        type="button"
+                        onClick={() => void handleRevokeSession(s.id)}
+                        disabled={revokingSessionId === s.id}
+                        className="shrink-0 rounded-lg border border-rose-200 dark:border-rose-900/60 px-2.5 py-1.5 text-[11px] font-bold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 disabled:opacity-60 cursor-pointer"
+                      >
+                        {revokingSessionId === s.id ? 'در حال لغو…' : 'لغو نشست'}
+                      </button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+              <button
+                type="button"
+                onClick={() => void handleRevokeOtherSessions()}
+                disabled={revokingOthers}
+                className="px-4 py-2 rounded-xl border border-rose-200 dark:border-rose-900/70 text-rose-700 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 text-xs font-semibold transition-colors disabled:opacity-60 cursor-pointer"
+              >
+                {revokingOthers ? 'در حال لغو…' : 'خروج از همه دستگاه‌های دیگر'}
+              </button>
+            </>
+          )}
+        </div>
 
         {/* Layer 1: KYC Verification Card */}
         {authUser && (

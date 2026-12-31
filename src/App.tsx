@@ -1,7 +1,6 @@
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { onAuthStateChanged } from 'firebase/auth';
 import { ArrowRight, Bell, Check, ChevronLeft, X } from 'lucide-react';
-import { auth, logOut, signInWithGoogle } from './lib/firebase.ts';
+import { formatCityList, resolveDefaultSearchCities, splitCityList } from './lib/searchCity.ts';
 import {
   extractOrderCodeFromNotification,
   isPaymentActionNotification,
@@ -310,6 +309,31 @@ export default function App() {
   const [searchQuery, setSearchQuery] = useState('');
   const [searchCategory, setSearchCategory] = useState<CategoryId | 'all'>('all');
   const [searchCity, setSearchCity] = useState('همه شهرها');
+  // City shown in the home hero selector: starts from the user's last choice
+  // (or profile city on first login) and is saved for the next login.
+  // Cities applied to listings and search (empty = all cities).
+  const [homeCities, setHomeCities] = useState<string[]>([]);
+  // Mirrors homeCities for callbacks that must read the latest value without re-binding.
+  const homeCitiesRef = useRef<string[]>([]);
+  const handleHomeCitiesChange = (cities: string[]) => {
+    if (formatCityList(cities) === formatCityList(homeCitiesRef.current)) return;
+    homeCitiesRef.current = cities;
+    setHomeCities(cities);
+    void reloadMarketplace(false);
+    if (hasCookieSessionRef.current) {
+      void apiUpdateProfile({ lastSearchCity: formatCityList(cities) }).catch(() => undefined);
+    }
+  };
+  // Header selector: also re-runs an open results view with the new cities.
+  const handleHeaderCitiesChange = (cities: string[]) => {
+    handleHomeCitiesChange(cities);
+    if (currentView === 'search') {
+      const nextCity = formatCityList(cities);
+      searchFiltersRef.current = { ...searchFiltersRef.current, city: nextCity };
+      setSearchCity(nextCity);
+      setSearchSession((n) => n + 1);
+    }
+  };
   const [searchAdvanced, setSearchAdvanced] = useState(DEFAULT_ADVANCED_SEARCH_FILTERS);
   // Bumped only by fresh external searches (Home submit, URL/back-forward
   // navigation to a different search); used as the results view's key.
@@ -337,6 +361,7 @@ export default function App() {
   /** Receives in-session filter edits from SearchResultsView (no remount, no history spam). */
   const handleSearchFiltersChange = useCallback((next: SearchFiltersSnapshot) => {
     if (isSameSearchFilters(searchFiltersRef.current, next)) return;
+    if (next.city !== searchFiltersRef.current.city) handleHomeCitiesChange(splitCityList(next.city));
     searchFiltersRef.current = next;
     setSearchQuery(next.query);
     setSearchCategory(next.categoryId);
@@ -396,11 +421,13 @@ export default function App() {
   // into the cache on demand.
   const reloadMarketplace = async (hydrateShowcase = true) => {
     try {
+      const selectedCities = homeCitiesRef.current;
       const data = await fetchMarketplace({
         showcase: hydrateShowcase,
         sort: 'priority',
         page: 1,
         limit: 24,
+        city: selectedCities.length ? formatCityList(selectedCities) : undefined,
       });
       setCategories(data.categories);
       setListings(data.listings);
@@ -411,7 +438,7 @@ export default function App() {
         // effect fetches it if it is not on this page.
         setSelectedListingId((prev) => (prev ? prev : data.listings[0].id));
       }
-      if (hydrateShowcase && !auth.currentUser && !hasCookieSessionRef.current && data.showcase) {
+      if (hydrateShowcase && !hasCookieSessionRef.current && data.showcase) {
         setFavorites(data.showcase.favorites);
         setRequests(data.showcase.requests);
         setNotifications(data.showcase.notifications);
@@ -452,6 +479,7 @@ export default function App() {
       email: string;
       phone?: string;
       city: string;
+      lastSearchCity?: string | null;
       avatarInitials: string;
       verified: boolean;
       isAdmin?: boolean;
@@ -487,6 +515,12 @@ export default function App() {
       smsOptIn: data.user.smsOptIn,
       role: data.user.role,
     });
+    const defaultCities = resolveDefaultSearchCities(data.user);
+    if (formatCityList(defaultCities) !== formatCityList(homeCitiesRef.current)) {
+      homeCitiesRef.current = defaultCities;
+      setHomeCities(defaultCities);
+      void reloadMarketplace(false);
+    }
     setRole(data.user.role);
     setFavorites(data.favorites);
     setRequests(data.requests);
@@ -499,40 +533,25 @@ export default function App() {
 
   const refreshUserData = async () => {
     await reloadMarketplace(false);
-    if (auth.currentUser || hasCookieSessionRef.current) {
+    if (hasCookieSessionRef.current) {
       const refreshed = await fetchCurrentUserData().catch(() => null);
       if (refreshed) hydrateUserFromPayload(refreshed);
     }
   };
 
-  // Restore either Firebase Google session or 14-day HttpOnly OTP cookie session
+  // Session restore: HttpOnly OTP cookie (phone login is the only login method).
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, async (fbUser) => {
-      if (!fbUser) {
-        const cookieSession = await fetchExistingCookieSession();
-        if (cookieSession) {
-          hasCookieSessionRef.current = true;
-          hydrateUserFromPayload(cookieSession);
-          return;
-        }
-        hasCookieSessionRef.current = false;
-        setAuthUser(null);
-        void reloadMarketplace(true);
+    void (async () => {
+      const cookieSession = await fetchExistingCookieSession();
+      if (cookieSession) {
+        hasCookieSessionRef.current = true;
+        hydrateUserFromPayload(cookieSession);
         return;
       }
       hasCookieSessionRef.current = false;
-      try {
-        const data = await fetchCurrentUserData();
-        hydrateUserFromPayload(data);
-      } catch (err) {
-        console.error('Failed to sync user profile:', err);
-        setAuthUser({
-          fullName: fbUser.displayName || fbUser.email?.split('@')[0] || 'کاربر',
-          email: fbUser.email || '',
-        });
-      }
-    });
-    return () => unsubscribe();
+      setAuthUser(null);
+      void reloadMarketplace(true);
+    })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -549,19 +568,6 @@ export default function App() {
 
   const handleSignIn = () => {
     setAuthModalOpen(true);
-  };
-
-  const handleGoogleSignIn = async () => {
-    hasCookieSessionRef.current = false;
-    await apiLogout().catch(() => undefined);
-    try {
-      await signInWithGoogle();
-      showToast('با موفقیت وارد حساب کاربری شدید.');
-    } catch (err) {
-      console.error('Google Sign-In failed:', err);
-      showToast('ورود به حساب کاربری انجام نشد.');
-      throw err;
-    }
   };
 
   const handleOtpSuccess = async (result: OtpVerifyResponse) => {
@@ -671,8 +677,9 @@ export default function App() {
   const handleSignOut = async () => {
     hasCookieSessionRef.current = false;
     await apiLogout().catch(() => undefined);
-    await logOut().catch(() => undefined);
     setAuthUser(null);
+    homeCitiesRef.current = [];
+    setHomeCities([]);
     void reloadMarketplace(true);
     showToast('از حساب کاربری خارج شدید.');
   };
@@ -680,8 +687,9 @@ export default function App() {
   const handleLogoutAll = async () => {
     hasCookieSessionRef.current = false;
     await apiLogoutAll().catch(() => undefined);
-    await logOut().catch(() => undefined);
     setAuthUser(null);
+    homeCitiesRef.current = [];
+    setHomeCities([]);
     void reloadMarketplace(true);
     showToast('از همه دستگاه‌ها با موفقیت خارج شدید.');
   };
@@ -802,6 +810,11 @@ export default function App() {
   }, []);
 
   const navigate = (view: AppView) => {
+    if (view === 'wizard' && !authUser) {
+      setAuthModalOpen(true);
+      showToast('برای ثبت آگهی ابتدا وارد حساب کاربری شوید.');
+      return;
+    }
     if (view === 'guides') {
       setActiveGuideSlug(null);
     }
@@ -846,6 +859,7 @@ export default function App() {
   }) => {
     // A fresh search intent (Home chips/form): reset advanced filters and
     // remount the results view under a new session.
+    handleHomeCitiesChange(splitCityList(params.city));
     applyExternalSearchFilters(params);
     navigate('search');
   };
@@ -968,6 +982,11 @@ export default function App() {
   };
 
   const handleCreateRequest = async (req: RentalRequest) => {
+    if (!authUser) {
+      setAuthModalOpen(true);
+      showToast('برای ثبت درخواست اجاره ابتدا وارد حساب کاربری شوید.');
+      return;
+    }
     if (authUser && /^\d+$/.test(req.listingId)) {
       try {
         await apiCreateRentalRequest({
@@ -1271,10 +1290,13 @@ export default function App() {
     };
   }, [authUserNumericId]);
 
-  // Detail view for a listing that is not in the cache (deep link / refresh /
-  // direct URL): fetch it (plus similar listings) from the detail endpoint.
+  // Detail view: fetch the full record when the cache entry is missing
+  // (deep link / refresh) or light (list payloads carry only the cover
+  // image and no reviews). The merged full listing clears `light`, so this
+  // runs once per listing open.
   useEffect(() => {
-    if (currentView !== 'detail' || !selectedListingId || selectedListing) return;
+    if (currentView !== 'detail' || !selectedListingId) return;
+    if (selectedListing && !selectedListing.light) return;
     if (!/^\d+$/.test(selectedListingId)) return;
     let cancelled = false;
     fetchListingDetail(selectedListingId)
@@ -1681,6 +1703,7 @@ export default function App() {
             onToggleFavorite={handleToggleFavorite}
             onSelectListing={handleSelectListing}
             onSearchSubmit={handleSearchSubmit}
+            city={formatCityList(homeCities)}
             onOpenWizard={() => navigate('wizard')}
             onOpenGuides={() => navigate('guides')}
             onOpenSafety={() => navigate('safety')}
@@ -1704,6 +1727,8 @@ export default function App() {
       )}
       <Header
         currentView={currentView}
+        selectedCities={homeCities}
+        onCitiesChange={handleHeaderCitiesChange}
         onNavigate={navigate}
         concept={concept}
         darkMode={darkMode || concept === 'dark'}
@@ -1964,12 +1989,11 @@ export default function App() {
         </div>
       )}
 
-      {/* Mobile OTP & Google Login Modal */}
+      {/* Phone OTP login modal */}
       <AuthModal
         open={authModalOpen}
         onClose={() => setAuthModalOpen(false)}
         onOtpSuccess={handleOtpSuccess}
-        onGoogleSignIn={handleGoogleSignIn}
       />
 
       {/* Subtle Toast */}

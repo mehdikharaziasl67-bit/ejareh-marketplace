@@ -5,13 +5,11 @@ import {
   Clock,
   FileCheck2,
   Loader2,
-  MapPin,
   Search,
   ShieldCheck,
   Wallet,
 } from 'lucide-react';
 import { fetchMarketplace } from '../../lib/api';
-import { IRAN_CITIES, IRAN_PROVINCES } from '../../constants/iranCities';
 import { HERO_IMAGE } from '../../constants/marketplace';
 import type {
   Category,
@@ -35,6 +33,8 @@ interface HomeViewProps {
   onToggleFavorite: (id: string) => void;
   onSelectListing: (id: string) => void;
   onSearchSubmit: (params: { query: string; categoryId: CategoryId | 'all'; city: string }) => void;
+  /** City selected in the header (drives the listings and searches). */
+  city: string;
   onOpenWizard: () => void;
   onOpenGuides?: () => void;
   onOpenSafety: () => void;
@@ -57,6 +57,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
   onToggleFavorite,
   onSelectListing,
   onSearchSubmit,
+  city,
   onOpenWizard,
   onOpenGuides,
   onOpenSafety,
@@ -69,7 +70,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
 }) => {
   const [query, setQuery] = useState('');
   const [categoryId, setCategoryId] = useState<CategoryId | 'all'>('all');
-  const [city, setCity] = useState('همه شهرها');
   const [extraListings, setExtraListings] = useState<Listing[]>([]);
   const [extraOwners, setExtraOwners] = useState<Record<string, OwnerProfile>>({});
   const [serverPage, setServerPage] = useState<number>(1);
@@ -263,10 +263,17 @@ export const HomeView: React.FC<HomeViewProps> = ({
         {/* Section Title & Divar-style cards */}
         <div className="px-4 space-y-3">
           <div className="flex items-center justify-between">
-            <h2 className="text-base font-bold">جدیدترین اجاره‌ها</h2>
+            <h2 className="text-base font-bold">
+              جدیدترین اجاره‌ها
+              {city !== 'همه شهرها' && (
+                <span className="ms-2 text-xs font-normal text-slate-500 dark:text-slate-400">
+                  در {city} و شهرهای همجوار
+                </span>
+              )}
+            </h2>
             <button
               type="button"
-              onClick={() => onSearchSubmit({ query: '', categoryId: 'all', city: 'همه شهرها' })}
+              onClick={() => onSearchSubmit({ query: '', categoryId: 'all', city })}
               className="text-xs font-semibold text-[#0F766E] dark:text-[#2DD4BF] cursor-pointer"
             >
               مشاهده همه
@@ -365,7 +372,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
             onSubmit={handleSubmit}
             className="mt-10 max-w-5xl rounded-2xl bg-white dark:bg-[#0F172A] border border-[#E2E8F0] dark:border-[#1E293B] p-2.5 shadow-lg shadow-black/10 grid grid-cols-1 md:grid-cols-12 gap-2.5 items-center text-[#111827] dark:text-white"
           >
-            <div className="md:col-span-5 flex items-center gap-2.5 px-3.5 h-12 rounded-xl bg-slate-50 dark:bg-[#111827] border border-slate-200/80 dark:border-slate-800">
+            <div className="md:col-span-6 flex items-center gap-2.5 px-3.5 h-12 rounded-xl bg-slate-50 dark:bg-[#111827] border border-slate-200/80 dark:border-slate-800">
               <Search className="w-5 h-5 text-slate-400 shrink-0" />
               <input
                 type="text"
@@ -376,7 +383,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
               />
             </div>
 
-            <div className="md:col-span-3 flex items-center px-3 h-12 rounded-xl bg-slate-50 dark:bg-[#111827] border border-slate-200/80 dark:border-slate-800">
+            <div className="md:col-span-4 flex items-center px-3 h-12 rounded-xl bg-slate-50 dark:bg-[#111827] border border-slate-200/80 dark:border-slate-800">
               <select
                 value={categoryId}
                 onChange={(e) => setCategoryId(e.target.value as CategoryId | 'all')}
@@ -390,29 +397,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   <option key={cat.id} value={cat.id} className="text-slate-900">
                     {cat.name}
                   </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="md:col-span-2 flex items-center gap-1.5 px-3 h-12 rounded-xl bg-slate-50 dark:bg-[#111827] border border-slate-200/80 dark:border-slate-800">
-              <MapPin className="w-4 h-4 text-slate-400 shrink-0" />
-              <select
-                value={city}
-                onChange={(e) => setCity(e.target.value)}
-                aria-label="انتخاب شهر"
-                className="w-full bg-transparent text-sm outline-none cursor-pointer"
-              >
-                <option value="همه شهرها" className="text-slate-900">
-                  همه شهرها
-                </option>
-                {IRAN_PROVINCES.map((prov) => (
-                  <optgroup key={prov} label={prov} className="text-slate-900">
-                    {IRAN_CITIES.filter((c) => c.province === prov).map((c) => (
-                      <option key={c.name} value={c.name} className="text-slate-900">
-                        {c.name}
-                      </option>
-                    ))}
-                  </optgroup>
                 ))}
               </select>
             </div>
@@ -469,7 +453,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
           </div>
           <button
             type="button"
-            onClick={() => onSearchSubmit({ query: '', categoryId: 'all', city: 'همه شهرها' })}
+            onClick={() => onSearchSubmit({ query: '', categoryId: 'all', city })}
             className="text-sm font-semibold text-[#0F766E] dark:text-[#2DD4BF] hover:underline whitespace-nowrap shrink-0 cursor-pointer"
           >
             مشاهده همه
@@ -481,7 +465,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
             <button
               key={cat.id}
               type="button"
-              onClick={() => onSearchSubmit({ query: '', categoryId: cat.id, city: 'همه شهرها' })}
+              onClick={() => onSearchSubmit({ query: '', categoryId: cat.id, city })}
               className={`group flex items-center gap-3 p-3.5 rounded-2xl border text-right transition-all cursor-pointer ${
                 isForcedDark
                   ? 'bg-[#111827] border-[#1E293B] hover:border-teal-500/60 text-white'

@@ -14,7 +14,11 @@ import {
   getUserByUid,
   getUserConversations,
   getUserRequestsAndNotifications,
+  findActiveSessionIdByToken,
+  listUserSessions,
   revokeAllUserSessionsForUser,
+  revokeOtherUserSessions,
+  revokeUserSession,
   revokeUserSessionByHash,
   updateUserProfile,
 } from '../../db/repository.ts';
@@ -55,15 +59,18 @@ const otpVerifySchema = z.object({
  * into per-domain route modules; behaviour is unchanged.
  */
 export function registerAuthRoutes(app: Express): void {
+  // Per-IP OTP caps are deliberately generous: many users share one VPN
+  // exit IP, so a tight per-IP cap would lock out innocent strangers. Victim
+  // protection comes from the per-phone caps below instead.
   const otpRequestLimiter = createDbRateLimiter(
     'otp-request',
-    8,
+    30,
     15 * 60_000,
     'تعداد درخواست کد تأیید بیش از حد مجاز است؛ لطفاً چند دقیقه دیگر تلاش کنید.'
   );
   const otpVerifyLimiter = createDbRateLimiter(
     'otp-verify',
-    15,
+    60,
     15 * 60_000,
     'تعداد تلاش برای بررسی کد تأیید زیاد است؛ لطفاً کمی صبر کنید.'
   );
@@ -90,6 +97,20 @@ export function registerAuthRoutes(app: Express): void {
     15 * 60_000,
     'تعداد تلاش برای حذف حساب زیاد است؛ لطفاً کمی صبر کنید.'
   );
+
+  const sessionRevokeLimiter = createDbRateLimiter(
+    'session-revoke',
+    30,
+    60_000,
+    'تعداد تلاش برای لغو نشست‌ها زیاد است؛ لطفاً کمی صبر کنید.'
+  );
+
+  const resolveCurrentSessionId = async (req: AuthRequest): Promise<number | null> => {
+    const rawToken = getSessionTokenFromRequest({
+      headers: { cookie: req.headers.cookie },
+    } as unknown as Parameters<typeof getSessionTokenFromRequest>[0]);
+    return findActiveSessionIdByToken(rawToken);
+  };
 
   app.post('/api/auth/otp/request', otpRequestLimiter, otpRequestPhoneLimiter, async (req, res) => {
     const parsed = otpRequestSchema.safeParse(req.body);
@@ -138,8 +159,12 @@ export function registerAuthRoutes(app: Express): void {
       } catch (smsError) {
         await deleteOtpChallenge(challenge.id);
         console.error('OTP SMS delivery failed:', smsError instanceof Error ? smsError.message : smsError);
-        res.status(502).json({
-          error: 'ارسال پیامک از طریق ملی‌پیامک انجام نشد. لطفاً اطلاعات پنل یا موجودی پیامک را بررسی کنید.',
+        const unavailable =
+          smsError instanceof Error && smsError.message === 'SMS_PROVIDER_UNAVAILABLE';
+        res.status(unavailable ? 503 : 502).json({
+          error: unavailable
+            ? 'ارسال پیامک در حال حاضر ممکن نیست؛ اتصال به مرکز پیامک برقرار نشد. چند دقیقه دیگر یا با اینترنت بدون فیلترشکن تلاش کنید.'
+            : 'ارسال پیامک از طریق ملی‌پیامک انجام نشد. لطفاً اطلاعات پنل یا موجودی پیامک را بررسی کنید.',
         });
         return;
       }
@@ -214,7 +239,8 @@ export function registerAuthRoutes(app: Express): void {
         user.id,
         hashSessionToken(rawSessionToken),
         expiresAt,
-        req.headers['user-agent']
+        req.headers['user-agent'],
+        req.ip
       );
       setSessionCookie(res, rawSessionToken);
 
@@ -317,6 +343,7 @@ export function registerAuthRoutes(app: Express): void {
           fullName: user.fullName,
           avatarInitials: user.avatarInitials,
           city: user.city,
+          lastSearchCity: user.lastSearchCity ?? null,
           role: user.role,
           verified: user.verified,
           isAdmin: adminFlag,
@@ -357,11 +384,78 @@ export function registerAuthRoutes(app: Express): void {
     }
   });
 
+  app.get('/api/me/sessions', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const user = await getOrCreateUser(
+        req.user!.uid,
+        req.user!.email ?? '',
+        req.user!.name,
+        req.user!.phone
+      );
+      const currentSessionId = await resolveCurrentSessionId(req);
+      const sessions = await listUserSessions(user.id, currentSessionId);
+      res.json({ sessions });
+    } catch (error) {
+      res.status(500).json({
+        error: getSafeClientErrorMessage(error, 'خطا در دریافت نشست‌های فعال'),
+      });
+    }
+  });
+
+  app.post('/api/me/sessions/revoke-others', requireAuth, sessionRevokeLimiter, async (req: AuthRequest, res) => {
+    try {
+      const user = await getOrCreateUser(
+        req.user!.uid,
+        req.user!.email ?? '',
+        req.user!.name,
+        req.user!.phone
+      );
+      const currentSessionId = await resolveCurrentSessionId(req);
+      const revoked = await revokeOtherUserSessions(user.id, currentSessionId);
+      res.json({ ok: true, revoked });
+    } catch (error) {
+      res.status(500).json({
+        error: getSafeClientErrorMessage(error, 'خطا در لغو نشست‌های دیگر'),
+      });
+    }
+  });
+
+  app.delete('/api/me/sessions/:id', requireAuth, sessionRevokeLimiter, async (req: AuthRequest, res) => {
+    try {
+      const sessionId = Number.parseInt(String(req.params.id), 10);
+      if (!Number.isFinite(sessionId) || sessionId <= 0) {
+        return res.status(400).json({ error: 'شناسه نشست معتبر نیست.' });
+      }
+      const user = await getOrCreateUser(
+        req.user!.uid,
+        req.user!.email ?? '',
+        req.user!.name,
+        req.user!.phone
+      );
+      const currentSessionId = await resolveCurrentSessionId(req);
+      const result = await revokeUserSession(user.id, sessionId, currentSessionId);
+      if (result === 'current') {
+        return res
+          .status(400)
+          .json({ error: 'نشست فعلی را از اینجا نمی‌توانید لغو کنید؛ برای خروج از دکمه خروج استفاده کنید.' });
+      }
+      if (result === 'not_found') {
+        return res.status(404).json({ error: 'نشست یافت نشد یا قبلاً لغو شده است.' });
+      }
+      return res.json({ ok: true });
+    } catch (error) {
+      return res.status(500).json({
+        error: getSafeClientErrorMessage(error, 'خطا در لغو نشست'),
+      });
+    }
+  });
+
   app.patch('/api/me', requireAuth, async (req: AuthRequest, res) => {
     const schema = z.object({
       fullName: z.string().trim().min(2).max(100).optional(),
       email: z.string().trim().email().max(120).or(z.literal('')).optional(),
       city: z.string().trim().min(2).max(60).optional(),
+      lastSearchCity: z.string().trim().min(2).max(300).optional(),
       role: z.enum(['renter', 'owner']).optional(),
       smsOptIn: z.boolean().optional(),
     });
@@ -385,6 +479,7 @@ export function registerAuthRoutes(app: Express): void {
           fullName: updated.fullName,
           avatarInitials: updated.avatarInitials,
           city: updated.city,
+          lastSearchCity: updated.lastSearchCity ?? null,
           role: updated.role,
           verified: updated.verified,
           smsOptIn: updated.smsOptIn,

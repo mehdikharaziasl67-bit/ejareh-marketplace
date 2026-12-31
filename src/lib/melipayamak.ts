@@ -112,9 +112,23 @@ export async function sendMelipayamakPattern(
       error instanceof Error && 'cause' in error && error.cause instanceof Error
         ? ` (${error.cause.message})`
         : '';
+    const detail = `${error instanceof Error ? error.message : 'Network error'}${cause}`;
+    // Distinguish transport failures (timeout/DNS/connect — often a VPN or
+    // routing issue on the server's network) from provider rejections
+    // (panel credentials/credit/pattern), so OTP responses can tell the
+    // user which one actually happened.
+    const causeCode = (
+      error as { cause?: { code?: unknown } } | null
+    )?.cause?.code;
+    const errName = error instanceof Error ? error.name : '';
+    const isNetwork =
+      errName === 'TimeoutError' ||
+      errName === 'AbortError' ||
+      detail.startsWith('fetch failed') ||
+      (typeof causeCode === 'string' && causeCode.startsWith('UND_ERR'));
     return {
       status: 'failed',
-      detail: `${error instanceof Error ? error.message : 'Network error'}${cause}`.slice(0, 200),
+      detail: (isNetwork ? `NETWORK: ${detail}` : detail).slice(0, 200),
     };
   }
 }
@@ -126,6 +140,8 @@ export async function sendMelipayamakOtp(phone: string, code: string): Promise<v
   }
   if (result.status !== 'sent') {
     console.error('Melipayamak send rejected:', result.detail);
-    throw new Error('SMS_PROVIDER_REJECTED');
+    throw new Error(
+      result.detail.startsWith('NETWORK:') ? 'SMS_PROVIDER_UNAVAILABLE' : 'SMS_PROVIDER_REJECTED'
+    );
   }
 }
