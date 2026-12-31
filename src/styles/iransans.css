@@ -1,0 +1,46 @@
+/* IRANSans (6 TTF weights) — the site's Persian UI font.
+   Files: public/fonts/IRANSans*.ttf (Vite) and next-app/public/fonts/IRANSans*.ttf (Next).
+   Each file covers a weight range so every Tailwind weight maps to the nearest
+   real face and the browser never synthesises bold. */
+@font-face {
+  font-family: "IRANSans";
+  src: url("/fonts/IRANSans_UltraLight.ttf") format("truetype");
+  font-weight: 100 250;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "IRANSans";
+  src: url("/fonts/IRANSans_Light.ttf") format("truetype");
+  font-weight: 251 350;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "IRANSans";
+  src: url("/fonts/IRANSans.ttf") format("truetype");
+  font-weight: 351 450;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "IRANSans";
+  src: url("/fonts/IRANSans_Medium.ttf") format("truetype");
+  font-weight: 451 550;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "IRANSans";
+  src: url("/fonts/IRANSans_Bold.ttf") format("truetype");
+  font-weight: 551 750;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "IRANSans";
+  src: url("/fonts/IRANSans_Black.ttf") format("truetype");
+  font-weight: 751 1000;
+  font-style: normal;
+  font-display: swap;
+}

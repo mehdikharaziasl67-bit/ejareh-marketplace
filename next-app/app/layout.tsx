@@ -60,7 +60,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="fa" dir="rtl">
       <body className="min-h-screen bg-[var(--app-bg)] text-[var(--app-text)] antialiased">
-        <link rel="preload" href="/fonts/iransansx/IRANSansX-Regular.woff2" as="font" type="font/woff2" crossOrigin="anonymous" />
+        <link rel="preload" href="/fonts/IRANSans.ttf" as="font" type="font/ttf" crossOrigin="anonymous" />
         <AppFrame>{children}</AppFrame>
       </body>
     </html>
