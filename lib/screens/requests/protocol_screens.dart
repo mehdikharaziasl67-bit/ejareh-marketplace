@@ -9,13 +9,13 @@ import '../../core/persian_format.dart';
 import '../../models/request.dart';
 import '../../api/ejareh_api.dart';
 import '../../providers/dashboard_provider.dart';
+import '../../api/api_exception.dart';
+import '../../providers/auth_provider.dart';
+import '../dashboard/dashboard_screen.dart';
 
 /// پیام سرور برای پروفایل ناقص (PROFILE_INCOMPLETE) — عین متن سایت
 const String kProfileIncompleteMessage =
     'برای ثبت صورت‌جلسه تحویل یا بازگشت کالا، ابتدا پروفایل خود را کامل کنید: نام و نام خانوادگی واقعی، شماره موبایل، کد ملی ۱۰ رقمی و ۴ رقم آخر کارت بانکی به‌نام خودتان.';
-import '../../api/api_exception.dart';
-import '../../providers/auth_provider.dart';
-import '../dashboard/dashboard_screen.dart';
 
 /// صفحه‌ی مشترک پروتکل‌ها (تحویل / بازگشت)
 abstract class _ProtocolBase<T extends StatefulWidget> extends State<T> {
