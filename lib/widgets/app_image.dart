@@ -117,7 +117,7 @@ class AppImage extends StatelessWidget {
       placeholder: (_, __) => _placeholder(context),
       errorWidget: (_, __, ___) => _placeholder(context),
       // خطای شبکه بی‌صدا رد شود؛ placeholder کافی است
-      errorListener: (_, __, ___) {},
+      errorListener: (_) {},
     );
   }
 }
