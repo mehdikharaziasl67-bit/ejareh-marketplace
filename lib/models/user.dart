@@ -6,6 +6,8 @@ class AppUser {
   final String? fullName;
   final String? email;
   final String? city;
+  final String? nationalCode; // کد ملی (پیش‌شرط صورت‌جلسه تحویل/بازگشت)
+  final String? bankCardLast4; // ۴ رقم آخر کارت
   final String? lastSearchCity; // انتخاب شهر ذخیره‌شده (هم‌تراز سایت)
   final String? role;
   final bool smsOptIn;
@@ -25,6 +27,8 @@ class AppUser {
     this.fullName,
     this.email,
     this.city,
+    this.nationalCode,
+    this.bankCardLast4,
     this.lastSearchCity,
     this.role,
     this.smsOptIn = true,
@@ -61,6 +65,8 @@ class AppUser {
       fullName: asStrOrNull(m['fullName'] ?? m['full_name']),
       email: asStrOrNull(m['email']),
       city: asStrOrNull(m['city']),
+      nationalCode: asStrOrNull(m['nationalCode']),
+      bankCardLast4: asStrOrNull(m['bankCardLast4']),
       lastSearchCity: asStrOrNull(m['lastSearchCity']),
       role: asStrOrNull(m['role']),
       smsOptIn: asBool(m['smsOptIn'] ?? m['sms_opt_in'], true),
@@ -80,6 +86,8 @@ class AppUser {
     String? fullName,
     String? email,
     String? city,
+    String? nationalCode,
+    String? bankCardLast4,
     String? lastSearchCity,
     String? role,
     bool? smsOptIn,
@@ -93,6 +101,8 @@ class AppUser {
       fullName: fullName ?? this.fullName,
       email: email ?? this.email,
       city: city ?? this.city,
+      nationalCode: nationalCode ?? this.nationalCode,
+      bankCardLast4: bankCardLast4 ?? this.bankCardLast4,
       lastSearchCity: lastSearchCity ?? this.lastSearchCity,
       role: role ?? this.role,
       smsOptIn: smsOptIn ?? this.smsOptIn,

@@ -10,6 +10,7 @@ import '../../core/message_watch_service.dart';
 import '../../widgets/app_image.dart';
 import '../../widgets/avatar_initial.dart';
 import '../../widgets/empty_state.dart';
+import '../../core/auth_guard.dart';
 
 class ChatScreen extends StatefulWidget {
   final Conversation conversation;
@@ -48,6 +49,7 @@ class _ChatScreenState extends State<ChatScreen> {
   Future<void> _send() async {
     final text = _controller.text.trim();
     if (text.isEmpty || _sending) return;
+    if (!await requireAuth(context)) return;
     setState(() => _sending = true);
     _controller.clear();
     try {

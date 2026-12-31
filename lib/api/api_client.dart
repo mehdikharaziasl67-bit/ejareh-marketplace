@@ -16,6 +16,8 @@ export '../core/app_config.dart' show kApiBaseUrl, kDemoMode;
 class ApiClient {
   final String baseUrl;
   final TokenStorage _tokenStorage = TokenStorage();
+
+  bool get hasToken => _token != null && _token!.isNotEmpty;
   String? _token;
   Future<void> Function()? onUnauthorized; // برای خارج کردن کاربر پس از ۴۰۱
 

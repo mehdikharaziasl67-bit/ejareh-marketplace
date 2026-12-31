@@ -92,7 +92,8 @@ class _LoginScreenState extends State<LoginScreen> {
     });
     try {
       await context.read<AuthProvider>().verifyOtp(_phone, code);
-      // AuthGate به صورت خودکار به اپ اصلی منتقل می‌کند
+      // وقتی صفحه ورود به‌صورت route (از گارد) باز شده، برگردیم؛ در ریشه AuthGate جابه‌جا می‌کند
+      if (mounted && Navigator.of(context).canPop()) Navigator.of(context).pop();
     } catch (e) {
       if (!mounted) return;
       setState(() => _error = _messageOf(e));
@@ -270,18 +271,6 @@ class _LoginScreenState extends State<LoginScreen> {
                       ),
                     ],
                   ),
-                ),
-              ],
-              if (kEnableGoogleLogin) ...[
-                const SizedBox(height: 18),
-                OutlinedButton.icon(
-                  onPressed: () => ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('ورود با گوگل نیازمند پیکربندی Firebase در android/app است.'),
-                    ),
-                  ),
-                  icon: const Icon(Icons.account_circle_outlined),
-                  label: const Text('ورود با گوگل'),
                 ),
               ],
               const SizedBox(height: 18),

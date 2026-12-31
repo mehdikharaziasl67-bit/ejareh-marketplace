@@ -33,6 +33,9 @@ class MeBundle {
 /// کلاینت کامل REST API اپ «اجاره» — دقیقاً مطابق بک‌اند مشترک سایت (Express/Next)
 class EjarehApi {
   final ApiClient client;
+
+  /// آیا کاربر وارد شده است؟ (برای گارد علاقه‌مندی مهمان)
+  bool get isSignedIn => client.hasToken;
   EjarehApi(this.client);
 
   DemoDataStore get _demo => DemoDataStore.instance;

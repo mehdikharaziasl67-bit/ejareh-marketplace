@@ -8,6 +8,7 @@ import 'search/search_screen.dart';
 import 'messages/messages_screen.dart';
 import 'dashboard/dashboard_screen.dart';
 import 'wizard/wizard_screen.dart';
+import '../core/auth_guard.dart';
 
 class MainShell extends StatefulWidget {
   const MainShell({super.key});
@@ -31,6 +32,7 @@ class _MainShellState extends State<MainShell> {
   ];
 
   Future<void> _openWizard() async {
+    if (!await requireAuth(context)) return;
     final created = await Navigator.of(context).push<bool>(
       MaterialPageRoute(builder: (_) => const WizardScreen(), fullscreenDialog: true),
     );
@@ -154,10 +156,15 @@ class _MainShellState extends State<MainShell> {
     return Expanded(
       flex: weight,
       child: InkWell(
-        onTap: () => setState(() {
-          _index = index;
-          _compact = false; // با تعویض تب، نوار کامل برمی‌گردد
-        }),
+        onTap: () async {
+          // پیام‌ها و حساب من شخصی‌اند: مهمان به صفحه ورود می‌رود
+          if ((index == 3 || index == 4) && !await requireAuth(context)) return;
+          if (!mounted) return;
+          setState(() {
+            _index = index;
+            _compact = false; // با تعویض تب، نوار کامل برمی‌گردد
+          });
+        },
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [

@@ -23,10 +23,6 @@ const String kApiBaseUrl = String.fromEnvironment(
 /// هنگام بیلد نهایی کافه‌بازار حتماً خاموش (پیش‌فرض false) باشد.
 const bool kDemoMode = bool.fromEnvironment('DEMO_MODE', defaultValue: false);
 
-/// نمایش دکمه‌ی «ورود با گوگل».
-/// برای جلوگیری از رد شدن در ارزیابی کافه‌بازار، پیش‌فرض false است تا Firebase راه‌اندازی شود.
-const bool kEnableGoogleLogin = bool.fromEnvironment('ENABLE_GOOGLE_LOGIN', defaultValue: false);
-
 /// آدرس سرور کاشی نقشه‌ی OSM (پیش‌فرض: سرور داخلی ایران برای کارکرد بدون VPN).
 const String kOsmTileUrl = String.fromEnvironment(
   'OSM_TILE_URL',

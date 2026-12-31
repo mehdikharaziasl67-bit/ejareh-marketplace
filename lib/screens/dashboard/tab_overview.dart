@@ -8,6 +8,7 @@ import '../../providers/dashboard_provider.dart';
 import '../../providers/notifications_provider.dart';
 import '../../widgets/section_header.dart';
 import '../wizard/wizard_screen.dart';
+import '../../core/auth_guard.dart';
 
 class TabOverview extends StatefulWidget {
   const TabOverview({super.key});
@@ -92,7 +93,11 @@ class _TabOverviewState extends State<TabOverview> {
           const SectionHeader(title: 'میانبرها'),
           Row(
             children: [
-              Expanded(child: _Shortcut(icon: Icons.add_circle_outline, label: 'ثبت آگهی جدید', onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const WizardScreen(), fullscreenDialog: true)))),
+              Expanded(child: _Shortcut(icon: Icons.add_circle_outline, label: 'ثبت آگهی جدید', onTap: () async {
+                if (!await requireAuth(context)) return;
+                if (!context.mounted) return;
+                Navigator.of(context).push(MaterialPageRoute(builder: (_) => const WizardScreen(), fullscreenDialog: true));
+              })),
               const SizedBox(width: 10),
               Expanded(child: _Shortcut(icon: Icons.receipt_long_outlined, label: 'پرداخت فاکتورها', onTap: () => DefaultTabController.of(context).animateTo(5))),
               const SizedBox(width: 10),

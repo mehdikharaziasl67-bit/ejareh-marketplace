@@ -16,6 +16,7 @@ import '../widgets/rating_stars.dart';
 import '../widgets/verified_badge.dart';
 import '../api/ejareh_api.dart';
 import 'messages/chat_screen.dart';
+import '../core/auth_guard.dart';
 
 class ListingDetailScreen extends StatefulWidget {
   final Listing listing;
@@ -72,6 +73,7 @@ class _ListingDetailScreenState extends State<ListingDetailScreen> {
   }
 
   Future<void> _requestBooking() async {
+    if (!await requireAuth(context)) return;
     final quote = _quote;
     if (quote == null) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('ابتدا بازه تاریخ اجاره را انتخاب کنید.')));
@@ -126,6 +128,7 @@ class _ListingDetailScreenState extends State<ListingDetailScreen> {
   }
 
   Future<void> _startChat() async {
+    if (!await requireAuth(context)) return;
     setState(() => _startingChat = true);
     try {
       final conversation = await context.read<EjarehApi>().createConversation(listing.id);
@@ -164,6 +167,7 @@ class _ListingDetailScreenState extends State<ListingDetailScreen> {
   }
 
   Future<void> _addReview() async {
+    if (!await requireAuth(context)) return;
     double rating = 5;
     final controller = TextEditingController();
     final saved = await showDialog<bool>(

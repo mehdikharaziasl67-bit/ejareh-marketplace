@@ -10,6 +10,13 @@ import '../../models/request.dart';
 import '../../api/ejareh_api.dart';
 import '../../providers/dashboard_provider.dart';
 
+/// پیام سرور برای پروفایل ناقص (PROFILE_INCOMPLETE) — عین متن سایت
+const String kProfileIncompleteMessage =
+    'برای ثبت صورت‌جلسه تحویل یا بازگشت کالا، ابتدا پروفایل خود را کامل کنید: نام و نام خانوادگی واقعی، شماره موبایل، کد ملی ۱۰ رقمی و ۴ رقم آخر کارت بانکی به‌نام خودتان.';
+import '../../api/api_exception.dart';
+import '../../providers/auth_provider.dart';
+import '../dashboard/dashboard_screen.dart';
+
 /// صفحه‌ی مشترک پروتکل‌ها (تحویل / بازگشت)
 abstract class _ProtocolBase<T extends StatefulWidget> extends State<T> {
   RentalRequest get request;
@@ -38,6 +45,35 @@ abstract class _ProtocolBase<T extends StatefulWidget> extends State<T> {
       dataUrls.add(jpegDataUrl(bytes));
     }
     await submit(dataUrls);
+  }
+
+  /// پیش‌بررسی پروفایل (نام واقعی و شماره موبایل) قبل از ثبت صورت‌جلسه — هم‌تراز سایت
+  bool _profilePrecheckOk() {
+    final user = context.read<AuthProvider>().user;
+    if (user == null) return false;
+    final name = (user.fullName ?? '').trim();
+    final nameOk = name.length >= 2 && !RegExp(r'^کاربر(\s|$)').hasMatch(name);
+    final phoneOk = user.phone.trim().isNotEmpty;
+    return nameOk && phoneOk;
+  }
+
+  Future<void> _showProfileIncomplete(String message) async {
+    if (!mounted) return;
+    final goProfile = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('پروفایل ناقص است'),
+        content: Text(message),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('بعداً')),
+          FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('تکمیل پروفایل')),
+        ],
+      ),
+    );
+    if (goProfile != true || !mounted) return;
+    Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => const DashboardScreen(initialTab: 8)),
+    );
   }
 
   Future<void> submit(List<String> photoUrls);
@@ -110,6 +146,10 @@ abstract class _ProtocolBase<T extends StatefulWidget> extends State<T> {
             onPressed: busy ? null : () async {
               final messenger = ScaffoldMessenger.of(context);
               final navigator = Navigator.of(context);
+              if (!_profilePrecheckOk()) {
+                await _showProfileIncomplete(kProfileIncompleteMessage);
+                return;
+              }
               setState(() => busy = true);
               try {
                 await submitPhotos();
@@ -120,7 +160,12 @@ abstract class _ProtocolBase<T extends StatefulWidget> extends State<T> {
               } catch (e) {
                 if (mounted) {
                   setState(() => busy = false);
-                  messenger.showSnackBar(SnackBar(content: Text(_msg(e))));
+                  // سرور: ۴۲۲ پروفایل ناقص (کد ملی/کارت) — پیام سرور نمایش و کاربر به پروفایل برده می‌شود
+                  if (e is ApiException && e.statusCode == 422) {
+                    await _showProfileIncomplete(e.message);
+                  } else {
+                    messenger.showSnackBar(SnackBar(content: Text(_msg(e))));
+                  }
                 }
               }
             },
