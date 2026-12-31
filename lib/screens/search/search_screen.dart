@@ -11,6 +11,8 @@ import '../../widgets/error_view.dart';
 import '../../widgets/listing_row.dart';
 import '../../widgets/loading_skeleton.dart';
 import '../listing_detail_screen.dart';
+import '../../core/search_city.dart';
+import '../../widgets/city_picker_sheet.dart';
 
 class SearchScreen extends StatefulWidget {
   const SearchScreen({super.key});
@@ -146,7 +148,8 @@ class _SearchScreenState extends State<SearchScreen> {
                 ...market.filters.specFilters.entries.map(
                   (e) => _ActiveChip(label: '${e.key}: ${e.value}', onClose: () => market.removeSpecFilter(e.key)),
                 ),
-                // شهر انتخاب‌شده در جستجو نمایش داده نمی‌شود؛ انتخاب آن فقط از صفحه خانه است
+                if (market.filters.cities.isNotEmpty)
+                  _ActiveChip(label: citySelectionLabel(market.filters.cities), onClose: () => market.setCities(const [])),
                 if (market.filters.maxDeposit != null)
                   _ActiveChip(label: 'ودیعه تا ${toPersianDigits(market.filters.maxDeposit!.toString())} تومان', onClose: () => market.setMaxDeposit(null)),
                 if (market.filters.condition != null)
@@ -388,6 +391,7 @@ class _FilterSheetState extends State<_FilterSheet> {
   late bool _instantOnly;
   String? _availableDate;
   String? _condition;
+  List<String> _cities = [];
   final _minController = TextEditingController();
   final _maxController = TextEditingController();
   final _depositController = TextEditingController();
@@ -402,6 +406,7 @@ class _FilterSheetState extends State<_FilterSheet> {
     _instantOnly = filters.instantOnly;
     _availableDate = filters.availableDate;
     _condition = filters.condition;
+    _cities = List<String>.from(filters.cities);
     _minController.text = filters.minPrice != null ? toPersianDigits(filters.minPrice.toString()) : '';
     _maxController.text = filters.maxPrice != null ? toPersianDigits(filters.maxPrice.toString()) : '';
     _depositController.text = filters.maxDeposit != null ? toPersianDigits(filters.maxDeposit.toString()) : '';
@@ -417,6 +422,12 @@ class _FilterSheetState extends State<_FilterSheet> {
       c.dispose();
     }
     super.dispose();
+  }
+
+  Future<void> _pickCities() async {
+    final result = await showCityPicker(context, appliedCities: _cities);
+    if (result == null || !mounted) return;
+    setState(() => _cities = result);
   }
 
   Future<void> _pickAvailableDate() async {
@@ -573,7 +584,16 @@ class _FilterSheetState extends State<_FilterSheet> {
               ...infoForSlug(market.filters.categorySlug).specFields.map(_specField),
             ],
             const SizedBox(height: 14),
-            // شهر انتخاب‌شده این‌جا نیست؛ از صفحه اصلی تنظیم می‌شود و در جستجو قابل تغییر نیست
+            // شهر (انتخاب چندشهری با همان مودال خانه؛ انتخاب سراسری همگام می‌ماند)
+            const _Label('شهر'),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.location_city_outlined),
+              title: Text(citySelectionLabel(_cities), style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700)),
+              subtitle: const Text('فقط آگهی‌های همین شهرها نمایش داده می‌شوند.', style: TextStyle(fontSize: 12.5)),
+              trailing: const Icon(Icons.chevron_left),
+              onTap: _pickCities,
+            ),
             const SizedBox(height: 14),
             // بازه قیمت
             _Label('بازه قیمت (${rentalUnitLabel(_unit)})'),
@@ -631,6 +651,7 @@ class _FilterSheetState extends State<_FilterSheet> {
             FilledButton(
               onPressed: () {
                 market.setUnit(_unit);
+                market.setCities(_cities);
                 market.setMaxDeposit(parsePersianNumber(_depositController.text));
                 market.setCondition(_condition);
                 market.setPriceRange(parsePersianNumber(_minController.text), parsePersianNumber(_maxController.text));

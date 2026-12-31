@@ -3,31 +3,34 @@ import 'package:flutter/material.dart';
 import '../core/iran_locations.dart';
 import '../core/search_city.dart';
 
-/// نمایش انتخاب‌گر چندشهرتی (هم‌تراز دیالوگ انتخاب شهر سایت) به‌صورت شیت.
+/// نمایش انتخاب‌گر چندشهری به‌صورت **مودال مرکزی** (هم‌تراز دیالوگ سایت).
 /// خروجی: فهرست نرمال‌شده شهرها (خالی = همه شهرها) یا null در صورت انصراف.
 Future<List<String>?> showCityPicker(
   BuildContext context, {
   required List<String> appliedCities,
 }) {
-  return showModalBottomSheet<List<String>>(
+  return showDialog<List<String>>(
     context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
-    builder: (_) => _CityPickerSheet(appliedCities: appliedCities),
+    builder: (_) => _CityPickerDialog(appliedCities: appliedCities),
   );
 }
 
 enum _Tri { all, some, none }
 
-class _CityPickerSheet extends StatefulWidget {
+const Color _rose = Color(0xFFDC2626); // قرمز سایت برای تیک‌ها و چیپ‌ها
+const Color _roseBorder = Color(0xFFFECDD3);
+const Color _roseBg = Color(0xFFFFF1F2);
+const Color _teal = Color(0xFF0F766E); // دکمه تأیید سایت
+
+class _CityPickerDialog extends StatefulWidget {
   final List<String> appliedCities;
-  const _CityPickerSheet({required this.appliedCities});
+  const _CityPickerDialog({required this.appliedCities});
 
   @override
-  State<_CityPickerSheet> createState() => _CityPickerSheetState();
+  State<_CityPickerDialog> createState() => _CityPickerDialogState();
 }
 
-class _CityPickerSheetState extends State<_CityPickerSheet> {
+class _CityPickerDialogState extends State<_CityPickerDialog> {
   late Set<String> _draft;
   final _queryController = TextEditingController();
   String _query = '';
@@ -37,6 +40,7 @@ class _CityPickerSheetState extends State<_CityPickerSheet> {
   @override
   void initState() {
     super.initState();
+    // پیش‌نویس از انتخاب اعمال‌شده شروع می‌شود؛ اگر هیچ شهری اعمال نشده باشد هیچ تیک‌ای نیست
     _draft = normalizeCitySelection(widget.appliedCities).toSet();
     _loadRecents();
   }
@@ -66,7 +70,14 @@ class _CityPickerSheetState extends State<_CityPickerSheet> {
     return true;
   }
 
-  /// اگر همه تیک خورده باشند همه را برمی‌دارد، وگرنه همه را تیک می‌زند (هم‌تراز سایت)
+  _Tri _triState(List<String> names) {
+    final count = names.where(_draft.contains).length;
+    if (count == 0) return _Tri.none;
+    return count == names.length ? _Tri.all : _Tri.some;
+  }
+
+  /// اگر همه تیک خورده باشند همه را برمی‌دارد، وگرنه همه را تیک می‌زند (هم‌تراز سایت)؛
+  /// برای یک شهر یعنی فقط همان شهر تیک/لغو می‌شود.
   void _toggleNames(List<String> names) {
     setState(() {
       if (names.every(_draft.contains)) {
@@ -83,25 +94,17 @@ class _CityPickerSheetState extends State<_CityPickerSheet> {
     Navigator.of(context).pop(result);
   }
 
-  _Tri _triState(List<String> names) {
-    final count = names.where(_draft.contains).length;
-    if (count == 0) return _Tri.none;
-    return count == names.length ? _Tri.all : _Tri.some;
-  }
-
-  Widget _triIcon(_Tri state, ColorScheme scheme) => Icon(
+  Widget _triIcon(_Tri state) => Icon(
         state == _Tri.all
             ? Icons.check_box
             : state == _Tri.some
                 ? Icons.indeterminate_check_box
                 : Icons.check_box_outline_blank,
         size: 22,
-        color: state == _Tri.none
-            ? scheme.onSurfaceVariant.withValues(alpha: 0.6)
-            : scheme.primary,
+        color: state == _Tri.none ? const Color(0xFF94A3B8) : _rose,
       );
 
-  Widget _cityRow(String name, ColorScheme scheme) {
+  Widget _cityRow(String name) {
     final checked = _draft.contains(name);
     return InkWell(
       onTap: () => _toggleNames([name]),
@@ -112,50 +115,46 @@ class _CityPickerSheetState extends State<_CityPickerSheet> {
             Icon(
               checked ? Icons.check_box : Icons.check_box_outline_blank,
               size: 22,
-              color: checked ? scheme.primary : scheme.onSurfaceVariant.withValues(alpha: 0.6),
+              color: checked ? _rose : const Color(0xFF94A3B8),
             ),
             const SizedBox(width: 12),
-            Text(name, style: const TextStyle(fontSize: 16)),
+            Text(name, style: const TextStyle(fontSize: 15)),
           ],
         ),
       ),
     );
   }
 
-  Widget _draftChip(String city, ColorScheme scheme, {VoidCallback? onRemove}) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+  Widget _draftChip(String city, {VoidCallback? onRemove}) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
         decoration: BoxDecoration(
-          color: scheme.primaryContainer,
+          color: _roseBg,
           borderRadius: BorderRadius.circular(999),
-          border: Border.all(color: scheme.primary.withValues(alpha: 0.35)),
+          border: Border.all(color: _roseBorder),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
             Text(
               city,
-              style: TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w600,
-                color: scheme.onPrimaryContainer,
-              ),
+              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: _rose),
             ),
             const SizedBox(width: 4),
             InkWell(
               onTap: onRemove ?? () => _toggleNames([city]),
-              child: Icon(Icons.close, size: 14, color: scheme.onPrimaryContainer),
+              child: const Icon(Icons.close, size: 14, color: _rose),
             ),
           ],
         ),
       );
 
-  Widget _provinceBlock(IranProvince prov, ColorScheme scheme) {
+  Widget _provinceBlock(IranProvince prov) {
     final names = prov.cities.toList();
     final open = _expanded.contains(prov.name);
     return Container(
       decoration: BoxDecoration(
         border: Border(
-          bottom: BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.5)),
+          bottom: BorderSide(color: Theme.of(context).colorScheme.outlineVariant.withValues(alpha: 0.5)),
         ),
       ),
       child: Column(
@@ -167,7 +166,7 @@ class _CityPickerSheetState extends State<_CityPickerSheet> {
                 borderRadius: BorderRadius.circular(8),
                 child: Padding(
                   padding: const EdgeInsets.all(6),
-                  child: _triIcon(_triState(names), scheme),
+                  child: _triIcon(_triState(names)),
                 ),
               ),
               Expanded(
@@ -185,12 +184,12 @@ class _CityPickerSheetState extends State<_CityPickerSheet> {
                       children: [
                         Expanded(
                           child: Text(prov.name,
-                              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+                              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
                         ),
                         Icon(
                           open ? Icons.expand_more : Icons.chevron_left,
                           size: 20,
-                          color: scheme.onSurfaceVariant,
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
                         ),
                       ],
                     ),
@@ -203,7 +202,7 @@ class _CityPickerSheetState extends State<_CityPickerSheet> {
             Padding(
               padding: const EdgeInsets.only(right: 34, bottom: 8),
               child: Column(
-                children: names.map((n) => _cityRow(n, scheme)).toList(),
+                children: names.map(_cityRow).toList(),
               ),
             ),
         ],
@@ -220,204 +219,201 @@ class _CityPickerSheetState extends State<_CityPickerSheet> {
     final searchResults = searching ? allNames.where((n) => n.contains(q)).toList() : null;
     final allTicked = _draft.length == allNames.length && _draft.isNotEmpty;
 
-    return FractionallySizedBox(
-      heightFactor: 0.92,
-      child: Material(
-        color: scheme.surface,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
-        clipBehavior: Clip.antiAlias,
-        child: Column(
-          children: [
-            // ---------- سربرگ ----------
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 10, 8, 0),
-              child: Row(
-                children: [
-                  const Text('انتخاب شهر',
-                      style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
-                  const Spacer(),
-                  InkWell(
-                    onTap: () => setState(_draft.clear),
-                    borderRadius: BorderRadius.circular(999),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                      decoration: BoxDecoration(
-                        color: scheme.errorContainer,
-                        borderRadius: BorderRadius.circular(999),
-                      ),
-                      child: Text(
-                        'حذف همه',
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w700,
-                          color: scheme.onErrorContainer,
+    return Dialog(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 28),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      clipBehavior: Clip.antiAlias,
+      child: Padding(
+        padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+        child: SizedBox(
+          height: MediaQuery.of(context).size.height * 0.82,
+          child: Column(
+            children: [
+              // ---------- سربرگ: حذف همه + عنوان (هم‌تراز وب) ----------
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
+                child: Row(
+                  children: [
+                    InkWell(
+                      onTap: () => setState(_draft.clear),
+                      borderRadius: BorderRadius.circular(999),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+                        decoration: BoxDecoration(
+                          color: _roseBg,
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(color: _roseBorder),
+                        ),
+                        child: const Text(
+                          'حذف همه',
+                          style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: _rose),
                         ),
                       ),
                     ),
-                  ),
-                  IconButton(
-                    onPressed: () => Navigator.of(context).pop(),
-                    icon: const Icon(Icons.close),
-                    tooltip: 'بستن',
-                  ),
-                ],
-              ),
-            ),
-            // ---------- تب‌ها ----------
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.only(bottom: 6),
-                    decoration: BoxDecoration(
-                      border: Border(
-                        bottom: BorderSide(color: scheme.primary, width: 2),
-                      ),
+                    const Spacer(),
+                    const Text('انتخاب شهر',
+                        style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+                    IconButton(
+                      onPressed: () => Navigator.of(context).pop(),
+                      icon: const Icon(Icons.close),
+                      tooltip: 'بستن',
+                      visualDensity: VisualDensity.compact,
                     ),
-                    child: Text(
-                      'لیست شهرها',
-                      style: TextStyle(
-                          fontSize: 16, fontWeight: FontWeight.w700, color: scheme.primary),
-                    ),
-                  ),
-                  const SizedBox(width: 20),
-                  Text(
-                    'نقشه (به‌زودی)',
-                    style: TextStyle(
-                      fontSize: 16,
-                      color: scheme.onSurfaceVariant.withValues(alpha: 0.5),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const Divider(height: 1),
-            // ---------- جستجو ----------
-            Padding(
-              padding: const EdgeInsets.all(16),
-              child: TextField(
-                controller: _queryController,
-                onChanged: (v) => setState(() => _query = v),
-                decoration: const InputDecoration(
-                  hintText: 'جستجو در شهرهای ایران...',
-                  prefixIcon: Icon(Icons.search, size: 18),
-                  isDense: true,
+                  ],
                 ),
               ),
-            ),
-            // ---------- چیپ‌های انتخاب‌شده ----------
-            if (_draft.isNotEmpty)
+              // ---------- تب‌ها ----------
               Padding(
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-                child: allTicked
-                    ? Align(
-                        alignment: Alignment.centerRight,
-                        child: _draftChip('کل ایران', scheme, onRemove: () => setState(_draft.clear)),
-                      )
-                    : ConstrainedBox(
-                        constraints: const BoxConstraints(maxHeight: 96),
-                        child: SingleChildScrollView(
-                          child: Wrap(
-                            spacing: 6,
-                            runSpacing: 6,
-                            children: _normalizedDraft
-                                .map((c) => _draftChip(c, scheme))
-                                .toList(),
-                          ),
+                padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+                child: Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      decoration: const BoxDecoration(
+                        border: Border(
+                          bottom: BorderSide(color: _rose, width: 2),
                         ),
                       ),
+                      child: const Text(
+                        'لیست شهرها',
+                        style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: _rose),
+                      ),
+                    ),
+                    const SizedBox(width: 24),
+                    Text(
+                      'نقشه (به‌زودی)',
+                      style: TextStyle(
+                        fontSize: 15,
+                        color: scheme.onSurfaceVariant.withValues(alpha: 0.5),
+                      ),
+                    ),
+                  ],
+                ),
               ),
-            // ---------- بدنه ----------
-            Expanded(
-              child: searching
-                  ? (searchResults!.isEmpty
-                      ? Center(
-                          child: Text(
-                            'شهری با این نام پیدا نشد.',
-                            style: TextStyle(color: scheme.onSurfaceVariant),
-                          ),
+              const Divider(height: 1),
+              // ---------- جستجو ----------
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: TextField(
+                  controller: _queryController,
+                  onChanged: (v) => setState(() => _query = v),
+                  decoration: const InputDecoration(
+                    hintText: 'جستجو در شهرهای ایران...',
+                    prefixIcon: Icon(Icons.search, size: 18),
+                    isDense: true,
+                  ),
+                ),
+              ),
+              // ---------- چیپ‌های انتخاب‌شده ----------
+              if (_draft.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+                  child: allTicked
+                      ? Align(
+                          alignment: Alignment.centerRight,
+                          child: _draftChip('کل ایران', onRemove: () => setState(_draft.clear)),
                         )
-                      : ListView(
-                          padding: const EdgeInsets.symmetric(horizontal: 16),
-                          children: searchResults.map((n) => _cityRow(n, scheme)).toList(),
-                        ))
-                  : ListView(
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
-                      children: [
-                        if (_recents.isNotEmpty) ...[
-                          const Padding(
-                            padding: EdgeInsets.only(top: 4, bottom: 4),
-                            child: Text('انتخاب‌های قبلی',
-                                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+                      : ConstrainedBox(
+                          constraints: const BoxConstraints(maxHeight: 96),
+                          child: SingleChildScrollView(
+                            child: Wrap(
+                              spacing: 6,
+                              runSpacing: 6,
+                              children: _normalizedDraft.map((c) => _draftChip(c)).toList(),
+                            ),
                           ),
-                          ..._recents.map((n) => _cityRow(n, scheme)),
-                          const SizedBox(height: 8),
-                        ],
-                        const Padding(
-                          padding: EdgeInsets.only(top: 8, bottom: 2),
-                          child: Text('همه شهرها',
-                              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
                         ),
-                        InkWell(
-                          onTap: () => _toggleNames(allNames),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(vertical: 10),
-                            decoration: BoxDecoration(
-                              border: Border(
-                                bottom: BorderSide(
-                                    color: scheme.outlineVariant.withValues(alpha: 0.5)),
+                ),
+              // ---------- بدنه ----------
+              Expanded(
+                child: searching
+                    ? (searchResults!.isEmpty
+                        ? Center(
+                            child: Text(
+                              'شهری با این نام پیدا نشد.',
+                              style: TextStyle(color: scheme.onSurfaceVariant),
+                            ),
+                          )
+                        : ListView(
+                            padding: const EdgeInsets.symmetric(horizontal: 16),
+                            children: searchResults.map(_cityRow).toList(),
+                          ))
+                    : ListView(
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        children: [
+                          if (_recents.isNotEmpty) ...[
+                            const Padding(
+                              padding: EdgeInsets.only(top: 4, bottom: 4),
+                              child: Text('انتخاب‌های قبلی',
+                                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
+                            ),
+                            ..._recents.map(_cityRow),
+                            const SizedBox(height: 8),
+                          ],
+                          const Padding(
+                            padding: EdgeInsets.only(top: 8, bottom: 2),
+                            child: Text('همه شهرها',
+                                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
+                          ),
+                          InkWell(
+                            onTap: () => _toggleNames(allNames),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(vertical: 10),
+                              decoration: BoxDecoration(
+                                border: Border(
+                                  bottom: BorderSide(
+                                      color: scheme.outlineVariant.withValues(alpha: 0.5)),
+                                ),
+                              ),
+                              child: Row(
+                                children: [
+                                  _triIcon(_triState(allNames)),
+                                  const SizedBox(width: 12),
+                                  const Text('کل ایران',
+                                      style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+                                ],
                               ),
                             ),
-                            child: Row(
-                              children: [
-                                _triIcon(_triState(allNames), scheme),
-                                const SizedBox(width: 12),
-                                const Text('کل ایران',
-                                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
-                              ],
-                            ),
                           ),
-                        ),
-                        ...iranProvinces.map((p) => _provinceBlock(p, scheme)),
-                        const SizedBox(height: 12),
-                      ],
+                          ...iranProvinces.map(_provinceBlock),
+                          const SizedBox(height: 12),
+                        ],
+                      ),
+              ),
+              // ---------- دکمه‌ها: انصراف / تأیید ----------
+              Container(
+                decoration: BoxDecoration(
+                  border: Border(
+                    top: BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.6)),
+                  ),
+                ),
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton(
+                        onPressed: () => Navigator.of(context).pop(),
+                        style: OutlinedButton.styleFrom(minimumSize: const Size(0, 46)),
+                        child: const Text('انصراف'),
+                      ),
                     ),
-            ),
-            // ---------- دکمه‌ها ----------
-            Container(
-              decoration: BoxDecoration(
-                border: Border(
-                  top: BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.6)),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: FilledButton(
+                        onPressed: _applyDisabled ? null : _apply,
+                        style: FilledButton.styleFrom(
+                          minimumSize: const Size(0, 46),
+                          backgroundColor: _teal,
+                          foregroundColor: Colors.white,
+                        ),
+                        child: const Text('تأیید'),
+                      ),
+                    ),
+                  ],
                 ),
               ),
-              padding: EdgeInsets.fromLTRB(
-                  16, 12, 16, 16 + MediaQuery.of(context).viewInsets.bottom),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton(
-                      onPressed: () => Navigator.of(context).pop(),
-                      style: OutlinedButton.styleFrom(
-                        minimumSize: const Size(0, 48),
-                      ),
-                      child: const Text('انصراف'),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: FilledButton(
-                      onPressed: _applyDisabled ? null : _apply,
-                      style: FilledButton.styleFrom(
-                        minimumSize: const Size(0, 48),
-                      ),
-                      child: const Text('تأیید'),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
