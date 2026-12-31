@@ -19,6 +19,7 @@ import 'providers/favorites_provider.dart';
 import 'providers/marketplace_provider.dart';
 import 'providers/notifications_provider.dart';
 import 'providers/wizard_provider.dart';
+import 'screens/auth/login_screen.dart';
 import 'screens/main_shell.dart';
 import 'screens/splash_screen.dart';
 import 'widgets/message_alert_banner.dart';
@@ -175,7 +176,9 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
           case AuthStatus.unknown:
             return const SplashScreen();
           case AuthStatus.unauthenticated:
-            return const MainShell(); // مهمان: فقط مرور؛ بخش‌های شخصی با گارد ورود باز می‌شوند
+            // سشن منقضی‌شده: مستقیم صفحه ورود با موبایل (رفتار مختص اپ موبایل، متفاوت از سایت)
+            if (auth.sessionExpired) return const LoginScreen();
+            return const MainShell(); // مهمانِ بدون سشن: فقط مرور؛ بخش‌های شخصی با گارد ورود باز می‌شوند
           case AuthStatus.authenticated:
             return const MainShell();
         }

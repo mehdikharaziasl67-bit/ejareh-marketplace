@@ -16,6 +16,7 @@ class AuthProvider extends ChangeNotifier {
   AppUser? _user;
   bool _busy = false;
   String? _error;
+  bool _sessionExpired = false;
 
   AuthProvider(this.client, this.api) {
     client.onUnauthorized = _handleUnauthorized;
@@ -26,6 +27,12 @@ class AuthProvider extends ChangeNotifier {
   bool get busy => _busy;
   String? get error => _error;
   bool get isAuthenticated => _status == AuthStatus.authenticated;
+
+  /// سشن قبلی وجود داشته ولی منقضی/باطل شده است (۴۰۱ یا ۴۰۳ هنگام بررسی
+  /// شروع اپ، یا ۴۰۱ در میانه مسیر). در این حالت بعد از اسپلش کاربر مستقیم
+  /// به صفحه ورود با موبایل می‌رود. مهمانِ بدون سشن و خروج دستی شامل این
+  /// مورد نیستند. این رفتار مختص اپ موبایل است و عمداً با سایت متفاوت است.
+  bool get sessionExpired => _sessionExpired;
 
   Future<void> bootstrap() async {
     await client.bootstrap();
@@ -46,6 +53,9 @@ class AuthProvider extends ChangeNotifier {
     } on ApiException catch (e) {
       await client.setToken(null);
       _status = AuthStatus.unauthenticated;
+      // توکن نامعتبر/منقضی (۴۰۱) یا حساب غیرفعال (۴۰۳): سشن منقضی است و
+      // کاربر بعد از اسپلش مستقیم به صفحه ورود می‌رود، نه مرور مهمان
+      if (e.statusCode == 401 || e.statusCode == 403) _sessionExpired = true;
       // حساب غیرفعال (۴۰۳ سرور): پیام دلیل را نگه می‌داریم تا در صفحه ورود دیده شود
       if (e.statusCode == 403) _error = e.message;
     } catch (_) {
@@ -56,8 +66,12 @@ class AuthProvider extends ChangeNotifier {
   }
 
   Future<void> _handleUnauthorized() async {
+    // فقط اگر سشنی برقرار بوده «منقضی» حساب می‌شود؛ مهمانِ بدون سشن، مهمان می‌ماند
+    final hadSession =
+        _user != null || _status == AuthStatus.authenticated || client.token != null;
     _user = null;
     _status = AuthStatus.unauthenticated;
+    if (hadSession) _sessionExpired = true;
     await client.setToken(null);
     notifyListeners();
   }
@@ -73,6 +87,7 @@ class AuthProvider extends ChangeNotifier {
       final u = res['user'];
       _user = u is AppUser ? u : await api.me();
       _status = AuthStatus.authenticated;
+      _sessionExpired = false;
       _error = null;
       notifyListeners();
     } finally {
@@ -108,6 +123,7 @@ class AuthProvider extends ChangeNotifier {
           ? userJson
           : (userJson is Map ? AppUser.fromJson(Map<String, dynamic>.from(userJson)) : await api.me());
       _status = AuthStatus.authenticated;
+      _sessionExpired = false;
       _error = null;
       notifyListeners();
     } finally {
@@ -126,6 +142,7 @@ class AuthProvider extends ChangeNotifier {
     await client.setToken(null);
     _user = null;
     _status = AuthStatus.unauthenticated;
+    _sessionExpired = false;
     notifyListeners();
   }
 
@@ -137,6 +154,7 @@ class AuthProvider extends ChangeNotifier {
       await client.setToken(null);
       _user = null;
       _status = AuthStatus.unauthenticated;
+      _sessionExpired = false;
       notifyListeners();
     } finally {
       _setBusy(false);
