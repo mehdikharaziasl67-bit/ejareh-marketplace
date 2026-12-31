@@ -103,7 +103,7 @@ class _MainShellState extends State<MainShell> {
             curve: Curves.easeInOut,
             alignment: Alignment.bottomCenter,
             child: SizedBox(
-              height: _compact ? 58 : 66,
+              height: _compact ? 58 : 72,
               child: Row(
                 children: [
                   _navItem(0, Icons.home_outlined, Icons.home_rounded, 'خانه', scheme),
@@ -187,7 +187,7 @@ class _MainShellState extends State<MainShell> {
                   ? const SizedBox.shrink()
                   : Padding(
                       padding: const EdgeInsets.only(top: 1),
-                      child: Text(label, style: TextStyle(fontSize: 12, color: color, fontWeight: selected ? FontWeight.w600 : FontWeight.w300)),
+                      child: Text(label, maxLines: 1, softWrap: false, overflow: TextOverflow.visible, style: TextStyle(fontSize: 12, height: 1.3, color: color, fontWeight: selected ? FontWeight.w600 : FontWeight.w300)),
                     ),
             ),
           ],
