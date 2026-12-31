@@ -20,8 +20,10 @@ class MainShell extends StatefulWidget {
 class _MainShellState extends State<MainShell> {
   int _index = 0;
 
-  /// حالت فشرده نوبار: هنگام اسکرول به پایین، نوار به کپسول شناور فقط-آیکونی تبدیل می‌شود
-  bool _compact = false;
+  /// نوبار در هر دو حالت کپسول شناور است:
+  /// اسکرول به سمت پایین (انتهای فهرست) ← آیکن + نام صفحه؛
+  /// بالای فهرست / اسکرول به سمت بالا ← فقط آیکن. حالت پیش‌فرض: فقط آیکن.
+  bool _compact = true;
 
   static const _tabs = [
     HomeScreen(),
@@ -48,13 +50,13 @@ class _MainShellState extends State<MainShell> {
       final pixels = n.metrics.pixels;
       bool target = _compact;
       if (pixels <= 40) {
-        target = false; // نزدیک بالای فهرست: همیشه نوار کامل
+        target = true; // بالای فهرست: فقط آیکن
       } else if (pixels > 140) {
-        target = true; // عمق صفحه: کپسول شناور
+        target = false; // عمق صفحه (اسکرول به پایین): آیکن + نام صفحه
       } else if (delta > 3) {
-        target = true; // اسکرول به سمت انتها (انگشت به بالا)
+        target = false; // اسکرول به سمت انتها (انگشت به بالا): آیکن + نام صفحه
       } else if (delta < -3) {
-        target = false; // اسکرول به سمت ابتدا (انگشت به پایین)
+        target = true; // اسکرول به سمت ابتدا (انگشت به پایین): فقط آیکن
       }
       if (target != _compact) {
         setState(() => _compact = target);
@@ -79,27 +81,21 @@ class _MainShellState extends State<MainShell> {
         duration: anim,
         curve: Curves.easeInOut,
         clipBehavior: Clip.antiAlias,
-        margin: _compact
-            ? EdgeInsets.fromLTRB(44, 0, 44, 12 + bottomInset)
-            : EdgeInsets.zero,
+        margin: EdgeInsets.fromLTRB(_compact ? 44 : 20, 0, _compact ? 44 : 20, 12 + bottomInset),
         decoration: BoxDecoration(
           color: Theme.of(context).bottomNavigationBarTheme.backgroundColor,
-          borderRadius: _compact ? BorderRadius.circular(999) : null,
-          border: _compact
-              ? Border.all(color: scheme.outlineVariant.withValues(alpha: 0.5))
-              : Border(top: BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.5))),
-          boxShadow: _compact
-              ? [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.14),
-                    blurRadius: 20,
-                    offset: const Offset(0, 6),
-                  ),
-                ]
-              : const [],
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.5)),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.14),
+              blurRadius: 20,
+              offset: const Offset(0, 6),
+            ),
+          ],
         ),
         child: Padding(
-          padding: EdgeInsets.only(bottom: _compact ? 0 : bottomInset),
+          padding: EdgeInsets.zero,
           child: AnimatedSize(
             duration: anim,
             curve: Curves.easeInOut,
@@ -162,7 +158,7 @@ class _MainShellState extends State<MainShell> {
           if (!mounted) return;
           setState(() {
             _index = index;
-            _compact = false; // با تعویض تب، نوار کامل برمی‌گردد
+            _compact = true; // با تعویض تب، حالت پیش‌فرض (فقط آیکن) برمی‌گردد
           });
         },
         child: Column(
