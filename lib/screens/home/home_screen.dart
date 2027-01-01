@@ -633,7 +633,7 @@ class HomeScreenState extends State<HomeScreen> {
                     child: InkWell(
                       onTap: _openProfileTab,
                       child: authUser != null
-                          ? AvatarInitial(name: authUser.fullName.isNotEmpty ? authUser.fullName : 'کاربر', radius: 19)
+                          ? AvatarInitial(name: (authUser.fullName != null && authUser.fullName!.trim().isNotEmpty) ? authUser.fullName!.trim() : 'کاربر', radius: 19)
                           : Container(
                               width: 38,
                               height: 38,
