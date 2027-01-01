@@ -137,7 +137,8 @@ class _JalaliRangeSheetState extends State<_JalaliRangeSheet> {
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
-      child: Column(
+      child: SingleChildScrollView(
+        child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           Container(width: 40, height: 4, decoration: BoxDecoration(color: scheme.outlineVariant, borderRadius: BorderRadius.circular(2))),
@@ -279,6 +280,8 @@ class _JalaliRangeSheetState extends State<_JalaliRangeSheet> {
           ),
         ],
       ),
+          ),
     );
+
   }
 }

@@ -114,7 +114,7 @@ class _TabStatsState extends State<TabStats> {
               children: [
                 Icon(icon, size: 16, color: color),
                 const SizedBox(width: 6),
-                Text(label, style: TextStyle(fontSize: 13.5, color: scheme.onSurfaceVariant)),
+                Expanded(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13.5, color: scheme.onSurfaceVariant))),
               ],
             ),
             const SizedBox(height: 6),

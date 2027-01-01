@@ -33,7 +33,8 @@ class _LoadingSkeletonState extends State<LoadingSkeleton> with SingleTickerProv
       animation: _controller,
       builder: (context, _) {
         final shade = base.withValues(alpha: 0.35 + 0.4 * _controller.value);
-        return Column(
+        final column = Column(
+          mainAxisSize: MainAxisSize.min,
           children: List.generate(
             widget.count,
             (_) => Container(
@@ -42,6 +43,18 @@ class _LoadingSkeletonState extends State<LoadingSkeleton> with SingleTickerProv
               decoration: BoxDecoration(color: shade, borderRadius: BorderRadius.circular(16)),
             ),
           ),
+        );
+        // در ارتفاع محدود (بدنه تب‌ها و صفحات) اسکلتون اسکرول می‌شود تا سرریز ندهد؛ در اسلیورها آزاد است
+        return LayoutBuilder(
+          builder: (context, constraints) {
+            if (!constraints.maxHeight.isFinite) return column;
+            return SingleChildScrollView(
+              child: ConstrainedBox(
+                constraints: BoxConstraints(minHeight: constraints.maxHeight),
+                child: column,
+              ),
+            );
+          },
         );
       },
     );

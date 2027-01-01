@@ -234,8 +234,8 @@ class _LoginScreenState extends State<LoginScreen> {
                     ),
                     const SizedBox(width: 12),
                     _cooldown > 0
-                        ? Text('ارسال مجدد تا ${toPersianDigits(_cooldown.toString())} ثانیه دیگر',
-                            style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant))
+                        ? Flexible(child: Text('ارسال مجدد تا ${toPersianDigits(_cooldown.toString())} ثانیه دیگر', maxLines: 1, overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant)))
                         : TextButton(onPressed: _requestOtp, child: const Text('ارسال مجدد کد')),
                   ],
                 ),
