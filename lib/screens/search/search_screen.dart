@@ -396,6 +396,8 @@ class _FilterSheetState extends State<_FilterSheet> {
   late RentalUnit _unit;
   late bool _verifiedOnly;
   late bool _instantOnly;
+  late bool _hasImageOnly;
+  late bool _featuredOnly;
   String? _availableDate;
   String? _condition;
   final _minController = TextEditingController();
@@ -410,6 +412,8 @@ class _FilterSheetState extends State<_FilterSheet> {
     _unit = filters.unit;
     _verifiedOnly = filters.verifiedOnly;
     _instantOnly = filters.instantOnly;
+    _hasImageOnly = filters.hasImageOnly;
+    _featuredOnly = filters.featuredOnly;
     _availableDate = filters.availableDate;
     _condition = filters.condition;
     _minController.text = filters.minPrice != null ? toPersianDigits(filters.minPrice.toString()) : '';
@@ -510,6 +514,27 @@ class _FilterSheetState extends State<_FilterSheet> {
         ],
       ),
     );
+  }
+
+  /// فیلترهای پیش‌نویس فعلی شیت برای شمارش زنده نتایج (دسته و زیردسته زنده روی پروایدر اعمال شده‌اند)
+  MarketplaceFilters _draftFilters(MarketplaceProvider market) {
+    final f = market.filters.copy();
+    f
+      ..unit = _unit
+      ..verifiedOnly = _verifiedOnly
+      ..instantOnly = _instantOnly
+      ..hasImageOnly = _hasImageOnly
+      ..featuredOnly = _featuredOnly
+      ..availableDate = _availableDate
+      ..condition = _condition
+      ..minPrice = parsePersianNumber(_minController.text)
+      ..maxPrice = parsePersianNumber(_maxController.text)
+      ..maxDeposit = parsePersianNumber(_depositController.text)
+      ..specFilters = {
+        for (final e in _specCtrls.entries)
+          if (e.value.text.trim().isNotEmpty) e.key: e.value.text.trim(),
+      };
+    return f;
   }
 
   @override
@@ -652,23 +677,40 @@ class _FilterSheetState extends State<_FilterSheet> {
               value: _instantOnly,
               onChanged: (v) => setState(() => _instantOnly = v),
             ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('فقط آگهی‌های دارای تصویر', style: TextStyle(fontSize: 15)),
+              value: _hasImageOnly,
+              onChanged: (v) => setState(() => _hasImageOnly = v),
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('فقط آگهی‌های ویژه (فوری، پله یا نردبان)', style: TextStyle(fontSize: 15)),
+              value: _featuredOnly,
+              onChanged: (v) => setState(() => _featuredOnly = v),
+            ),
             const SizedBox(height: 8),
-            FilledButton(
-              onPressed: () {
-                market.setUnit(_unit);
-                market.setMaxDeposit(parsePersianNumber(_depositController.text));
-                market.setCondition(_condition);
-                market.setPriceRange(parsePersianNumber(_minController.text), parsePersianNumber(_maxController.text));
-                market.setVerifiedOnly(_verifiedOnly);
-                market.setInstantOnly(_instantOnly);
-                market.setAvailableDate(_availableDate);
-                market.setSpecFilters({
-                  for (final e in _specCtrls.entries)
-                    if (e.value.text.trim().isNotEmpty) e.key: e.value.text.trim(),
-                });
-                Navigator.pop(context);
+            AnimatedBuilder(
+              animation: Listenable.merge(<Listenable>[_minController, _maxController, _depositController, ..._specCtrls.values]),
+              builder: (context, _) {
+                final count = market.countFor(_draftFilters(market));
+                return FilledButton(
+                  onPressed: () {
+                    market.setUnit(_unit);
+                    market.setMaxDeposit(parsePersianNumber(_depositController.text));
+                    market.setCondition(_condition);
+                    market.setPriceRange(parsePersianNumber(_minController.text), parsePersianNumber(_maxController.text));
+                    market.setVerifiedOnly(_verifiedOnly);
+                    market.setInstantOnly(_instantOnly);
+                    market.setHasImageOnly(_hasImageOnly);
+                    market.setFeaturedOnly(_featuredOnly);
+                    market.setAvailableDate(_availableDate);
+                    market.setSpecFilters(_draftFilters(market).specFilters);
+                    Navigator.pop(context);
+                  },
+                  child: Text('نمایش نتایج (${toPersianDigits(count.toString())} آگهی)'),
+                );
               },
-              child: const Text('اعمال فیلترها'),
             ),
           ],
         ),

@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../../core/auth_guard.dart';
 import '../../core/categories.dart';
 import '../../core/persian_format.dart';
+import '../../core/recent_searches.dart';
 import '../../core/search_city.dart';
 import '../../models/listing.dart';
 import '../../models/request.dart';
@@ -41,6 +42,7 @@ class HomeScreenState extends State<HomeScreen> {
   final _searchFocus = FocusNode();
   final _scrollController = ScrollController();
   bool _hasQuery = false;
+  List<String> _recentSearches = const [];
   bool _showAll = false;
   int? _monthIncome;
   late final AuthProvider _auth;
@@ -55,6 +57,8 @@ class HomeScreenState extends State<HomeScreen> {
     super.initState();
     _queryController.addListener(_onQueryTextChanged);
     _scrollController.addListener(_onScrollForFilter);
+    _searchFocus.addListener(_onSearchFocusChanged);
+    _loadRecentSearches();
     _auth = context.read<AuthProvider>();
     _lastOwnerMode = _auth.isOwnerMode;
     _auth.addListener(_onAuthRoleChanged);
@@ -83,6 +87,7 @@ class HomeScreenState extends State<HomeScreen> {
     _auth.removeListener(_onAuthRoleChanged);
     _queryController.removeListener(_onQueryTextChanged);
     _scrollController.removeListener(_onScrollForFilter);
+    _searchFocus.removeListener(_onSearchFocusChanged);
     _queryController.dispose();
     _searchFocus.dispose();
     _scrollController.dispose();
@@ -98,6 +103,116 @@ class HomeScreenState extends State<HomeScreen> {
         if (!has) _showAll = false;
       });
     }
+  }
+
+  void _onSearchFocusChanged() {
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _loadRecentSearches() async {
+    final items = await loadRecentSearches();
+    if (!mounted) return;
+    setState(() => _recentSearches = items);
+  }
+
+  Future<void> _saveRecentSearch(String term) async {
+    if (term.trim().isEmpty) return;
+    final items = await addRecentSearch(term);
+    if (!mounted) return;
+    setState(() => _recentSearches = items);
+  }
+
+  void _applySearchTerm(String term) {
+    final t = term.trim();
+    if (t.isEmpty) return;
+    _queryController.value = TextEditingValue(text: t, selection: TextSelection.collapsed(offset: t.length));
+    context.read<MarketplaceProvider>().setQuery(t);
+    _saveRecentSearch(t);
+    _searchFocus.unfocus();
+  }
+
+  /// نرمال‌سازی برای پیشنهادها: ی/ک عربی، نیم‌فاصله و بزرگی حروف
+  String _normalizeForSuggestions(String v) => v
+      .trim()
+      .toLowerCase()
+      .replaceAll('ي', 'ی')
+      .replaceAll('ك', 'ک')
+      .replaceAll('\u200C', ' ')
+      .replaceAll(RegExp(r'\s+'), ' ');
+
+  /// پنل پیشنهادها زیر فیلد جستجو: جستجوهای اخیر (خالی) یا عبارت جاری + مطابقت از آگهی‌های بارگذاری‌شده
+  Widget _searchSuggestionsPanel(MarketplaceProvider market) {
+    final q = _queryController.text.trim();
+    final entries = <({String text, bool recent})>[];
+    if (q.isEmpty) {
+      for (final r in _recentSearches) {
+        entries.add((text: r, recent: true));
+      }
+    } else {
+      entries.add((text: q, recent: false));
+      final nq = _normalizeForSuggestions(q);
+      final seen = <String>{_normalizeForSuggestions(q)};
+      for (final l in market.all) {
+        for (final v in [l.title, l.brand ?? '', l.city, l.subcategory ?? '']) {
+          final t = v.trim();
+          if (t.isEmpty) continue;
+          final nv = _normalizeForSuggestions(t);
+          if (!nv.contains(nq) || !seen.add(nv)) continue;
+          entries.add((text: t, recent: false));
+          if (entries.length >= 6) break;
+        }
+        if (entries.length >= 6) break;
+      }
+    }
+    if (entries.isEmpty) return const SizedBox.shrink();
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      margin: const EdgeInsets.only(top: 8),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.6)),
+      ),
+      child: Column(
+        children: [
+          if (q.isEmpty && _recentSearches.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 8, 4, 0),
+              child: Row(
+                children: [
+                  Text('جستجوهای اخیر', style: TextStyle(fontSize: 12.5, color: scheme.onSurfaceVariant, fontWeight: FontWeight.w600)),
+                  const Spacer(),
+                  TextButton(
+                    onPressed: () async {
+                      await clearRecentSearches();
+                      if (mounted) setState(() => _recentSearches = const []);
+                    },
+                    child: const Text('پاک کردن', style: TextStyle(fontSize: 12.5)),
+                  ),
+                ],
+              ),
+            ),
+          for (var i = 0; i < entries.length; i++) ...[
+            InkWell(
+              borderRadius: BorderRadius.circular(14),
+              onTap: () => _applySearchTerm(entries[i].text),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                child: Row(
+                  children: [
+                    Icon(entries[i].recent ? Icons.history_rounded : Icons.search_rounded, size: 18, color: scheme.onSurfaceVariant),
+                    const SizedBox(width: 10),
+                    Expanded(child: Text(entries[i].text, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14.5))),
+                  ],
+                ),
+              ),
+            ),
+            if (i < entries.length - 1)
+              Divider(height: 1, indent: 40, endIndent: 12, color: scheme.outlineVariant.withValues(alpha: 0.5)),
+          ],
+        ],
+      ),
+    );
   }
 
   /// جهت اسکرول برای پنهان/نمایان‌شدن دکمه فیلتر: پایین ← مخفی، بالا ← نمایان (پس از ۲ پیکسل)
@@ -566,6 +681,9 @@ class HomeScreenState extends State<HomeScreen> {
         f.maxPrice != null ||
         f.verifiedOnly ||
         f.instantOnly ||
+        f.hasImageOnly ||
+        f.featuredOnly ||
+        f.sort != MarketplaceSort.promoted ||
         f.availableDate != null;
     final showResults = _showAll || hasSearchFilters;
     final resultList = showResults ? market.filtered : market.newest;
@@ -585,6 +703,21 @@ class HomeScreenState extends State<HomeScreen> {
                 color: scheme.outlineVariant.withValues(alpha: 0.5),
               ),
           ],
+        );
+
+    Widget quickChip(String label, IconData icon, bool selected, VoidCallback onTap) => Padding(
+          padding: const EdgeInsets.only(left: 8),
+          child: FilterChip(
+            avatar: Icon(icon, size: 15, color: selected ? const Color(0xFF0F766E) : scheme.onSurfaceVariant),
+            label: Text(label, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: selected ? const Color(0xFF0F766E) : null)),
+            selectedColor: const Color(0xFF0F766E).withValues(alpha: 0.10),
+            selected: selected,
+            showCheckmark: false,
+            visualDensity: VisualDensity.compact,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+            side: BorderSide(color: selected ? const Color(0xFF0F766E) : scheme.outlineVariant),
+            onSelected: (_) => onTap(),
+          ),
         );
 
     return Scaffold(
@@ -638,25 +771,33 @@ class HomeScreenState extends State<HomeScreen> {
             if (!isOwner)
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                child: TextField(
-                  controller: _queryController,
-                  focusNode: _searchFocus,
-                  textInputAction: TextInputAction.search,
-                  onChanged: (v) => market.setQuery(v),
-                  onSubmitted: (_) => _searchFocus.unfocus(),
-                  decoration: InputDecoration(
-                    hintText: 'جستجوی آگهی، کالا یا شهر…',
-                    prefixIcon: const Icon(Icons.search),
-                    suffixIcon: _queryController.text.isNotEmpty
-                        ? IconButton(
-                            icon: const Icon(Icons.clear),
-                            onPressed: () {
-                              _queryController.clear();
-                              market.setQuery('');
-                            })
-                        : null,
-                    isDense: true,
-                  ),
+                child: Column(
+                  children: [
+                    TextField(
+                      controller: _queryController,
+                      focusNode: _searchFocus,
+                      textInputAction: TextInputAction.search,
+                      onChanged: (v) => market.setQuery(v),
+                      onSubmitted: (v) {
+                        _saveRecentSearch(v);
+                        _searchFocus.unfocus();
+                      },
+                      decoration: InputDecoration(
+                        hintText: 'جستجوی آگهی، کالا یا شهر…',
+                        prefixIcon: const Icon(Icons.search),
+                        suffixIcon: _queryController.text.isNotEmpty
+                            ? IconButton(
+                                icon: const Icon(Icons.clear),
+                                onPressed: () {
+                                  _queryController.clear();
+                                  market.setQuery('');
+                                })
+                            : null,
+                        isDense: true,
+                      ),
+                    ),
+                    if (_searchFocus.hasFocus) _searchSuggestionsPanel(market),
+                  ],
                 ),
               ),
             Expanded(
@@ -757,6 +898,31 @@ class HomeScreenState extends State<HomeScreen> {
                   ),
                 ),
               ),
+              // ---------- فیلترهای سریع ----------
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 12),
+                  child: SizedBox(
+                    height: 42,
+                    child: ListView(
+                      scrollDirection: Axis.horizontal,
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      children: [
+                        quickChip('جدیدترین', Icons.fiber_new_outlined, f.sort == MarketplaceSort.newest,
+                            () => market.setSort(f.sort == MarketplaceSort.newest ? MarketplaceSort.promoted : MarketplaceSort.newest)),
+                        quickChip('ارزان‌ترین', Icons.price_change_outlined, f.sort == MarketplaceSort.cheapest,
+                            () => market.setSort(f.sort == MarketplaceSort.cheapest ? MarketplaceSort.promoted : MarketplaceSort.cheapest)),
+                        quickChip('گران‌ترین', Icons.payments_outlined, f.sort == MarketplaceSort.mostExpensive,
+                            () => market.setSort(f.sort == MarketplaceSort.mostExpensive ? MarketplaceSort.promoted : MarketplaceSort.mostExpensive)),
+                        quickChip('ویژه', Icons.star_rounded, f.featuredOnly, () => market.setFeaturedOnly(!f.featuredOnly)),
+                        quickChip('دارای تصویر', Icons.photo_outlined, f.hasImageOnly, () => market.setHasImageOnly(!f.hasImageOnly)),
+                        quickChip('تحویل فوری', Icons.bolt_rounded, f.instantOnly, () => market.setInstantOnly(!f.instantOnly)),
+                        quickChip('مالک احراز‌شده', Icons.verified_rounded, f.verifiedOnly, () => market.setVerifiedOnly(!f.verifiedOnly)),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
               // ---------- آگهی‌های ویژه ----------
               if (!showResults && market.featured.isNotEmpty) ...[
                 SliverToBoxAdapter(
@@ -799,6 +965,32 @@ class HomeScreenState extends State<HomeScreen> {
                           icon: const Icon(Icons.close, size: 20),
                           tooltip: 'بازگشت به نمای خانه',
                           onPressed: () => setState(() => _showAll = false),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              // ---------- هدر نتایج: تعداد + مرتب‌سازی ----------
+              if (showResults)
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
+                    child: Row(
+                      children: [
+                        Text('${toPersianDigits(resultList.length.toString())} آگهی',
+                            style: TextStyle(fontSize: 15.5, color: scheme.onSurface, fontWeight: FontWeight.w700)),
+                        const Spacer(),
+                        PopupMenuButton<MarketplaceSort>(
+                          onSelected: market.setSort,
+                          itemBuilder: (_) => MarketplaceSort.values
+                              .map((s) => PopupMenuItem(value: s, child: Text(marketplaceSortLabel(s))))
+                              .toList(),
+                          child: Row(
+                            children: [
+                              Text(marketplaceSortLabel(f.sort), style: TextStyle(fontSize: 15.5, color: scheme.primary, fontWeight: FontWeight.w600)),
+                              Icon(Icons.arrow_drop_down, color: scheme.primary),
+                            ],
+                          ),
                         ),
                       ],
                     ),

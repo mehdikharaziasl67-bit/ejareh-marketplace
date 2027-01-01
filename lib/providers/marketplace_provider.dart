@@ -9,7 +9,7 @@ import '../core/categories.dart';
 import '../core/search_city.dart';
 import '../models/listing.dart';
 
-enum MarketplaceSort { promoted, urgent, pelle, ladder, newest, cheapest, popular, topRated }
+enum MarketplaceSort { promoted, urgent, pelle, ladder, newest, cheapest, popular, topRated, mostExpensive }
 
 String marketplaceSortLabel(MarketplaceSort s) {
   switch (s) {
@@ -29,6 +29,8 @@ String marketplaceSortLabel(MarketplaceSort s) {
       return 'محبوب‌ترین';
     case MarketplaceSort.topRated:
       return 'بیشترین امتیاز';
+    case MarketplaceSort.mostExpensive:
+      return 'گران‌ترین';
   }
 }
 
@@ -62,6 +64,8 @@ class MarketplaceFilters {
   int? maxPrice;
   bool verifiedOnly = false;
   bool instantOnly = false; // «ارسال فوری / تحویل فوری»
+  bool hasImageOnly = false; // فقط آگهی‌های دارای تصویر (فیلتر سمت کلاینت)
+  bool featuredOnly = false; // فقط آگهی‌های ویژه: فوری، پله یا نردبان (فیلتر سمت کلاینت)
   String? availableDate; // تاریخ شروع مدنظر (ISO میلادی) — فیلتر availableDate سرور
   MarketplaceSort sort = MarketplaceSort.promoted;
 
@@ -77,6 +81,8 @@ class MarketplaceFilters {
       maxPrice != null ||
       verifiedOnly ||
       instantOnly ||
+      hasImageOnly ||
+      featuredOnly ||
       availableDate != null;
 
   /// تعداد گروه‌های فیلتر فعال (برای بج دکمه فیلتر)
@@ -89,6 +95,8 @@ class MarketplaceFilters {
       ((minPrice != null || maxPrice != null) ? 1 : 0) +
       (verifiedOnly ? 1 : 0) +
       (instantOnly ? 1 : 0) +
+      (hasImageOnly ? 1 : 0) +
+      (featuredOnly ? 1 : 0) +
       (availableDate != null ? 1 : 0) +
       specFilters.length;
 
@@ -107,6 +115,8 @@ class MarketplaceFilters {
       ..maxPrice = maxPrice
       ..verifiedOnly = verifiedOnly
       ..instantOnly = instantOnly
+      ..hasImageOnly = hasImageOnly
+      ..featuredOnly = featuredOnly
       ..availableDate = availableDate
       ..sort = sort;
     return f;
@@ -157,6 +167,8 @@ class MarketplaceProvider extends ChangeNotifier {
         return 'popular';
       case MarketplaceSort.topRated:
         return 'highest-rated';
+      case MarketplaceSort.mostExpensive:
+        return null; // مرتب‌سازی نزولی قیمت سمت کلاینت روی داده‌های بارگذاری‌شده
     }
   }
 
@@ -269,8 +281,8 @@ class MarketplaceProvider extends ChangeNotifier {
       l.expiresAt != null && !l.expiresAt!.isAfter(DateTime.now());
 
   /// قیمت موثر برای واحد انتخاب‌شده (اگر قیمت آن واحد نبود از تبدیل تقریبی استفاده می‌کند؛ -1 یعنی نامشخص)
-  int effectivePrice(Listing l) {
-    switch (filters.unit) {
+  int effectivePrice(Listing l, [RentalUnit? unit]) {
+    switch (unit ?? filters.unit) {
       case RentalUnit.daily:
         if (l.priceDaily != null) return l.priceDaily!;
         if (l.priceWeekly != null) return (l.priceWeekly! / 7).round();
@@ -292,12 +304,12 @@ class MarketplaceProvider extends ChangeNotifier {
     }
   }
 
-  List<Listing> get filtered {
+  List<Listing> _baseFiltered(MarketplaceFilters f) {
     var out = _all.where((l) => l.status == 'active' && !_isExpired(l)).toList();
     // جستجو و دسته در حالت واقعی سمت سرور اعمال می‌شوند (هم‌تراز سایت)؛
     // فیلتر کلاینتی فقط در حالت دمو (بدون بارگذاری سروری) باقی می‌ماند
     if (kDemoMode) {
-      final q = filters.query.trim();
+      final q = f.query.trim();
       if (q.isNotEmpty) {
         out = out.where((l) =>
             l.title.contains(q) ||
@@ -308,15 +320,15 @@ class MarketplaceProvider extends ChangeNotifier {
             (l.subcategory ?? '').contains(q) ||
             l.ownerName.contains(q)).toList();
       }
-      if (filters.categorySlug != null) {
-        out = out.where((l) => l.categorySlug == filters.categorySlug).toList();
+      if (f.categorySlug != null) {
+        out = out.where((l) => l.categorySlug == f.categorySlug).toList();
       }
     }
-    if (filters.subcategory != null) {
-      out = out.where((l) => l.subcategory == filters.subcategory).toList();
+    if (f.subcategory != null) {
+      out = out.where((l) => l.subcategory == f.subcategory).toList();
     }
-    if (filters.specFilters.isNotEmpty) {
-      out = out.where((l) => filters.specFilters.entries.every((e) {
+    if (f.specFilters.isNotEmpty) {
+      out = out.where((l) => f.specFilters.entries.every((e) {
             final v = _normSpec(l.specs[e.key] ?? '');
             final q = _normSpec(e.value);
             if (v.isEmpty || q.isEmpty) return false;
@@ -324,26 +336,26 @@ class MarketplaceProvider extends ChangeNotifier {
           })).toList();
     }
     // شهر سمت سرور فیلتر می‌شود (فقط شهرهای انتخاب‌شده)؛ این‌جا فیلتر دقیق شهری اعمال نمی‌کنیم
-    if (filters.maxDeposit != null) {
-      out = out.where((l) => (l.deposit ?? 0) <= filters.maxDeposit!).toList();
+    if (f.maxDeposit != null) {
+      out = out.where((l) => (l.deposit ?? 0) <= f.maxDeposit!).toList();
     }
-    if (filters.condition != null) {
-      out = out.where((l) => l.condition == filters.condition).toList();
+    if (f.condition != null) {
+      out = out.where((l) => l.condition == f.condition).toList();
     }
-    if (filters.minPrice != null || filters.maxPrice != null) {
+    if (f.minPrice != null || f.maxPrice != null) {
       out = out.where((l) {
-        final p = effectivePrice(l);
+        final p = effectivePrice(l, f.unit);
         if (p < 0) return false;
-        if (filters.minPrice != null && p < filters.minPrice!) return false;
-        if (filters.maxPrice != null && p > filters.maxPrice!) return false;
+        if (f.minPrice != null && p < f.minPrice!) return false;
+        if (f.maxPrice != null && p > f.maxPrice!) return false;
         return true;
       }).toList();
     }
-    if (filters.verifiedOnly) {
+    if (f.verifiedOnly) {
       out = out.where((l) => l.ownerVerified).toList();
     }
-    if (filters.availableDate != null) {
-      final iso = filters.availableDate!;
+    if (f.availableDate != null) {
+      final iso = f.availableDate!;
       final target = DateTime.tryParse(iso);
       int? dayIndex;
       if (target != null) {
@@ -358,9 +370,23 @@ class MarketplaceProvider extends ChangeNotifier {
         return true;
       }).toList();
     }
-    if (filters.instantOnly) {
+    if (f.instantOnly) {
       out = out.where((l) => l.deliveryAvailable).toList();
     }
+    if (f.hasImageOnly) {
+      out = out.where((l) => l.images.isNotEmpty).toList();
+    }
+    if (f.featuredOnly) {
+      out = out.where((l) => l.isPelle || l.isLadder || l.isUrgent).toList();
+    }
+    return out;
+  }
+
+  /// تعداد نتایج منطبق با فیلتر داده‌شده روی داده‌های بارگذاری‌شده (فوتر شیت فیلتر)
+  int countFor(MarketplaceFilters f) => _baseFiltered(f).length;
+
+  List<Listing> get filtered {
+    var out = _baseFiltered(filters);
     switch (filters.sort) {
       case MarketplaceSort.promoted:
         out.sort((a, b) {
@@ -378,6 +404,13 @@ class MarketplaceProvider extends ChangeNotifier {
           final pa = effectivePrice(a);
           final pb = effectivePrice(b);
           return (pa < 0 ? 1 << 30 : pa).compareTo(pb < 0 ? 1 << 30 : pb);
+        });
+        break;
+      case MarketplaceSort.mostExpensive:
+        out.sort((a, b) {
+          final pa = effectivePrice(a);
+          final pb = effectivePrice(b);
+          return (pb < 0 ? -1 : pb).compareTo(pa < 0 ? -1 : pa);
         });
         break;
       case MarketplaceSort.topRated:
@@ -484,6 +517,8 @@ class MarketplaceProvider extends ChangeNotifier {
   void setPriceRange(int? min, int? max) { filters.minPrice = min; filters.maxPrice = max; notifyListeners(); _scheduleServerReload(); }
   void setVerifiedOnly(bool v) { filters.verifiedOnly = v; notifyListeners(); _scheduleServerReload(); }
   void setInstantOnly(bool v) { filters.instantOnly = v; notifyListeners(); }
+  void setHasImageOnly(bool v) { filters.hasImageOnly = v; notifyListeners(); }
+  void setFeaturedOnly(bool v) { filters.featuredOnly = v; notifyListeners(); }
   void setAvailableDate(String? iso) { filters.availableDate = iso; notifyListeners(); _scheduleServerReload(); }
   void setSort(MarketplaceSort s) { filters.sort = s; notifyListeners(); _scheduleServerReload(); }
   void clearFilters() {
@@ -501,6 +536,8 @@ class MarketplaceProvider extends ChangeNotifier {
       ..maxPrice = null
       ..verifiedOnly = false
       ..instantOnly = false
+      ..hasImageOnly = false
+      ..featuredOnly = false
       ..availableDate = null
       ..sort = MarketplaceSort.promoted;
     notifyListeners();
