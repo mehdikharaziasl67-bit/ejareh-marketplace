@@ -149,6 +149,7 @@ class _OsmMapPickerState extends State<OsmMapPicker> {
               children: [
                 TileLayer(
                   urlTemplate: kOsmTileUrl,
+                  subdomains: const ['a', 'b', 'c'],
                   userAgentPackageName: 'ir.ejareh.app',
                   maxZoom: 19,
                   // خطای شبکه تایها (قطعی DNS و...) بی‌صدا رد شود
@@ -188,7 +189,7 @@ class _OsmMapPickerState extends State<OsmMapPicker> {
             const Icon(Icons.info_outline, size: 13, color: Colors.grey),
             const SizedBox(width: 4),
             Expanded(
-              child: Text('موقعیت دقیق نمایش داده نمی‌شود — شعاع تقریبی ۳۵۰ متر نمایش داده می‌شود.',
+              child: Text('موقعیت دقیق نمایش داده نمی‌شود — شعاع تقریبی ۳۵۰ متر نمایش داده می‌شود. © OpenStreetMap contributors',
                   style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
             ),
           ],

@@ -23,10 +23,12 @@ const String kApiBaseUrl = String.fromEnvironment(
 /// هنگام بیلد نهایی کافه‌بازار حتماً خاموش (پیش‌فرض false) باشد.
 const bool kDemoMode = bool.fromEnvironment('DEMO_MODE', defaultValue: false);
 
-/// آدرس سرور کاشی نقشه‌ی OSM (پیش‌فرض: سرور داخلی ایران برای کارکرد بدون VPN).
+/// آدرس سرور کاشی نقشه‌ی OSM (پیش‌فرض: سرور رسمی OSM؛ هاست قبلی tile.openstreetmap.ir
+/// روی شبکه‌های فعلی DNS پاسخ نمی‌داد و کاشی‌ها لود نمی‌شدند. برای برگشت به آینه دیگر:
+/// --dart-define=OSM_TILE_URL=https://…/{z}/{x}/{y}.png)
 const String kOsmTileUrl = String.fromEnvironment(
   'OSM_TILE_URL',
-  defaultValue: 'https://tile.openstreetmap.ir/{z}/{x}/{y}.png',
+  defaultValue: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
 );
 
 /// آدرس سرویس جستجوی خیابان/محله (Nominatim).

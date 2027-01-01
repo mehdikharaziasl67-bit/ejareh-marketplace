@@ -498,7 +498,7 @@ class _ListingDetailScreenState extends State<ListingDetailScreen> {
                       ..._reviews.map((review) => ListTile(
                             contentPadding: EdgeInsets.zero,
                             leading: AvatarInitial(name: review.authorName, radius: 17),
-                            title: Row(children: [Text(review.authorName, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)), const SizedBox(width: 6), RatingStars(rating: review.rating, starSize: 12)]),
+                            title: Row(children: [Flexible(child: Text(review.authorName, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600))), const SizedBox(width: 6), RatingStars(rating: review.rating, starSize: 12)]),
                             subtitle: Text(review.comment, style: const TextStyle(fontSize: 14, height: 1.8)),
                           )),
                     const SizedBox(height: 110), // فاصله برای دکمه ثابت پایین
