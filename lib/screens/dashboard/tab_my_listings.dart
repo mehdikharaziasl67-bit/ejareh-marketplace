@@ -51,7 +51,7 @@ class TabMyListings extends StatelessWidget {
           IconButton(
             tooltip: 'بازگشت',
             onPressed: () => _goBack(context),
-            icon: const Icon(Icons.arrow_back_rounded, matchTextDirection: true),
+            icon: Transform.flip(flipX: Directionality.of(context) == TextDirection.rtl, child: const Icon(Icons.arrow_back_rounded)),
           ),
           const SizedBox(width: 2),
           const Text('آگهی‌های من', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
