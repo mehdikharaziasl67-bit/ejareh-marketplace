@@ -108,10 +108,15 @@ class _SearchScreenState extends State<SearchScreen> {
                 Padding(
                   padding: const EdgeInsets.only(left: 8),
                   child: Material(
-                    color: scheme.surface,
+                    color: market.filters.activeFilterCount > 0
+                        ? const Color(0xFF0F766E).withValues(alpha: 0.10)
+                        : scheme.surface,
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(10),
-                      side: BorderSide(color: scheme.outlineVariant),
+                      side: BorderSide(
+                          color: market.filters.activeFilterCount > 0
+                              ? const Color(0xFF0F766E)
+                              : scheme.outlineVariant),
                     ),
                     clipBehavior: Clip.antiAlias,
                     child: InkWell(
@@ -123,13 +128,13 @@ class _SearchScreenState extends State<SearchScreen> {
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Icon(Icons.tune_rounded, size: 16, color: scheme.onSurface),
+                              Icon(Icons.tune_rounded, size: 16, color: market.filters.activeFilterCount > 0 ? const Color(0xFF0F766E) : scheme.onSurface),
                               const SizedBox(width: 6),
                               Text(
                                 market.filters.activeFilterCount > 0
                                     ? '${toPersianDigits(market.filters.activeFilterCount.toString())} فیلتر'
                                     : 'فیلتر',
-                                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500, color: scheme.onSurface),
+                                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500, color: market.filters.activeFilterCount > 0 ? const Color(0xFF0F766E) : scheme.onSurface),
                               ),
                             ],
                           ),
@@ -317,9 +322,9 @@ class _QuickChip extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(left: 8),
       child: FilterChip(
-        avatar: Icon(icon, size: 15, color: selected ? Colors.white : scheme.onSurfaceVariant),
-        label: Text(label, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: selected ? Colors.white : null)),
-        selectedColor: const Color(0xFF0F766E),
+        avatar: Icon(icon, size: 15, color: selected ? const Color(0xFF0F766E) : scheme.onSurfaceVariant),
+        label: Text(label, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: selected ? const Color(0xFF0F766E) : null)),
+        selectedColor: const Color(0xFF0F766E).withValues(alpha: 0.10),
         selected: selected,
         showCheckmark: false,
         visualDensity: VisualDensity.compact,
@@ -335,24 +340,23 @@ class _ActiveChip extends StatelessWidget {
   final String label;
   final VoidCallback onClose;
   final IconData? icon;
-  final bool primary; // چیپ دسته فعال: سبز اصلی سایت (#0F766E) با متن سفید
+  final bool primary; // چیپ فیلتر فعال: بوردر، فونت و آیکون سبز (#0F766E)
   const _ActiveChip({required this.label, required this.onClose, this.icon, this.primary = false});
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final fg = primary ? Colors.white : scheme.onPrimaryContainer;
+    // چیپ فیلتر فعال: بوردر، فونت و آیکون سبز روی پس‌زمینه‌ی سبز بسیار روشن
+    const green = Color(0xFF0F766E);
+    const fg = green;
     return Padding(
       padding: const EdgeInsets.only(left: 8),
       child: Container(
         height: 36,
         padding: const EdgeInsets.symmetric(horizontal: 10),
         decoration: BoxDecoration(
-          color: primary ? const Color(0xFF0F766E) : scheme.primaryContainer,
+          color: green.withValues(alpha: 0.10),
           borderRadius: BorderRadius.circular(10),
-          border: Border.all(
-            color: primary ? const Color(0xFF0F766E) : scheme.primary.withValues(alpha: 0.35),
-          ),
+          border: Border.all(color: green),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
@@ -493,8 +497,9 @@ class _FilterSheetState extends State<_FilterSheet> {
               children: presets.map((opt) {
                 final selected = ctrl.text.trim() == opt;
                 return ChoiceChip(
-                  label: Text(opt, style: TextStyle(fontSize: 13.5, color: selected ? Colors.white : null)),
-                  selectedColor: const Color(0xFF0F766E),
+                  label: Text(opt, style: TextStyle(fontSize: 13.5, color: selected ? const Color(0xFF0F766E) : null)),
+                  selectedColor: const Color(0xFF0F766E).withValues(alpha: 0.10),
+                  side: BorderSide(color: selected ? const Color(0xFF0F766E) : const Color(0xFFCBD5E1)),
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                   selected: selected,
                   onSelected: (v) => setState(() => ctrl.text = v ? opt : ''),
@@ -528,6 +533,16 @@ class _FilterSheetState extends State<_FilterSheet> {
             // واحد اجاره
             const _Label('واحد قیمت‌گذاری'),
             SegmentedButton<RentalUnit>(
+              style: ButtonStyle(
+                side: WidgetStateProperty.resolveWith((states) => BorderSide(
+                    color: states.contains(WidgetState.selected)
+                        ? const Color(0xFF0F766E)
+                        : const Color(0xFFCBD5E1))),
+                backgroundColor: WidgetStateProperty.resolveWith((states) =>
+                    states.contains(WidgetState.selected) ? const Color(0xFF0F766E).withValues(alpha: 0.10) : null),
+                foregroundColor: WidgetStateProperty.resolveWith(
+                    (states) => states.contains(WidgetState.selected) ? const Color(0xFF0F766E) : null),
+              ),
               segments: const [
                 ButtonSegment(value: RentalUnit.daily, label: Text('روزانه'), icon: Icon(Icons.today_outlined, size: 16)),
                 ButtonSegment(value: RentalUnit.weekly, label: Text('هفتگی'), icon: Icon(Icons.view_week_outlined, size: 16)),
@@ -546,8 +561,9 @@ class _FilterSheetState extends State<_FilterSheet> {
                 final cat = kCategories[key]!;
                 final selected = market.filters.categorySlug == cat.slug;
                 return ChoiceChip(
-                  label: Text(cat.title, style: TextStyle(fontSize: 13, color: selected ? Colors.white : null)),
-                  selectedColor: const Color(0xFF0F766E),
+                  label: Text(cat.title, style: TextStyle(fontSize: 13, color: selected ? const Color(0xFF0F766E) : null)),
+                  selectedColor: const Color(0xFF0F766E).withValues(alpha: 0.10),
+                  side: BorderSide(color: selected ? const Color(0xFF0F766E) : const Color(0xFFCBD5E1)),
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                   selected: selected,
                   onSelected: (v) {
@@ -567,8 +583,9 @@ class _FilterSheetState extends State<_FilterSheet> {
                 children: infoForSlug(market.filters.categorySlug).subcategories.map((sub) {
                   final selected = market.filters.subcategory == sub;
                   return ChoiceChip(
-                    label: Text(sub, style: TextStyle(fontSize: 13.5, color: selected ? Colors.white : null)),
-                    selectedColor: const Color(0xFF0F766E),
+                    label: Text(sub, style: TextStyle(fontSize: 13.5, color: selected ? const Color(0xFF0F766E) : null)),
+                    selectedColor: const Color(0xFF0F766E).withValues(alpha: 0.10),
+                    side: BorderSide(color: selected ? const Color(0xFF0F766E) : const Color(0xFFCBD5E1)),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                     selected: selected,
                     onSelected: (v) => market.setSubcategory(v ? sub : null),
