@@ -8,11 +8,14 @@ import '../../core/recent_searches.dart';
 import '../../core/search_city.dart';
 import '../../models/listing.dart';
 import '../../models/request.dart';
+import '../../models/listing_stats.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/dashboard_provider.dart';
 import '../../providers/favorites_provider.dart';
 import '../../providers/marketplace_provider.dart';
 import '../../providers/notifications_provider.dart';
+import '../../providers/billing_provider.dart';
+import '../../providers/chat_provider.dart';
 import '../../widgets/app_image.dart';
 import '../../widgets/avatar_initial.dart';
 import '../../widgets/city_picker_sheet.dart';
@@ -23,9 +26,12 @@ import '../../widgets/listing_row.dart';
 import '../../widgets/loading_skeleton.dart';
 import '../../widgets/role_toggle.dart';
 import '../../widgets/section_header.dart';
+import '../billing/billing_screen.dart';
 import '../listing_detail_screen.dart';
+import '../main_shell.dart';
 import '../notifications_screen.dart';
 import '../search/search_screen.dart';
+import '../wizard/wizard_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   /// بازکردن یک تب از نوبار توسط صفحه (آواتار ← حساب من، گفتگو ← پیام‌ها)
@@ -47,7 +53,7 @@ class HomeScreenState extends State<HomeScreen> {
   bool _hasQuery = false;
   List<String> _recentSearches = const [];
   bool _showAll = false;
-  int? _monthIncome;
+  MyIncomeTrend? _income;
   late final AuthProvider _auth;
   bool? _lastOwnerMode;
   bool _filterScrollDown = false;
@@ -376,7 +382,7 @@ class HomeScreenState extends State<HomeScreen> {
     if (!mounted) return;
     try {
       final payload = await dash.api.getMyListingStatsPayload();
-      if (mounted) setState(() => _monthIncome = payload.income?.thisMonthAmount ?? 0);
+      if (mounted) setState(() => _income = payload.income);
     } catch (_) {/* کارت درآمد با «۰ تومان» می‌ماند */}
   }
 
@@ -412,6 +418,90 @@ class HomeScreenState extends State<HomeScreen> {
             const SizedBox(height: 2),
             Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
           ],
+        ),
+      ),
+    );
+  }
+
+  /// بازکردن یک تب داشبورد روی شِل اصلی (نوبار می‌ماند)؛ مثلاً آمار (۲)، صورتحساب (۵)، پروفایل (۸)
+  void _openAccountTab(int tab) {
+    final open = MainShell.openAccountHandler;
+    if (open != null) {
+      open(tab);
+    } else {
+      widget.onOpenTab?.call(5);
+    }
+  }
+
+  Future<void> _openWizardFromHome() async {
+    if (!await requireAuth(context)) return;
+    if (!mounted) return;
+    final created = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(builder: (_) => const WizardScreen(), fullscreenDialog: true),
+    );
+    if (created == true && mounted) {
+      _loadOwnerData();
+      context.read<NotificationsProvider>().load();
+    }
+  }
+
+  /// نسخهٔ خوانای یک رنگ روی پس‌زمینهٔ هم‌رنگِ کم‌رنگش: روشن ← تیره‌تر، تیره ← روشن‌تر
+  Color _readableOnTint(Color c) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return Color.lerp(c, dark ? Colors.white : Colors.black, dark ? 0.28 : 0.22)!;
+  }
+
+  /// ردیف «نیازمند توجه» در کارت اقدامات لازم خانهٔ مالک
+  Widget _attentionRow(ColorScheme scheme, IconData icon, String label, int count, VoidCallback onTap) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(12),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 9),
+        child: Row(
+          children: [
+            Container(
+              width: 34,
+              height: 34,
+              decoration: BoxDecoration(shape: BoxShape.circle, color: scheme.primary.withValues(alpha: 0.10)),
+              child: Icon(icon, size: 18, color: scheme.primary),
+            ),
+            const SizedBox(width: 10),
+            Expanded(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600))),
+            Text(toPersianDigits(count.toString()), style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: scheme.primary)),
+            const SizedBox(width: 4),
+            Icon(Icons.chevron_left, size: 18, color: scheme.onSurfaceVariant),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// کاشی دسترسی سریع خانهٔ مالک (هم‌تناسب با کارت‌های آمار سریع)
+  Widget _quickTile(ColorScheme scheme, IconData icon, String label, VoidCallback onTap) {
+    return Expanded(
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(16),
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 4),
+          decoration: BoxDecoration(
+            color: scheme.surface,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.6)),
+          ),
+          child: Column(
+            children: [
+              Container(
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(shape: BoxShape.circle, color: scheme.primary.withValues(alpha: 0.10)),
+                child: Icon(icon, size: 20, color: scheme.primary),
+              ),
+              const SizedBox(height: 7),
+              Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
+            ],
+          ),
         ),
       ),
     );
@@ -620,7 +710,8 @@ class HomeScreenState extends State<HomeScreen> {
 
 
   /// محتوای صفحه اصلی مالک: درآمد، آمار، درخواست‌های جدید، آگهی‌های فعال من
-  List<Widget> _ownerSliverList(DashboardProvider dash, ColorScheme scheme) {
+  List<Widget> _ownerSliverList(DashboardProvider dash, ColorScheme scheme,
+      {int unreadChats = 0, int pendingOrders = 0, int adCredits = 0, String? kycStatus}) {
     if (dash.loading && dash.myListings.isEmpty) {
       return const [
         SliverToBoxAdapter(
@@ -634,6 +725,35 @@ class HomeScreenState extends State<HomeScreen> {
     final mineShown = [...activeMine, ...pendingMine];
     final newRequests = dash.incomingRequests.where((r) => r.status == 'pending').take(3).toList();
     final totalViews = dash.myListings.fold<int>(0, (s, l) => s + l.views);
+    // روند درآمد واقعی (۶ ماه اخیر) برای میله‌های کارت درآمد
+    final incomeSeries = _income?.series ?? const <IncomeTrendBucket>[];
+    final recentIncome = incomeSeries.length > 6 ? incomeSeries.sublist(incomeSeries.length - 6) : incomeSeries;
+    final maxIncome = recentIncome.fold<int>(0, (m, b) => b.amount > m ? b.amount : m);
+    // مجموع سهمیه‌های رایگان ارتقا از متای آگهی‌ها
+    var freeQuota = 0;
+    for (final l in dash.myListings) {
+      final m = dash.metaFor(l.id);
+      freeQuota += (m?.freePelleRemaining ?? 0) + (m?.freeLadderRemaining ?? 0) + (m?.freeUrgentRemaining ?? 0);
+    }
+    // پربازدیدترین آگهی
+    Listing? topViewed;
+    for (final l in dash.myListings) {
+      if (l.views > 0 && (topViewed == null || l.views > topViewed!.views)) topViewed = l;
+    }
+    // فعالیت‌های اخیر (تکمیل/لغو/رد)، تازه‌ترین اول
+    final recentActivity = [...dash.requestHistory]
+      ..sort((a, b) {
+        final da = DateTime.tryParse(a.createdAt ?? '') ?? DateTime.fromMillisecondsSinceEpoch(0);
+        final db = DateTime.tryParse(b.createdAt ?? '') ?? DateTime.fromMillisecondsSinceEpoch(0);
+        return db.compareTo(da);
+      });
+    final activityShown = recentActivity.take(3).toList();
+    (String, Color) activityMeta(RentalRequest r) => switch (r.status) {
+          'completed' => ('تکمیل‌شده', const Color(0xFF10B981)),
+          'cancelled' => ('لغوشده', const Color(0xFF64748B)),
+          'rejected' => ('ردشده', const Color(0xFFF43F5E)),
+          _ => (r.status, scheme.onSurfaceVariant),
+        };
 
     Widget header(String t) => SliverToBoxAdapter(
           child: Padding(
@@ -663,24 +783,39 @@ class HomeScreenState extends State<HomeScreen> {
                       Text('درآمد اجاره این ماه',
                           style: TextStyle(fontSize: 13.5, color: Colors.white.withValues(alpha: 0.9))),
                       const SizedBox(height: 8),
-                      Text(_monthIncome == null ? '…' : formatToman(_monthIncome),
+                      Text(_income == null ? '…' : formatToman(_income!.thisMonthAmount),
                           style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w800, color: Colors.white)),
+                      if (_income?.growthPercent != null) ...[
+                        const SizedBox(height: 4),
+                        Text(
+                          '${_income!.growthPercent! >= 0 ? '▲' : '▼'} ${formatPercent(_income!.growthPercent!.abs())} نسبت به ماه قبل',
+                          style: TextStyle(fontSize: 12, color: Colors.white.withValues(alpha: 0.85)),
+                        ),
+                      ],
                     ],
                   ),
                 ),
                 const SizedBox(width: 12),
                 SizedBox(
-                  height: 40,
+                  height: 44,
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
-                      for (final h in [14.0, 24.0, 18.0, 34.0])
+                      for (final b in recentIncome)
                         Container(
-                          width: 6,
-                          height: h,
+                          width: 7,
+                          height: b.amount == 0 ? 6.0 : 6 + 34 * b.amount / maxIncome,
                           margin: const EdgeInsets.only(left: 4),
                           decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.45), borderRadius: BorderRadius.circular(3)),
                         ),
+                      if (recentIncome.isEmpty)
+                        for (final h in [10.0, 16.0, 12.0, 20.0])
+                          Container(
+                            width: 7,
+                            height: h,
+                            margin: const EdgeInsets.only(left: 4),
+                            decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.35), borderRadius: BorderRadius.circular(3)),
+                          ),
                     ],
                   ),
                 ),
@@ -689,6 +824,156 @@ class HomeScreenState extends State<HomeScreen> {
           ),
         ),
       ),
+      // نیازمند توجه (فقط وقتی موردی هست)
+      if (dash.pendingCount > 0 || dash.rejectedCount > 0 || pendingOrders > 0 || unreadChats > 0) ...[
+        header('نیازمند توجه'),
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 0),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+              decoration: BoxDecoration(
+                color: scheme.surface,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.6)),
+              ),
+              child: Column(
+                children: [
+                  if (dash.pendingCount > 0)
+                    _attentionRow(scheme, Icons.hourglass_top_rounded, 'آگهی در انتظار بررسی/پرداخت', dash.pendingCount, () => widget.onOpenTab?.call(1)),
+                  if (dash.rejectedCount > 0) ...[
+                    if (dash.pendingCount > 0) const Divider(height: 1),
+                    _attentionRow(scheme, Icons.block_outlined, 'آگهی ردشده', dash.rejectedCount, () => widget.onOpenTab?.call(1)),
+                  ],
+                  if (pendingOrders > 0) ...[
+                    if (dash.pendingCount > 0 || dash.rejectedCount > 0) const Divider(height: 1),
+                    _attentionRow(scheme, Icons.receipt_long_outlined, 'فاکتور باز پرداخت', pendingOrders,
+                        () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const BillingScreen()))),
+                  ],
+                  if (unreadChats > 0) ...[
+                    if (dash.pendingCount > 0 || dash.rejectedCount > 0 || pendingOrders > 0) const Divider(height: 1),
+                    _attentionRow(scheme, Icons.chat_bubble_outline_rounded, 'پیام خوانده‌نشده', unreadChats, () => widget.onOpenTab?.call(4)),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ),
+      ],
+      // اعتبار آگهی و سهمیه‌های رایگان ارتقا
+      SliverToBoxAdapter(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+          child: Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: scheme.surface,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.6)),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 42,
+                  height: 42,
+                  decoration: BoxDecoration(shape: BoxShape.circle, color: scheme.primary.withValues(alpha: 0.10)),
+                  child: Icon(Icons.confirmation_number_outlined, size: 22, color: scheme.primary),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('اعتبار آگهی شما', style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant)),
+                      const SizedBox(height: 2),
+                      Text('${toPersianDigits(adCredits.toString())} اعتبار', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+                      if (freeQuota > 0) ...[
+                        const SizedBox(height: 2),
+                        Text('${toPersianDigits(freeQuota.toString())} سهمیهٔ رایگان ارتقا (پله/فوری/نردبان)',
+                            maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
+                      ] else if (adCredits == 0)
+                        ...[
+                          const SizedBox(height: 2),
+                          Text('برای ثبت آگهی جدید اعتبار بخرید', style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
+                        ],
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                OutlinedButton(
+                  onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const BillingScreen())),
+                  style: OutlinedButton.styleFrom(minimumSize: const Size(0, 40), padding: const EdgeInsets.symmetric(horizontal: 14)),
+                  child: const Text('خرید اعتبار'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+      // وضعیت احراز هویت
+      if (kycStatus == 'verified')
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+            child: Row(
+              children: [
+                Icon(Icons.verified_rounded, size: 18, color: scheme.primary),
+                const SizedBox(width: 6),
+                Text('حساب شما احراز هویت شده است', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: scheme.primary)),
+              ],
+            ),
+          ),
+        )
+      else
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+            child: Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: scheme.primaryContainer.withValues(alpha: 0.35),
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: scheme.primary.withValues(alpha: 0.25)),
+              ),
+              child: Row(
+                children: [
+                  Icon(kycStatus == 'rejected' ? Icons.error_outline_rounded : Icons.verified_user_outlined,
+                      size: 26, color: kycStatus == 'rejected' ? scheme.error : scheme.onPrimaryContainer),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          kycStatus == 'pending'
+                              ? 'احراز هویت شما در انتظار بررسی است'
+                              : kycStatus == 'rejected'
+                                  ? 'احراز هویت شما رد شده است'
+                                  : 'برای اعتماد بیشتر احراز هویت کنید',
+                          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          kycStatus == 'pending'
+                              ? 'پس از بررسی مدیر، وضعیت اینجا به‌روز می‌شود.'
+                              : kycStatus == 'rejected'
+                                  ? 'اطلاعات را بررسی و دوباره ثبت کنید.'
+                                  : 'کد ملی و ۴ رقم کارت بانکی لازم است.',
+                          style: TextStyle(fontSize: 12.5, color: scheme.onSurfaceVariant),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (kycStatus != 'pending')
+                    TextButton(
+                      onPressed: () => _openAccountTab(8),
+                      child: Text(kycStatus == 'rejected' ? 'تلاش دوباره' : 'احراز هویت'),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
       // آمار سریع
       SliverToBoxAdapter(
         child: Padding(
@@ -700,6 +985,24 @@ class HomeScreenState extends State<HomeScreen> {
               _ownerStat(toPersianDigits(newRequests.length.toString()), 'درخواست جدید', Icons.star_rounded),
               const SizedBox(width: 10),
               _ownerStat(toPersianDigits(dash.activeCount.toString()), 'آگهی فعال', Icons.shield_outlined),
+            ],
+          ),
+        ),
+      ),
+      // دسترسی سریع
+      header('دسترسی سریع'),
+      SliverToBoxAdapter(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 0),
+          child: Row(
+            children: [
+              _quickTile(scheme, Icons.add_circle_outline_rounded, 'ثبت آگهی', () => _openWizardFromHome()),
+              const SizedBox(width: 10),
+              _quickTile(scheme, Icons.bar_chart_rounded, 'آمار آگهی‌ها', () => _openAccountTab(2)),
+              const SizedBox(width: 10),
+              _quickTile(scheme, Icons.receipt_long_outlined, 'صورت‌حساب', () => _openAccountTab(5)),
+              const SizedBox(width: 10),
+              _quickTile(scheme, Icons.history_rounded, 'تاریخچه', () => _openAccountTab(4)),
             ],
           ),
         ),
@@ -735,6 +1038,117 @@ class HomeScreenState extends State<HomeScreen> {
             childCount: mineShown.length,
           ),
         ),
+      // پربازدیدترین آگهی شما
+      if (topViewed != null) ...[
+        header('پربازدیدترین آگهی شما'),
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 0),
+            child: InkWell(
+              onTap: () => _openDetail(topViewed!),
+              borderRadius: BorderRadius.circular(16),
+              child: Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: scheme.surface,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.6)),
+                ),
+                child: Row(
+                  children: [
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(12),
+                      child: topViewed!.images.isEmpty
+                          ? Container(width: 64, height: 64, color: scheme.surfaceContainerHighest, child: const Icon(Icons.image_outlined))
+                          : AppImage(imageUrl: topViewed!.images.first, width: 64, height: 64),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(topViewed!.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, height: 1.5)),
+                          const SizedBox(height: 4),
+                          Row(
+                            children: [
+                              Icon(Icons.visibility_outlined, size: 14, color: scheme.onSurfaceVariant),
+                              const SizedBox(width: 4),
+                              Text('${toPersianDigits(topViewed!.views.toString())} بازدید', style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant)),
+                            ],
+                          ),
+                          const SizedBox(height: 2),
+                          Text(_ownerPriceText(topViewed!), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: scheme.primary)),
+                        ],
+                      ),
+                    ),
+                    Icon(Icons.chevron_left, size: 20, color: scheme.onSurfaceVariant),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+      // فعالیت‌های اخیر
+      if (activityShown.isNotEmpty) ...[
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 20, 16, 4),
+            child: SectionHeader(title: 'فعالیت‌های اخیر', actionLabel: 'همه', onAction: () => _openAccountTab(4)),
+          ),
+        ),
+        SliverList(
+          delegate: SliverChildBuilderDelegate(
+            (context, i) {
+              final r = activityShown[i];
+              final (label, color) = activityMeta(r);
+              final fg = _readableOnTint(color);
+              return InkWell(
+                onTap: () => _openAccountTab(4),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                  child: Row(
+                    children: [
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(10),
+                        child: (r.listingImage != null && r.listingImage!.isNotEmpty)
+                            ? AppImage(imageUrl: r.listingImage!, width: 48, height: 48)
+                            : Container(
+                                width: 48,
+                                height: 48,
+                                color: scheme.surfaceContainerHighest,
+                                child: Icon(Icons.handshake_outlined, size: 20, color: fg),
+                              ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(r.listingTitle ?? 'درخواست اجاره', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600)),
+                            const SizedBox(height: 2),
+                            Text(_requestTime(r.createdAt), style: TextStyle(fontSize: 12.5, color: scheme.onSurfaceVariant)),
+                          ],
+                        ),
+                      ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: color.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(color: color.withValues(alpha: 0.35)),
+                        ),
+                        child: Text(label, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: fg)),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
+            childCount: activityShown.length,
+          ),
+        ),
+      ],
       const SliverToBoxAdapter(child: SizedBox(height: 96)),
     ];
   }
@@ -750,6 +1164,8 @@ class HomeScreenState extends State<HomeScreen> {
     final authUser = auth.user;
     final isOwner = auth.isOwnerMode;
     final dash = context.watch<DashboardProvider>();
+    final chat = context.watch<ChatProvider>();
+    final billing = context.watch<BillingProvider>();
     if (authUser != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         market.initCities(lastSearchCity: authUser.lastSearchCity, profileCity: authUser.city);
@@ -891,7 +1307,7 @@ class HomeScreenState extends State<HomeScreen> {
                   ? RefreshIndicator(
                       onRefresh: _loadOwnerData,
                       child: CustomScrollView(
-                        slivers: _ownerSliverList(dash, scheme),
+                        slivers: _ownerSliverList(dash, scheme, unreadChats: chat.unreadTotal, pendingOrders: billing.pendingOrders.length, adCredits: authUser?.adCredits ?? 0, kycStatus: authUser?.kycStatus),
                       ),
                     )
                   : RefreshIndicator(
