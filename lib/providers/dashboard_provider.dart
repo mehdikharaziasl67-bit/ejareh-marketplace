@@ -90,4 +90,23 @@ class DashboardProvider extends ChangeNotifier {
   int get activeCount => myListings.where((l) => l.status == 'active').length;
   int get pendingCount => myListings.where((l) => l.status == 'pending_review' || l.status == 'pending_payment').length;
   int get rejectedCount => myListings.where((l) => l.status == 'rejected').length;
+
+  /// درآمد هر آگهی: مبلغ کل درخواست‌های دریافتیِ تأییدشده/فعال/تکمیل‌شده به‌ازای آگهی
+  Map<String, int> get incomeByListing {
+    final map = <String, int>{};
+    for (final r in incomeEligibleRequests) {
+      map[r.listingId] = (map[r.listingId] ?? 0) + r.totalPrice!;
+    }
+    return map;
+  }
+
+  /// تعداد درخواست‌های درآمدزای هر آگهی
+  int incomeRequestCountFor(String listingId) =>
+      incomeEligibleRequests.where((r) => r.listingId == listingId).length;
+
+  /// درخواست‌های دریافتیِ ایجادکنندهٔ درآمد (تأییدشده/فعال/تکمیل‌شده با مبلغ کل)
+  List<RentalRequest> get incomeEligibleRequests => incomingRequests
+      .where((r) =>
+          (r.status == 'approved' || r.status == 'active' || r.status == 'completed') && (r.totalPrice ?? 0) > 0)
+      .toList();
 }

@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../../core/auth_guard.dart';
 import '../../core/categories.dart';
+import '../../core/jalali.dart';
 import '../../core/persian_format.dart';
 import '../../core/recent_searches.dart';
 import '../../core/search_city.dart';
@@ -27,6 +28,7 @@ import '../../widgets/loading_skeleton.dart';
 import '../../widgets/role_toggle.dart';
 import '../../widgets/section_header.dart';
 import '../billing/billing_screen.dart';
+import '../dashboard/income_screen.dart';
 import '../listing_detail_screen.dart';
 import '../main_shell.dart';
 import '../notifications_screen.dart';
@@ -445,6 +447,22 @@ class HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  /// برچسب+مقدار سفید روی کارت درآمد گرادیانی (امسال/مجموع کل)
+  Widget _incomeMini(String label, String value) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(label, style: TextStyle(fontSize: 12, color: Colors.white.withValues(alpha: 0.85))),
+        const SizedBox(height: 3),
+        Text(value,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            softWrap: false,
+            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: Colors.white)),
+      ],
+    );
+  }
+
   /// نسخهٔ خوانای یک رنگ روی پس‌زمینهٔ هم‌رنگِ کم‌رنگش: روشن ← تیره‌تر، تیره ← روشن‌تر
   Color _readableOnTint(Color c) {
     final dark = Theme.of(context).brightness == Brightness.dark;
@@ -729,6 +747,7 @@ class HomeScreenState extends State<HomeScreen> {
     final incomeSeries = _income?.series ?? const <IncomeTrendBucket>[];
     final recentIncome = incomeSeries.length > 6 ? incomeSeries.sublist(incomeSeries.length - 6) : incomeSeries;
     final maxIncome = recentIncome.fold<int>(0, (m, b) => b.amount > m ? b.amount : m);
+    final thisYearIncome = incomeForJalaliYear(_income, JalaliDate.fromGregorian(DateTime.now()).year);
     // مجموع سهمیه‌های رایگان ارتقا از متای آگهی‌ها
     var freeQuota = 0;
     for (final l in dash.myListings) {
@@ -763,63 +782,81 @@ class HomeScreenState extends State<HomeScreen> {
         );
 
     return [
-      // کارت درآمد ماه
+      // کارت درآمد ماه (لمس ← صفحهٔ درآمد من: ماهانه/سالانه/هر آگهی)
       SliverToBoxAdapter(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
-          child: Container(
-            padding: const EdgeInsets.all(18),
-            decoration: BoxDecoration(
-              gradient: LinearGradient(colors: [scheme.primary, const Color(0xFF115E59)]),
-              borderRadius: BorderRadius.circular(20),
-              boxShadow: [BoxShadow(color: scheme.primary.withValues(alpha: 0.25), blurRadius: 16, offset: const Offset(0, 6))],
-            ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+          child: InkWell(
+            onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const IncomeScreen())),
+            borderRadius: BorderRadius.circular(20),
+            child: Container(
+              padding: const EdgeInsets.all(18),
+              decoration: BoxDecoration(
+                gradient: LinearGradient(colors: [scheme.primary, const Color(0xFF115E59)]),
+                borderRadius: BorderRadius.circular(20),
+                boxShadow: [BoxShadow(color: scheme.primary.withValues(alpha: 0.25), blurRadius: 16, offset: const Offset(0, 6))],
+              ),
+              child: Column(
+                children: [
+                  Row(
                     children: [
-                      Text('درآمد اجاره این ماه',
-                          style: TextStyle(fontSize: 13.5, color: Colors.white.withValues(alpha: 0.9))),
-                      const SizedBox(height: 8),
-                      Text(_income == null ? '…' : formatToman(_income!.thisMonthAmount),
-                          style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w800, color: Colors.white)),
-                      if (_income?.growthPercent != null) ...[
-                        const SizedBox(height: 4),
-                        Text(
-                          '${_income!.growthPercent! >= 0 ? '▲' : '▼'} ${formatPercent(_income!.growthPercent!.abs())} نسبت به ماه قبل',
-                          style: TextStyle(fontSize: 12, color: Colors.white.withValues(alpha: 0.85)),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text('درآمد اجاره این ماه',
+                                style: TextStyle(fontSize: 13.5, color: Colors.white.withValues(alpha: 0.9))),
+                            const SizedBox(height: 8),
+                            Text(_income == null ? '…' : formatToman(_income!.thisMonthAmount),
+                                style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w800, color: Colors.white)),
+                            if (_income?.growthPercent != null) ...[
+                              const SizedBox(height: 4),
+                              Text(
+                                '${_income!.growthPercent! >= 0 ? '▲' : '▼'} ${formatPercent(_income!.growthPercent!.abs())} نسبت به ماه قبل',
+                                style: TextStyle(fontSize: 12, color: Colors.white.withValues(alpha: 0.85)),
+                              ),
+                            ],
+                          ],
                         ),
-                      ],
+                      ),
+                      const SizedBox(width: 12),
+                      SizedBox(
+                        height: 44,
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            for (final b in recentIncome)
+                              Container(
+                                width: 7,
+                                height: b.amount == 0 ? 6.0 : 6 + 34 * b.amount / maxIncome,
+                                margin: const EdgeInsets.only(left: 4),
+                                decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.45), borderRadius: BorderRadius.circular(3)),
+                              ),
+                            if (recentIncome.isEmpty)
+                              for (final h in [10.0, 16.0, 12.0, 20.0])
+                                Container(
+                                  width: 7,
+                                  height: h,
+                                  margin: const EdgeInsets.only(left: 4),
+                                  decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.35), borderRadius: BorderRadius.circular(3)),
+                                ),
+                          ],
+                        ),
+                      ),
                     ],
                   ),
-                ),
-                const SizedBox(width: 12),
-                SizedBox(
-                  height: 44,
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.end,
+                  const SizedBox(height: 14),
+                  Container(height: 1, color: Colors.white.withValues(alpha: 0.25)),
+                  const SizedBox(height: 12),
+                  Row(
                     children: [
-                      for (final b in recentIncome)
-                        Container(
-                          width: 7,
-                          height: b.amount == 0 ? 6.0 : 6 + 34 * b.amount / maxIncome,
-                          margin: const EdgeInsets.only(left: 4),
-                          decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.45), borderRadius: BorderRadius.circular(3)),
-                        ),
-                      if (recentIncome.isEmpty)
-                        for (final h in [10.0, 16.0, 12.0, 20.0])
-                          Container(
-                            width: 7,
-                            height: h,
-                            margin: const EdgeInsets.only(left: 4),
-                            decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.35), borderRadius: BorderRadius.circular(3)),
-                          ),
+                      Expanded(child: _incomeMini('امسال', _income == null ? '…' : formatToman(thisYearIncome))),
+                      const SizedBox(width: 10),
+                      Expanded(child: _incomeMini('مجموع کل', _income == null ? '…' : formatToman(_income!.totalAllTime))),
                     ],
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),

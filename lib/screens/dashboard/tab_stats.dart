@@ -2,11 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../api/ejareh_api.dart';
+import '../../core/jalali.dart';
 import '../../core/persian_format.dart';
+import '../../providers/dashboard_provider.dart';
 import '../../models/listing.dart';
 import '../../models/listing_stats.dart';
 import '../../widgets/app_image.dart';
 import '../../widgets/error_view.dart';
+import '../../widgets/income_trend_chart.dart';
 import '../../widgets/loading_skeleton.dart';
 import '../../widgets/rating_stars.dart';
 
@@ -60,6 +63,7 @@ class _TabStatsState extends State<TabStats> {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final dash = context.watch<DashboardProvider>();
     if (_loading) return const LoadingSkeleton(count: 4, height: 150);
     if (_error != null) return ErrorView(message: _error!, onRetry: _load);
 
@@ -97,7 +101,7 @@ class _TabStatsState extends State<TabStats> {
               ),
             )
           else
-            ..._items.map((item) => _StatsCard(item: item)),
+            ..._items.map((item) => _StatsCard(item: item, income: dash.incomeByListing[item.id] ?? 0)),
         ],
       ),
     );
@@ -129,7 +133,10 @@ class _TabStatsState extends State<TabStats> {
 
 class _StatsCard extends StatelessWidget {
   final MyListingStatsItem item;
-  const _StatsCard({required this.item});
+
+  /// درآمد این آگهی از درخواست‌های تأییدشده/فعال/تکمیل‌شده (تومان)
+  final int income;
+  const _StatsCard({required this.item, this.income = 0});
 
   @override
   Widget build(BuildContext context) {
@@ -236,6 +243,21 @@ class _StatsCard extends StatelessWidget {
                     hint: 'درخواست از هر بازدید'),
               ],
             ),
+            if (income > 0) ...[
+              const SizedBox(height: 10),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                decoration: BoxDecoration(color: scheme.primary.withValues(alpha: 0.08), borderRadius: BorderRadius.circular(10)),
+                child: Row(
+                  children: [
+                    Icon(Icons.payments_outlined, size: 16, color: scheme.primary),
+                    const SizedBox(width: 6),
+                    Expanded(child: Text('درآمد از درخواست‌های تأییدشده', style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant))),
+                    Text(formatToman(income), style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: scheme.primary)),
+                  ],
+                ),
+              ),
+            ],
             if (item.dailySeries.isNotEmpty) ...[
               const SizedBox(height: 14),
               Text('روند بازدید ۷ روز اخیر',
@@ -300,21 +322,6 @@ class _IncomeCard extends StatelessWidget {
   final MyIncomeTrend income;
   const _IncomeCard({required this.income});
 
-  static const _monthShort = [
-    'فروردین', 'اردیبهشت', 'خرداد', 'تیر', 'مرداد', 'شهریور',
-    'مهر', 'آبان', 'آذر', 'دی', 'بهمن', 'اسفند',
-  ];
-
-  String _monthLabel(IncomeTrendBucket b) {
-    final parts = b.key.split('-');
-    final m = parts.length == 2 ? int.tryParse(parts[1]) : null;
-    if (m != null && m >= 1 && m <= 12) {
-      final full = _monthShort[m - 1];
-      return full.length > 4 ? full.substring(0, 3) : full;
-    }
-    return b.label.length > 4 ? b.label.substring(0, 3) : b.label;
-  }
-
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
@@ -364,6 +371,11 @@ class _IncomeCard extends StatelessWidget {
               'این ماه: ${formatToman(income.thisMonthAmount)}',
               style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600),
             ),
+            const SizedBox(height: 2),
+            Text(
+              'امسال: ${formatToman(incomeForJalaliYear(income, JalaliDate.fromGregorian(DateTime.now()).year))}',
+              style: TextStyle(fontSize: 14.5, color: scheme.onSurfaceVariant),
+            ),
             const SizedBox(height: 12),
             if (income.series.isEmpty || income.totalAllTime == 0)
               Text(
@@ -371,48 +383,7 @@ class _IncomeCard extends StatelessWidget {
                 style: TextStyle(fontSize: 14, color: scheme.onSurfaceVariant, height: 1.8),
               )
             else
-              SizedBox(
-                height: 104,
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: income.series.map((b) {
-                    final maxAmount = income.series.fold<int>(0, (m, x) => x.amount > m ? x.amount : m);
-                    final frac = maxAmount == 0 ? 0.0 : b.amount / maxAmount;
-                    final barH = b.amount == 0 ? 3.0 : 6 + frac * 52;
-                    final isThisMonth = income.series.isNotEmpty && identical(b, income.series.last);
-                    return Expanded(
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.end,
-                        children: [
-                          if (b.amount > 0 && (b.amount == maxAmount || isThisMonth))
-                            Text(
-                              toPersianDigits((b.amount / 1000).round().toString()),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600, color: scheme.onSurfaceVariant),
-                            ),
-                          if (b.amount > 0 && (b.amount == maxAmount || isThisMonth)) const SizedBox(height: 2),
-                          Container(
-                            height: barH,
-                            margin: const EdgeInsets.symmetric(horizontal: 2),
-                            decoration: BoxDecoration(
-                              color: isThisMonth ? scheme.primary : scheme.primary.withValues(alpha: 0.45),
-                              borderRadius: const BorderRadius.vertical(top: Radius.circular(4)),
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            _monthLabel(b),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(fontSize: 10.5, color: scheme.onSurfaceVariant),
-                          ),
-                        ],
-                      ),
-                    );
-                  }).toList(),
-                ),
-              ),
+              IncomeTrendChart(series: income.series),
           ],
         ),
       ),

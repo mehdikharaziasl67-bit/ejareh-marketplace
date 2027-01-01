@@ -147,3 +147,7 @@ class MyListingStatsPayload {
     );
   }
 }
+
+/// مجموع درآمد یک سال شمسی از سری ماهانه (کلید هر باکت مثل «1404-02» است)
+int incomeForJalaliYear(MyIncomeTrend? income, int jalaliYear) =>
+    income?.series.where((b) => b.key.startsWith('$jalaliYear-')).fold(0, (sum, b) => sum + b.amount) ?? 0;
