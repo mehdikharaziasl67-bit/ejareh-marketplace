@@ -32,11 +32,8 @@ class RoleToggle extends StatelessWidget {
               padding: const EdgeInsets.symmetric(vertical: 9),
               alignment: Alignment.center,
               decoration: BoxDecoration(
-                color: active ? Colors.white : Colors.transparent,
+                color: active ? scheme.primaryContainer : Colors.transparent,
                 borderRadius: BorderRadius.circular(999),
-                boxShadow: active
-                    ? [BoxShadow(color: Colors.black.withValues(alpha: 0.08), blurRadius: 6, offset: const Offset(0, 2))]
-                    : null,
               ),
               child: Text(label,
                   style: TextStyle(

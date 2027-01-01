@@ -386,18 +386,28 @@ class HomeScreenState extends State<HomeScreen> {
   }
 
 
-  Widget _ownerStat(String value, String label) {
+  Widget _ownerStat(String value, String label, IconData icon) {
     final scheme = Theme.of(context).colorScheme;
     return Expanded(
       child: Container(
         padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 6),
         decoration: BoxDecoration(
-            color: scheme.surfaceContainerHighest.withValues(alpha: 0.5), borderRadius: BorderRadius.circular(16)),
+          color: scheme.surface,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.6)),
+        ),
         child: Column(
           children: [
-            Text(value, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: scheme.primary)),
-            const SizedBox(height: 4),
-            Text(label, style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
+            Container(
+              width: 36,
+              height: 36,
+              decoration: BoxDecoration(shape: BoxShape.circle, color: scheme.primary.withValues(alpha: 0.10)),
+              child: Icon(icon, size: 18, color: scheme.primary),
+            ),
+            const SizedBox(height: 8),
+            Text(value, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: scheme.onSurface)),
+            const SizedBox(height: 2),
+            Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
           ],
         ),
       ),
@@ -441,52 +451,75 @@ class HomeScreenState extends State<HomeScreen> {
     final who = (r.renterName != null && r.renterName!.trim().isNotEmpty)
         ? r.renterName!
         : ((r.counterpartyName != null && r.counterpartyName!.trim().isNotEmpty) ? r.counterpartyName! : 'درخواست‌کننده');
+    final time = _requestTime(r.createdAt);
+    final days = r.days;
+    final duration = (days != null && days > 0)
+        ? (days >= 30 && days % 30 == 0
+            ? '، به مدت ${toPersianDigits((days ~/ 30).toString())} ماه'
+            : '، به مدت ${toPersianDigits(days.toString())} روز')
+        : '';
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
       child: Container(
-        padding: const EdgeInsets.all(14),
-        decoration:
-            BoxDecoration(border: Border.all(color: scheme.outlineVariant), borderRadius: BorderRadius.circular(16)),
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: scheme.surface,
+          border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.7)),
+          borderRadius: BorderRadius.circular(18),
+        ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
               children: [
-                Expanded(child: Text(who, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700))),
-                Text(_requestTime(r.createdAt), style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
+                Expanded(child: Text(who, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700))),
+                if (time.isNotEmpty) ...[
+                  const SizedBox(width: 8),
+                  Icon(Icons.schedule_outlined, size: 13, color: scheme.onSurfaceVariant),
+                  const SizedBox(width: 3),
+                  Text(time, style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
+                ],
               ],
             ),
-            const SizedBox(height: 4),
-            Text('درخواست اجاره «${r.listingTitle ?? 'آگهی'}»',
-                style: TextStyle(fontSize: 13.5, color: scheme.onSurfaceVariant)),
+            const SizedBox(height: 5),
+            Text('درخواست اجاره «${r.listingTitle ?? 'آگهی'}»$duration',
+                style: TextStyle(fontSize: 13.5, height: 1.7, color: scheme.onSurfaceVariant)),
             if (r.totalPrice != null && r.totalPrice! > 0) ...[
-              const SizedBox(height: 2),
-              Text('مبلغ: ${formatToman(r.totalPrice)}', style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant)),
+              const SizedBox(height: 3),
+              Row(
+                children: [
+                  Icon(Icons.payments_outlined, size: 14, color: scheme.onSurfaceVariant),
+                  const SizedBox(width: 4),
+                  Text('مبلغ کل: ${formatToman(r.totalPrice)}', style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant)),
+                ],
+              ),
             ],
-            const SizedBox(height: 10),
+            const SizedBox(height: 12),
             Row(
               children: [
                 Expanded(
-                  child: OutlinedButton(
+                  child: FilledButton.icon(
                     onPressed: () => dash.updateRequestStatus(r.id, 'approved'),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: scheme.primary,
-                      side: BorderSide(color: scheme.primary),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(0, 44),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
                     ),
-                    child: const Text('تأیید درخواست'),
+                    icon: const Icon(Icons.check_rounded, size: 17),
+                    label: const Text('تأیید درخواست', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
                   ),
                 ),
-                const SizedBox(width: 8),
+                const SizedBox(width: 10),
                 Expanded(
-                  child: OutlinedButton(
+                  child: OutlinedButton.icon(
                     onPressed: () => widget.onOpenTab?.call(4),
                     style: OutlinedButton.styleFrom(
+                      minimumSize: const Size(0, 44),
                       foregroundColor: scheme.onSurface,
                       side: BorderSide(color: scheme.outlineVariant),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
                     ),
-                    child: const Text('گفتگو'),
+                    icon: const Icon(Icons.chat_bubble_outline_rounded, size: 16),
+                    label: const Text('گفتگو', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
                   ),
                 ),
               ],
@@ -496,6 +529,7 @@ class HomeScreenState extends State<HomeScreen> {
       ),
     );
   }
+
 
   Widget _ownerListingRow(Listing l, ColorScheme scheme) {
     final cover = l.images.isNotEmpty ? l.images.first : null;
@@ -515,36 +549,61 @@ class HomeScreenState extends State<HomeScreen> {
                     children: [
                       Expanded(
                           child: Text(l.title,
-                              maxLines: 1,
+                              maxLines: 2,
                               overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700))),
+                              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, height: 1.5))),
+                      const SizedBox(width: 8),
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
                         decoration: BoxDecoration(
-                            color: stColor.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(999)),
-                        child: Text(_statusLabel(l.status),
+                            color: stColor.withValues(alpha: 0.12),
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(color: stColor.withValues(alpha: 0.35))),
+                        child: Text(_statusLabel(l.status), maxLines: 1, overflow: TextOverflow.ellipsis, softWrap: false,
                             style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: stColor)),
                       ),
                     ],
                   ),
-                  const SizedBox(height: 5),
-                  Text(
-                      '${toPersianDigits(l.views.toString())} بازدید${l.ownerRating > 0 ? ' • ${toPersianDigits(l.ownerRating.toStringAsFixed(1)).replaceAll('.', '٫')} امتیاز' : ''}',
-                      style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant)),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.visibility_outlined, size: 14, color: scheme.onSurfaceVariant),
+                          const SizedBox(width: 4),
+                          Text('${toPersianDigits(l.views.toString())} بازدید', style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant)),
+                        ],
+                      ),
+                      if (l.ownerRating > 0)
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(Icons.star_rounded, size: 14, color: Color(0xFFF59E0B)),
+                            const SizedBox(width: 4),
+                            Text('${toPersianDigits(l.ownerRating.toStringAsFixed(1)).replaceAll('.', '٫')} امتیاز مالک',
+                                style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant)),
+                          ],
+                        ),
+                    ],
+                  ),
                   const SizedBox(height: 4),
                   Text(_ownerPriceText(l),
-                      style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: scheme.primary)),
+                      style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: scheme.primary)),
                 ],
               ),
             ),
             const SizedBox(width: 12),
             ClipRRect(
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(16),
               child: SizedBox(
-                width: 96,
-                height: 96,
+                width: 92,
+                height: 92,
                 child: cover != null && cover.isNotEmpty
-                    ? AppImage(imageUrl: cover, width: 96, height: 96, fit: BoxFit.cover)
+                    ? AppImage(imageUrl: cover, width: 92, height: 92, fit: BoxFit.cover)
                     : Container(
                         color: scheme.surfaceContainerHighest,
                         child: Icon(Icons.image_outlined, color: scheme.onSurfaceVariant, size: 26)),
@@ -555,6 +614,7 @@ class HomeScreenState extends State<HomeScreen> {
       ),
     );
   }
+
 
   /// محتوای صفحه اصلی مالک: درآمد، آمار، درخواست‌های جدید، آگهی‌های فعال من
   List<Widget> _ownerSliverList(DashboardProvider dash, ColorScheme scheme) {
@@ -589,15 +649,38 @@ class HomeScreenState extends State<HomeScreen> {
             decoration: BoxDecoration(
               gradient: LinearGradient(colors: [scheme.primary, const Color(0xFF115E59)]),
               borderRadius: BorderRadius.circular(20),
+              boxShadow: [BoxShadow(color: scheme.primary.withValues(alpha: 0.25), blurRadius: 16, offset: const Offset(0, 6))],
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+            child: Row(
               children: [
-                Text('درآمد اجاره این ماه',
-                    style: TextStyle(fontSize: 13, color: Colors.white.withValues(alpha: 0.85))),
-                const SizedBox(height: 6),
-                Text(_monthIncome == null ? '…' : formatToman(_monthIncome),
-                    style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800, color: Colors.white)),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('درآمد اجاره این ماه',
+                          style: TextStyle(fontSize: 13.5, color: Colors.white.withValues(alpha: 0.9))),
+                      const SizedBox(height: 8),
+                      Text(_monthIncome == null ? '…' : formatToman(_monthIncome),
+                          style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w800, color: Colors.white)),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 12),
+                SizedBox(
+                  height: 40,
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      for (final h in [14.0, 24.0, 18.0, 34.0])
+                        Container(
+                          width: 6,
+                          height: h,
+                          margin: const EdgeInsets.only(left: 4),
+                          decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.45), borderRadius: BorderRadius.circular(3)),
+                        ),
+                    ],
+                  ),
+                ),
               ],
             ),
           ),
@@ -609,11 +692,11 @@ class HomeScreenState extends State<HomeScreen> {
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
           child: Row(
             children: [
-              _ownerStat(toPersianDigits(totalViews.toString()), 'بازدید آگهی‌ها'),
+              _ownerStat(toPersianDigits(totalViews.toString()), 'بازدید آگهی‌ها', Icons.visibility_outlined),
               const SizedBox(width: 10),
-              _ownerStat(toPersianDigits(newRequests.length.toString()), 'درخواست جدید'),
+              _ownerStat(toPersianDigits(newRequests.length.toString()), 'درخواست جدید', Icons.star_rounded),
               const SizedBox(width: 10),
-              _ownerStat(toPersianDigits(dash.activeCount.toString()), 'آگهی فعال'),
+              _ownerStat(toPersianDigits(dash.activeCount.toString()), 'آگهی فعال', Icons.shield_outlined),
             ],
           ),
         ),
