@@ -8,6 +8,7 @@ import '../../core/persian_format.dart';
 import '../../providers/auth_provider.dart';
 import '../../widgets/active_sessions_card.dart';
 import '../../widgets/confirm_dialog.dart';
+import '../../widgets/role_toggle.dart';
 import '../../widgets/section_header.dart';
 import '../legal/guide_screen.dart';
 import '../legal/privacy_policy_screen.dart';
@@ -25,7 +26,6 @@ class _TabProfileState extends State<TabProfile> {
   late final TextEditingController _nationalCode;
   late final TextEditingController _cardLast4;
   String? _city;
-  String? _role;
   bool _smsOptIn = true;
   bool _saving = false;
   bool _kycSaving = false;
@@ -39,7 +39,6 @@ class _TabProfileState extends State<TabProfile> {
     _fullName = TextEditingController(text: user?.fullName ?? '');
     _email = TextEditingController(text: user?.email ?? '');
     _city = user?.city;
-    _role = (user?.role == 'owner' || user?.role == 'renter') ? user!.role : 'renter';
     _smsOptIn = user?.smsOptIn ?? true;
     _nationalCode = TextEditingController();
     _cardLast4 = TextEditingController();
@@ -61,7 +60,6 @@ class _TabProfileState extends State<TabProfile> {
             fullName: _fullName.text.trim(),
             city: _city,
             email: _email.text.trim().isEmpty ? null : _email.text.trim(),
-            role: _role,
             smsOptIn: _smsOptIn,
           );
       if (mounted) setState(() => _message = 'پروفایل ذخیره شد.');
@@ -125,16 +123,9 @@ class _TabProfileState extends State<TabProfile> {
           onChanged: (v) => setState(() => _city = v),
         ),
         const SizedBox(height: 10),
-        DropdownButtonFormField<String>(
-          initialValue: _role,
-          isExpanded: true,
-          decoration: const InputDecoration(labelText: 'نقش شما در اجاره'),
-          items: const [
-            DropdownMenuItem(value: 'renter', child: Text('اجاره‌گیرنده')),
-            DropdownMenuItem(value: 'owner', child: Text('مالک / اجاره‌دهنده')),
-          ],
-          onChanged: (v) => setState(() => _role = v),
-        ),
+        const Text('نقش شما در اجاره', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+        const SizedBox(height: 6),
+        const RoleToggle(),
         const SizedBox(height: 6),
         SwitchListTile(
           contentPadding: EdgeInsets.zero,

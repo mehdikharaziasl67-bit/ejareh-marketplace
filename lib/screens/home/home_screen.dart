@@ -20,6 +20,7 @@ import '../../widgets/error_view.dart';
 import '../../widgets/listing_card.dart';
 import '../../widgets/listing_row.dart';
 import '../../widgets/loading_skeleton.dart';
+import '../../widgets/role_toggle.dart';
 import '../../widgets/section_header.dart';
 import '../listing_detail_screen.dart';
 import '../notifications_screen.dart';
@@ -42,6 +43,8 @@ class HomeScreenState extends State<HomeScreen> {
   bool _hasQuery = false;
   bool _showAll = false;
   int? _monthIncome;
+  late final AuthProvider _auth;
+  bool? _lastOwnerMode;
   bool _filterScrollDown = false;
   double _filterAccum = 0;
   double _lastScrollPixels = 0;
@@ -52,6 +55,9 @@ class HomeScreenState extends State<HomeScreen> {
     super.initState();
     _queryController.addListener(_onQueryTextChanged);
     _scrollController.addListener(_onScrollForFilter);
+    _auth = context.read<AuthProvider>();
+    _lastOwnerMode = _auth.isOwnerMode;
+    _auth.addListener(_onAuthRoleChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && context.read<AuthProvider>().isOwnerMode) _loadOwnerData();
     });
@@ -74,6 +80,7 @@ class HomeScreenState extends State<HomeScreen> {
 
   @override
   void dispose() {
+    _auth.removeListener(_onAuthRoleChanged);
     _queryController.removeListener(_onQueryTextChanged);
     _scrollController.removeListener(_onScrollForFilter);
     _queryController.dispose();
@@ -233,16 +240,15 @@ class HomeScreenState extends State<HomeScreen> {
   }
 
 
-  Future<void> _setRoleMode(AuthProvider auth, bool owner) async {
-    if (owner == auth.isOwnerMode) return;
-    if (owner && !auth.isAuthenticated) {
-      // حالت اجاره‌دهنده بخش شخصی است: مهمان اول وارد می‌شود
-      if (!await requireAuth(context)) return;
-    }
+
+  void _onAuthRoleChanged() {
     if (!mounted) return;
-    await auth.setOwnerMode(owner);
-    if (owner) _loadOwnerData();
-    _scrollToTop();
+    final owner = _auth.isOwnerMode;
+    if (_lastOwnerMode != null && owner != _lastOwnerMode) {
+      if (owner) _loadOwnerData();
+      _scrollToTop();
+    }
+    _lastOwnerMode = owner;
   }
 
   Future<void> _loadOwnerData() async {
@@ -263,44 +269,6 @@ class HomeScreenState extends State<HomeScreen> {
     widget.onOpenTab?.call(5);
   }
 
-  Widget _roleToggle(AuthProvider auth, ColorScheme scheme) {
-    final owner = auth.isOwnerMode;
-    Widget opt(String label, bool active, VoidCallback onTap) => Expanded(
-          child: InkWell(
-            borderRadius: BorderRadius.circular(999),
-            onTap: onTap,
-            child: Container(
-              padding: const EdgeInsets.symmetric(vertical: 9),
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: active ? Colors.white : Colors.transparent,
-                borderRadius: BorderRadius.circular(999),
-                boxShadow: active
-                    ? [BoxShadow(color: Colors.black.withValues(alpha: 0.08), blurRadius: 6, offset: const Offset(0, 2))]
-                    : null,
-              ),
-              child: Text(label,
-                  style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: active ? FontWeight.w700 : FontWeight.w500,
-                      color: active ? scheme.primary : scheme.onSurfaceVariant)),
-            ),
-          ),
-        );
-    return Material(
-      color: scheme.surfaceContainerHighest,
-      borderRadius: BorderRadius.circular(999),
-      child: Padding(
-        padding: const EdgeInsets.all(4),
-        child: Row(
-          children: [
-            opt('اجاره‌گیرنده', !owner, () => _setRoleMode(auth, false)),
-            opt('اجاره‌دهنده', owner, () => _setRoleMode(auth, true)),
-          ],
-        ),
-      ),
-    );
-  }
 
   Widget _ownerStat(String value, String label) {
     final scheme = Theme.of(context).colorScheme;
@@ -643,7 +611,7 @@ class HomeScreenState extends State<HomeScreen> {
                     ),
                   ),
                   const SizedBox(width: 10),
-                  Expanded(child: _roleToggle(auth, scheme)),
+                  const Expanded(child: RoleToggle()),
                   const SizedBox(width: 10),
                   Material(
                     color: scheme.surfaceContainerHighest,
