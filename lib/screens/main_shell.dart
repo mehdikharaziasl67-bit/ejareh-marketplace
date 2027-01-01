@@ -161,15 +161,15 @@ class _MainShellState extends State<MainShell> {
             AnimatedContainer(
               duration: const Duration(milliseconds: 220),
               curve: Curves.easeInOut,
-              width: _compact ? 38 : 42,
-              height: _compact ? 38 : 42,
+              width: 38,
+              height: 38,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
                 color: scheme.surface,
                 border: Border.all(color: scheme.primary, width: 2),
                 boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.08), blurRadius: 6, offset: const Offset(0, 2))],
               ),
-              child: Icon(Icons.add_rounded, color: scheme.primary, size: _compact ? 22 : 24),
+              child: Icon(Icons.add_rounded, color: scheme.primary, size: 24),
             ),
             AnimatedSize(
               duration: const Duration(milliseconds: 220),
@@ -178,7 +178,7 @@ class _MainShellState extends State<MainShell> {
               child: _compact
                   ? const SizedBox.shrink()
                   : Padding(
-                      padding: const EdgeInsets.only(top: 3),
+                      padding: const EdgeInsets.only(top: 2),
                       child: Text('ثبت آگهی', maxLines: 1, softWrap: false, style: TextStyle(fontSize: 12, height: 1.3, color: scheme.primary, fontWeight: FontWeight.w600)),
                     ),
             ),
