@@ -29,6 +29,22 @@ class _TabOverviewState extends State<TabOverview> {
     });
   }
 
+  /// ثبت آگهی: ابتدا کاربر وارد پنل اجاره‌دهنده می‌شود (نقش در پروفایل ذخیره و
+  /// نوبار/خانه مالک نمایش داده می‌شود) و سپس صفحه ثبت آگهی باز می‌شود.
+  Future<void> _openCreateListing() async {
+    if (!await requireAuth(context)) return;
+    if (!mounted) return;
+    final auth = context.read<AuthProvider>();
+    if (!auth.isOwnerMode) await auth.setOwnerMode(true);
+    if (!mounted) return;
+    final created = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(builder: (_) => const WizardScreen(), fullscreenDialog: true),
+    );
+    if (created == true && mounted) {
+      await context.read<DashboardProvider>().load(myUserId: context.read<AuthProvider>().user?.id);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
@@ -65,6 +81,18 @@ class _TabOverviewState extends State<TabOverview> {
           ),
           const SizedBox(height: 16),
 
+          // ---------- ثبت آگهی: ورود به پنل اجاره‌دهنده و بازکردن صفحه ثبت ----------
+          FilledButton.icon(
+            onPressed: _openCreateListing,
+            icon: const Icon(Icons.add_rounded),
+            label: const Text('ثبت آگهی جدید'),
+            style: FilledButton.styleFrom(
+              minimumSize: const Size.fromHeight(52),
+              textStyle: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700),
+            ),
+          ),
+          const SizedBox(height: 16),
+
           // ---------- دعوت به احراز هویت ----------
           if (kyc != 'verified')
             Card(
@@ -93,11 +121,7 @@ class _TabOverviewState extends State<TabOverview> {
           const SectionHeader(title: 'میانبرها'),
           Row(
             children: [
-              Expanded(child: _Shortcut(icon: Icons.add_circle_outline, label: 'ثبت آگهی جدید', onTap: () async {
-                if (!await requireAuth(context)) return;
-                if (!context.mounted) return;
-                Navigator.of(context).push(MaterialPageRoute(builder: (_) => const WizardScreen(), fullscreenDialog: true));
-              })),
+              Expanded(child: _Shortcut(icon: Icons.add_circle_outline, label: 'ثبت آگهی جدید', onTap: _openCreateListing)),
               const SizedBox(width: 10),
               Expanded(child: _Shortcut(icon: Icons.receipt_long_outlined, label: 'پرداخت فاکتورها', onTap: () => DefaultTabController.of(context).animateTo(5))),
               const SizedBox(width: 10),

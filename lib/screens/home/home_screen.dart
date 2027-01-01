@@ -262,6 +262,7 @@ class HomeScreenState extends State<HomeScreen> {
     } catch (_) {/* کارت درآمد با «۰ تومان» می‌ماند */}
   }
 
+  // آواتار هدر تنها ورودی حساب کاربری است (حساب من از نوبار حذف شده است)
   Future<void> _openProfileTab() async {
     final auth = context.read<AuthProvider>();
     if (!auth.isAuthenticated && !await requireAuth(context)) return;
@@ -590,7 +591,7 @@ class HomeScreenState extends State<HomeScreen> {
       body: SafeArea(
         child: Column(
           children: [
-            // ---------- هدر: آواتار + سوییچ نقش + اعلان ----------
+            // ---------- هدر: آواتار (حساب کاربری) + سوییچ نقش + اعلان ----------
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
               child: Row(

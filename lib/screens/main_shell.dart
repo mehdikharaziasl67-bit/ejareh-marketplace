@@ -36,6 +36,7 @@ class _MainShellState extends State<MainShell> {
 
   // صفحه جستجو با صفحه اصلی یکی است: تب جستجو همان خانه را با فوکوس روی فیلد سرچ نشان می‌دهد
   // صفحات تب‌ها بر اساس نقش: اجاره‌گیرنده ← برای شما / اجاره‌دهنده ← آگهی‌های من و درخواست‌ها
+  // حساب کاربری (DashboardScreen، ایندکس ۵) در نوبار نیست و فقط از آواتار هدر خانه باز می‌شود
   List<Widget> _tabs(bool owner) => [
         HomeScreen(
             key: _homeKey,
@@ -51,6 +52,10 @@ class _MainShellState extends State<MainShell> {
 
   Future<void> _openWizard() async {
     if (!await requireAuth(context)) return;
+    if (!mounted) return;
+    final auth = context.read<AuthProvider>();
+    if (!auth.isOwnerMode) await auth.setOwnerMode(true);
+    if (!mounted) return;
     final created = await Navigator.of(context).push<bool>(
       MaterialPageRoute(builder: (_) => const WizardScreen(), fullscreenDialog: true),
     );
@@ -130,12 +135,10 @@ class _MainShellState extends State<MainShell> {
                     Expanded(child: _centerCta(scheme)),
                     _navItem(3, Icons.fact_check_outlined, Icons.fact_check_rounded, 'درخواست‌ها', scheme, badge: pendingRequests),
                     _navItem(4, Icons.chat_bubble_outline_rounded, Icons.chat_bubble_rounded, 'پیام‌ها', scheme, badge: unread, weight: 2),
-                    _navItem(5, Icons.person_outline_rounded, Icons.person_rounded, 'حساب من', scheme),
                   ] else ...[
                     _navItem(1, Icons.auto_awesome_outlined, Icons.auto_awesome, 'برای شما', scheme),
                     _navItem(2, Icons.search_outlined, Icons.search_rounded, 'جستجو', scheme, weight: 2),
                     _navItem(4, Icons.chat_bubble_outline_rounded, Icons.chat_bubble_rounded, 'پیام‌ها', scheme, badge: unread, weight: 2),
-                    _navItem(5, Icons.person_outline_rounded, Icons.person_rounded, 'حساب من', scheme),
                   ],
                 ],
               ),
@@ -181,8 +184,8 @@ class _MainShellState extends State<MainShell> {
       flex: weight,
       child: InkWell(
         onTap: () async {
-          // پیام‌ها و حساب من شخصی‌اند: مهمان به صفحه ورود می‌رود
-          if ((index == 4 || index == 5) && !await requireAuth(context)) return;
+          // پیام‌ها شخصی است: مهمان به صفحه ورود می‌رود (حساب من در نوبار نیست؛ از آواتار هدر خانه باز می‌شود)
+          if (index == 4 && !await requireAuth(context)) return;
           if (!mounted) return;
           if (index == 2) {
             // تب جستجو همان صفحه اصلی است: خانه را نشان بده و روی فیلد جستجو فوکوس کن
