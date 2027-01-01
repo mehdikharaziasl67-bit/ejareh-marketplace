@@ -9,8 +9,11 @@ import '../../providers/dashboard_provider.dart';
 import '../../providers/billing_provider.dart';
 import '../../api/api_exception.dart';
 import '../../api/ejareh_api.dart';
+import '../../widgets/app_image.dart';
+import '../../widgets/avatar_initial.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/loading_skeleton.dart';
+import '../../widgets/verified_badge.dart';
 import '../requests/protocol_screens.dart';
 
 class TabRequests extends StatefulWidget {
@@ -27,14 +30,20 @@ class _TabRequestsState extends State<TabRequests> with SingleTickerProviderStat
   void initState() {
     super.initState();
     _inner = TabController(length: 2, vsync: this);
+    _inner.addListener(_onInnerTabChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       context.read<DashboardProvider>().load(myUserId: context.read<AuthProvider>().user?.id);
     });
   }
 
+  void _onInnerTabChanged() {
+    if (!_inner.indexIsChanging && mounted) setState(() {});
+  }
+
   @override
   void dispose() {
+    _inner.removeListener(_onInnerTabChanged);
     _inner.dispose();
     super.dispose();
   }
@@ -42,15 +51,57 @@ class _TabRequestsState extends State<TabRequests> with SingleTickerProviderStat
   @override
   Widget build(BuildContext context) {
     final dash = context.watch<DashboardProvider>();
+    final pendingIncoming = dash.incomingRequests.where((r) => r.status == 'pending').length;
+    final scheme = Theme.of(context).colorScheme;
 
     return Column(
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(14, 10, 14, 0),
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text('درخواست‌های اجاره', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800)),
+                    const SizedBox(height: 2),
+                    Text(_inner.index == 0 ? 'درخواست‌های دریافتی از اجاره‌گیرنده‌ها' : 'درخواست‌های ارسالی شما به مالکان',
+                        style: TextStyle(fontSize: 12.5, color: scheme.onSurfaceVariant)),
+                  ],
+                ),
+              ),
+              if (pendingIncoming > 0)
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                  decoration: BoxDecoration(
+                    color: scheme.primary.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(color: scheme.primary.withValues(alpha: 0.35)),
+                  ),
+                  child: Text('${toPersianDigits(pendingIncoming.toString())} در انتظار بررسی',
+                      style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: scheme.primary)),
+                ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 10),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 0),
           child: SegmentedButton<int>(
-            segments: const [
-              ButtonSegment(value: 0, label: Text('دریافتی (مالک)'), icon: Icon(Icons.inbox_outlined, size: 16)),
-              ButtonSegment(value: 1, label: Text('ارسالی (اجاره‌گیرنده)'), icon: Icon(Icons.send_outlined, size: 16)),
+            style: ButtonStyle(
+              side: WidgetStateProperty.resolveWith((states) => BorderSide(
+                  color: states.contains(WidgetState.selected)
+                      ? const Color(0xFF0F766E)
+                      : const Color(0xFFCBD5E1))),
+              backgroundColor: WidgetStateProperty.resolveWith((states) =>
+                  states.contains(WidgetState.selected) ? const Color(0xFF0F766E).withValues(alpha: 0.10) : null),
+              foregroundColor: WidgetStateProperty.resolveWith(
+                  (states) => states.contains(WidgetState.selected) ? const Color(0xFF0F766E) : null),
+            ),
+            segments: [
+              ButtonSegment(value: 0, label: Text('دریافتی (${toPersianDigits(dash.incomingRequests.length.toString())})'), icon: const Icon(Icons.inbox_outlined, size: 16)),
+              ButtonSegment(value: 1, label: Text('ارسالی (${toPersianDigits(dash.outgoingRequests.length.toString())})'), icon: const Icon(Icons.send_outlined, size: 16)),
             ],
             selected: {_inner.index},
             onSelectionChanged: (s) {
@@ -101,33 +152,83 @@ class _RequestList extends StatelessWidget {
       );
     }
     return ListView.separated(
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.all(16),
       itemCount: requests.length,
-      separatorBuilder: (_, __) => const SizedBox(height: 10),
+      separatorBuilder: (_, __) => const SizedBox(height: 12),
       itemBuilder: (context, i) {
         final r = requests[i];
+        final counterparty = (r.counterpartyName?.trim().isNotEmpty == true)
+            ? r.counterpartyName!
+            : (((asOwner ? r.renterName : r.ownerName)?.trim().isNotEmpty == true)
+                ? (asOwner ? r.renterName! : r.ownerName!)
+                : 'کاربر');
+        final statusColor = _statusColor(r.status);
         return Card(
+          margin: EdgeInsets.zero,
+          elevation: 0,
+          clipBehavior: Clip.antiAlias,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+            side: BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.6)),
+          ),
           child: Padding(
-            padding: const EdgeInsets.all(12),
+            padding: const EdgeInsets.all(14),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                // ---------- سربرگ کارت: تصویر آگهی، عنوان، طرف مقابل و وضعیت ----------
                 Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Expanded(child: Text(r.listingTitle ?? 'آگهی', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15))),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(12),
+                      child: (r.listingImage != null && r.listingImage!.isNotEmpty)
+                          ? AppImage(imageUrl: r.listingImage!, width: 56, height: 56)
+                          : AvatarInitial(name: counterparty, radius: 24),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(r.listingTitle ?? 'آگهی', maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15, height: 1.5)),
+                          const SizedBox(height: 3),
+                          Row(
+                            children: [
+                              Flexible(child: Text('${asOwner ? 'اجاره‌گیرنده' : 'مالک'}: $counterparty', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant))),
+                              if (r.counterpartyVerified) ...[const SizedBox(width: 4), const VerifiedBadge(compact: true)],
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                      decoration: BoxDecoration(color: _statusColor(r.status).withValues(alpha: 0.15), borderRadius: BorderRadius.circular(8)),
-                      child: Text(rentalRequestStatusLabel(r.status), style: TextStyle(fontSize: 12, color: _statusColor(r.status), fontWeight: FontWeight.w700)),
+                      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: statusColor.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(color: statusColor.withValues(alpha: 0.35)),
+                      ),
+                      child: Text(rentalRequestStatusLabel(r.status), style: TextStyle(fontSize: 12, color: statusColor, fontWeight: FontWeight.w700)),
                     ),
                   ],
                 ),
-                const SizedBox(height: 6),
-                Row(children: [const Icon(Icons.calendar_today_outlined, size: 13), const SizedBox(width: 4), Text('${_faDate(r.startDate)} تا ${_faDate(r.endDate)}', style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant))]),
-                const SizedBox(height: 3),
-                Row(children: [const Icon(Icons.payments_outlined, size: 13), const SizedBox(width: 4), Text('${formatToman(r.totalPrice)} • ودیعه: ${formatToman(r.deposit)}', style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant))]),
+                const SizedBox(height: 12),
+                Divider(height: 1, color: scheme.outlineVariant.withValues(alpha: 0.6)),
+                const SizedBox(height: 10),
+                // ---------- بازه، مبلغ و تاریخ ثبت ----------
+                _metaRow(context, Icons.calendar_today_outlined,
+                    '${_faDate(r.startDate)} تا ${_faDate(r.endDate)}${r.days != null ? '  •  ${toPersianDigits(r.days.toString())} روز' : ''}'),
+                const SizedBox(height: 8),
+                _metaRow(context, Icons.payments_outlined,
+                    '${formatToman(r.totalPrice)} تومان${r.deposit != null ? '  •  ودیعه: ${formatToman(r.deposit)}' : ''}'),
+                if (r.createdAt != null && r.createdAt!.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  _metaRow(context, Icons.schedule_outlined, 'ثبت درخواست: ${_faDate(r.createdAt)}'),
+                ],
                 if (r.lateFeeAmount != null && r.lateFeeAmount! > 0)
-                  Padding(padding: const EdgeInsets.only(top: 3), child: Text('جریمه دیرکرد: ${formatToman(r.lateFeeAmount)}', style: const TextStyle(fontSize: 12.5, color: Color(0xFFF43F5E)))),
+                  Padding(padding: const EdgeInsets.only(top: 8), child: Text('جریمه دیرکرد: ${formatToman(r.lateFeeAmount)}', style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: Color(0xFFF43F5E)))),
                 // ---------- صورت‌حساب شفاف درخواست ----------
                 if (r.rentalFee != null ||
                     r.appliedCommissionPercent != null ||
@@ -136,13 +237,14 @@ class _RequestList extends StatelessWidget {
                     r.renterCommissionPercent != null ||
                     r.renterCommissionAmount != null ||
                     (asOwner && r.freeMonthlyApprovedLimit != null)) ...[
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 12),
                   Container(
                     width: double.infinity,
-                    padding: const EdgeInsets.all(10),
+                    padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
-                      color: scheme.surfaceContainerHighest.withValues(alpha: 0.5),
-                      borderRadius: BorderRadius.circular(10),
+                      color: scheme.surfaceContainerHighest.withValues(alpha: 0.45),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.5)),
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -173,79 +275,127 @@ class _RequestList extends StatelessWidget {
                     ),
                   ),
                 ],
-                const SizedBox(height: 8),
+                // ---------- اقدام اصلی مالک: تأیید/رد درخواست جدید ----------
+                if (asOwner && r.status == 'pending') ...[
+                  const SizedBox(height: 14),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: FilledButton.icon(
+                          style: FilledButton.styleFrom(minimumSize: const Size(0, 46), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
+                          onPressed: () => _setStatus(context, r, 'approved'),
+                          icon: const Icon(Icons.check_rounded, size: 18),
+                          label: const Text('تأیید درخواست', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(minimumSize: const Size(0, 46), foregroundColor: const Color(0xFFF43F5E), side: const BorderSide(color: Color(0xFFF43F5E)), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
+                          onPressed: () => _setStatus(context, r, 'rejected'),
+                          icon: const Icon(Icons.close_rounded, size: 18),
+                          label: const Text('رد درخواست', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+                // ---------- اقدام اصلی مالک: تأیید/رد تمدید ----------
+                if (asOwner && r.extensionStatus == 'pending') ...[
+                  const SizedBox(height: 14),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: FilledButton.icon(
+                          style: FilledButton.styleFrom(minimumSize: const Size(0, 46), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
+                          onPressed: () => _extensionAction(context, r, 'approve'),
+                          icon: const Icon(Icons.event_repeat_outlined, size: 17),
+                          label: Text('تأیید تمدید${r.extensionRequestedDays != null ? ' (${toPersianDigits(r.extensionRequestedDays.toString())} روز)' : ''}',
+                              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(minimumSize: const Size(0, 46), foregroundColor: const Color(0xFFF43F5E), side: const BorderSide(color: Color(0xFFF43F5E)), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
+                          onPressed: () => _extensionAction(context, r, 'reject'),
+                          icon: const Icon(Icons.close_rounded, size: 18),
+                          label: const Text('رد تمدید', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+                // ---------- هشدار کارمزد در انتظار پرداخت ----------
+                if (asOwner && r.commissionStatus == 'pending_payment') ...[
+                  const SizedBox(height: 12),
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: scheme.error.withValues(alpha: 0.08),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: scheme.error.withValues(alpha: 0.3)),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Icon(Icons.warning_amber_rounded, size: 18, color: scheme.error),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                'کارمزد تأیید اجاره ${formatToman(r.commissionAmount)} در انتظار پرداخت است${r.commissionOrderCode != null && r.commissionOrderCode!.isNotEmpty ? ' (کد سفارش: ${toPersianDigits(r.commissionOrderCode!)})' : ''}؛ پس از پرداخت، درخواست نهایی می‌شود.',
+                                style: TextStyle(fontSize: 13, height: 1.7, fontWeight: FontWeight.w600, color: scheme.error),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                        FilledButton.tonalIcon(
+                          onPressed: () => _openCommissionPayment(context, r),
+                          style: FilledButton.styleFrom(minimumSize: const Size(0, 44), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
+                          icon: const Icon(Icons.payments_outlined, size: 16),
+                          label: const Text('پرداخت کارمزد', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700)),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+                // ---------- اقدامات فرعی ----------
+                const SizedBox(height: 12),
                 Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
+                  spacing: 8,
+                  runSpacing: 8,
                   children: [
                     OutlinedButton.icon(
                       onPressed: () => _openProtocol(context, r, asOwner),
-                      style: OutlinedButton.styleFrom(minimumSize: const Size(0, 40)),
+                      style: OutlinedButton.styleFrom(minimumSize: const Size(0, 42), padding: const EdgeInsets.symmetric(horizontal: 14)),
                       icon: const Icon(Icons.layers_outlined, size: 15),
                       label: const Text('پروتکل ۵ لایه', style: TextStyle(fontSize: 13)),
                     ),
-                    if (asOwner && r.status == 'pending') ...[
-                      FilledButton(
-                        style: FilledButton.styleFrom(minimumSize: const Size(72, 36), padding: const EdgeInsets.symmetric(horizontal: 12)),
-                        onPressed: () => _setStatus(context, r, 'approved'),
-                        child: const Text('تایید', style: TextStyle(fontSize: 13)),
-                      ),
-                      OutlinedButton(
-                        style: OutlinedButton.styleFrom(minimumSize: const Size(64, 36), padding: const EdgeInsets.symmetric(horizontal: 12), foregroundColor: const Color(0xFFF43F5E)),
-                        onPressed: () => _setStatus(context, r, 'rejected'),
-                        child: const Text('رد', style: TextStyle(fontSize: 13)),
-                      ),
-                    ],
                     if (asOwner && r.status == 'approved')
                       FilledButton.tonalIcon(
                         onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => HandoverScreen(request: r))),
-                      style: FilledButton.styleFrom(minimumSize: const Size(0, 40)),
+                        style: FilledButton.styleFrom(minimumSize: const Size(0, 42), padding: const EdgeInsets.symmetric(horizontal: 14)),
                         icon: const Icon(Icons.handshake_outlined, size: 16),
                         label: const Text('تحویل کالا', style: TextStyle(fontSize: 13)),
                       ),
                     if (!asOwner && r.status == 'active')
                       FilledButton.tonalIcon(
                         onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => ReturnScreen(request: r))),
-                      style: FilledButton.styleFrom(minimumSize: const Size(0, 40)),
+                        style: FilledButton.styleFrom(minimumSize: const Size(0, 42), padding: const EdgeInsets.symmetric(horizontal: 14)),
                         icon: const Icon(Icons.assignment_return_outlined, size: 16),
                         label: const Text('ثبت بازگشت', style: TextStyle(fontSize: 13)),
                       ),
                     if (asOwner && r.status == 'active')
                       OutlinedButton.icon(
                         onPressed: () => _remind(context, r),
-                      style: OutlinedButton.styleFrom(minimumSize: const Size(0, 40)),
+                        style: OutlinedButton.styleFrom(minimumSize: const Size(0, 42), padding: const EdgeInsets.symmetric(horizontal: 14)),
                         icon: const Icon(Icons.notification_add_outlined, size: 15),
                         label: const Text('یادآوری', style: TextStyle(fontSize: 13)),
                       ),
-                    if (asOwner && r.commissionStatus == 'pending_payment') ...[
-                      Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 4),
-                        child: Text(
-                          'کارمزد تأیید اجاره ${formatToman(r.commissionAmount)} در انتظار پرداخت است${r.commissionOrderCode != null && r.commissionOrderCode!.isNotEmpty ? ' (کد سفارش: ${toPersianDigits(r.commissionOrderCode!)})' : ''}؛ پس از پرداخت، درخواست نهایی می‌شود.',
-                          style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: scheme.error),
-                        ),
-                      ),
-                      FilledButton.tonalIcon(
-                        onPressed: () => _openCommissionPayment(context, r),
-                      style: FilledButton.styleFrom(minimumSize: const Size(0, 40)),
-                        icon: const Icon(Icons.payments_outlined, size: 15),
-                        label: const Text('پرداخت کارمزد', style: TextStyle(fontSize: 13)),
-                      ),
-                    ],
-                    if (asOwner && r.extensionStatus == 'pending') ...[
-                      FilledButton(
-                        style: FilledButton.styleFrom(minimumSize: const Size(72, 36), padding: const EdgeInsets.symmetric(horizontal: 12)),
-                        onPressed: () => _extensionAction(context, r, 'approve'),
-                        child: Text(
-                            'تأیید تمدید${r.extensionRequestedDays != null ? ' (${toPersianDigits(r.extensionRequestedDays.toString())} روز)' : ''}',
-                            style: const TextStyle(fontSize: 13)),
-                      ),
-                      OutlinedButton(
-                        style: OutlinedButton.styleFrom(minimumSize: const Size(64, 36), padding: const EdgeInsets.symmetric(horizontal: 12), foregroundColor: const Color(0xFFF43F5E)),
-                        onPressed: () => _extensionAction(context, r, 'reject'),
-                        child: const Text('رد تمدید', style: TextStyle(fontSize: 13)),
-                      ),
-                    ],
                     if (!asOwner && r.extensionStatus == 'pending')
                       const Padding(
                         padding: EdgeInsets.symmetric(vertical: 6),
@@ -257,20 +407,20 @@ class _RequestList extends StatelessWidget {
                         r.extensionStatus != 'pending')
                       OutlinedButton.icon(
                         onPressed: () => _extend(context, r),
-                      style: OutlinedButton.styleFrom(minimumSize: const Size(0, 40)),
+                        style: OutlinedButton.styleFrom(minimumSize: const Size(0, 42), padding: const EdgeInsets.symmetric(horizontal: 14)),
                         icon: const Icon(Icons.event_repeat_outlined, size: 15),
                         label: const Text('درخواست تمدید', style: TextStyle(fontSize: 13)),
                       ),
                     if (r.status == 'completed')
                       OutlinedButton.icon(
                         onPressed: () => _rate(context, r, asOwner),
-                      style: OutlinedButton.styleFrom(minimumSize: const Size(0, 40)),
+                        style: OutlinedButton.styleFrom(minimumSize: const Size(0, 42), padding: const EdgeInsets.symmetric(horizontal: 14)),
                         icon: const Icon(Icons.star_rate_rounded, size: 15),
                         label: Text(asOwner ? 'امتیاز به اجاره‌گیرنده' : 'امتیاز به مالک', style: const TextStyle(fontSize: 13)),
                       ),
                     if (!asOwner && r.status == 'approved')
                       OutlinedButton(
-                        style: OutlinedButton.styleFrom(minimumSize: const Size(0, 40), foregroundColor: const Color(0xFFF43F5E)),
+                        style: OutlinedButton.styleFrom(minimumSize: const Size(0, 42), padding: const EdgeInsets.symmetric(horizontal: 14), foregroundColor: const Color(0xFFF43F5E)),
                         onPressed: () => _setStatus(context, r, 'cancelled'),
                         child: const Text('لغو درخواست', style: TextStyle(fontSize: 13)),
                       ),
@@ -281,6 +431,23 @@ class _RequestList extends StatelessWidget {
           ),
         );
       },
+    );
+  }
+
+
+  Widget _metaRow(BuildContext context, IconData icon, String text) {
+    final scheme = Theme.of(context).colorScheme;
+    return Row(
+      children: [
+        Container(
+          width: 28,
+          height: 28,
+          decoration: BoxDecoration(color: scheme.surfaceContainerHighest.withValues(alpha: 0.6), borderRadius: BorderRadius.circular(8)),
+          child: Icon(icon, size: 15, color: scheme.primary),
+        ),
+        const SizedBox(width: 8),
+        Expanded(child: Text(text, style: TextStyle(fontSize: 13.5, color: scheme.onSurfaceVariant, height: 1.6))),
+      ],
     );
   }
 

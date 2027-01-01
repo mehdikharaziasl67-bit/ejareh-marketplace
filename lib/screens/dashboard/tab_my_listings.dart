@@ -13,7 +13,9 @@ import '../../widgets/loading_skeleton.dart';
 import '../billing/billing_screen.dart';
 
 class TabMyListings extends StatelessWidget {
-  const TabMyListings({super.key});
+  /// بازگشت در حالت تب نوبار (به خانه)؛ در داشبورد و صفحه پوش‌شده خودکار انجام می‌شود
+  final VoidCallback? onBack;
+  const TabMyListings({super.key, this.onBack});
 
   Color _statusColor(String status) => switch (status) {
         'active' => const Color(0xFF10B981),
@@ -23,19 +25,51 @@ class TabMyListings extends StatelessWidget {
         _ => const Color(0xFF64748B),
       };
 
+  /// دکمه برگشت: در داشبورد ← نمای کلی، در مسیر پوش‌شده ← صفحه قبل، در تب نوبار ← خانه
+  void _goBack(BuildContext context) {
+    final tabs = DefaultTabController.maybeOf(context);
+    if (tabs != null) {
+      tabs.animateTo(0);
+      return;
+    }
+    if (Navigator.of(context).canPop()) {
+      Navigator.of(context).pop();
+      return;
+    }
+    onBack?.call();
+  }
+
   @override
   Widget build(BuildContext context) {
     final dash = context.watch<DashboardProvider>();
     final auth = context.watch<AuthProvider>();
 
+    final header = Padding(
+      padding: const EdgeInsets.fromLTRB(6, 8, 16, 6),
+      child: Row(
+        children: [
+          IconButton(
+            tooltip: 'بازگشت',
+            onPressed: () => _goBack(context),
+            icon: const Icon(Icons.arrow_back_rounded, matchTextDirection: true),
+          ),
+          const SizedBox(width: 2),
+          const Text('آگهی‌های من', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+          const SizedBox(width: 8),
+          Text('${toPersianDigits(dash.myListings.length.toString())} آگهی', style: TextStyle(fontSize: 13, color: Theme.of(context).colorScheme.onSurfaceVariant)),
+        ],
+      ),
+    );
+
+    final Widget body;
     if (dash.loading && dash.myListings.isEmpty) {
-      return const Padding(padding: EdgeInsets.all(16), child: LoadingSkeleton(count: 3, height: 110));
-    }
-    if (dash.myListings.isEmpty) {
-      return const EmptyState(icon: Icons.campaign_outlined, title: 'هنوز آگهی ثبت نکرده‌اید', subtitle: 'با دکمه‌ی «+» در پایین اپ، اولین آگهی خود را ثبت کنید.');
+      body = const Padding(padding: EdgeInsets.all(16), child: LoadingSkeleton(count: 3, height: 110));
+    } else if (dash.myListings.isEmpty) {
+      body = const EmptyState(icon: Icons.campaign_outlined, title: 'هنوز آگهی ثبت نکرده‌اید', subtitle: 'با دکمه‌ی «+» در پایین اپ، اولین آگهی خود را ثبت کنید.');
     }
 
-    return RefreshIndicator(
+    else {
+      body = RefreshIndicator(
       onRefresh: () => dash.load(myUserId: auth.user?.id),
       child: ListView.separated(
         padding: const EdgeInsets.all(14),
@@ -61,15 +95,17 @@ class TabMyListings extends StatelessWidget {
                       children: [
                         Text(listing.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600, height: 1.6)),
                         const SizedBox(height: 4),
-                        Row(
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
                             Container(
                               padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                               decoration: BoxDecoration(color: _statusColor(listing.status).withValues(alpha: 0.15), borderRadius: BorderRadius.circular(8)),
-                              child: Text(listingStatusLabel(listing.status), style: TextStyle(fontSize: 11.5, color: _statusColor(listing.status), fontWeight: FontWeight.w700)),
+                              child: Text(listingStatusLabel(listing.status), maxLines: 1, overflow: TextOverflow.ellipsis, softWrap: false, style: TextStyle(fontSize: 11.5, color: _statusColor(listing.status), fontWeight: FontWeight.w700)),
                             ),
-                            const SizedBox(width: 8),
-                            Text(formatToman(listing.priceDaily ?? listing.priceMonthly), style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500)),
+                            Text(formatToman(listing.priceDaily ?? listing.priceMonthly), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500)),
                           ],
                         ),
                       ],
@@ -100,6 +136,14 @@ class TabMyListings extends StatelessWidget {
           );
         },
       ),
+    );
+    }
+
+    return Column(
+      children: [
+        header,
+        Expanded(child: body),
+      ],
     );
   }
 

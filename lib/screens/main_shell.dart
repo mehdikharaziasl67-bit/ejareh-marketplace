@@ -43,7 +43,7 @@ class _MainShellState extends State<MainShell> {
             onOpenTab: (i) {
               if (mounted) setState(() => _index = i);
             }),
-        owner ? const TabMyListings() : const ForYouScreen(),
+        owner ? TabMyListings(onBack: () { if (mounted) setState(() => _index = 0); }) : const ForYouScreen(),
         SizedBox.shrink(), // تب جستجو (اجاره‌گیرنده) / جای دکمه‌ی ＋ (اجاره‌دهنده) — در هر دو حالت خانه نمایش داده می‌شود
         owner ? const TabRequests() : SizedBox.shrink(),
         MessagesScreen(),
