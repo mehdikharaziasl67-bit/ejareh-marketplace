@@ -533,7 +533,7 @@ class HomeScreenState extends State<HomeScreen> {
 
   Widget _ownerListingRow(Listing l, ColorScheme scheme) {
     final cover = l.images.isNotEmpty ? l.images.first : null;
-    final stColor = l.status == 'active' ? scheme.primary : const Color(0xFFB45309);
+    final stColor = l.status == 'active' ? scheme.primary : (scheme.brightness == Brightness.dark ? const Color(0xFFFBBF24) : const Color(0xFFB45309));
     return InkWell(
       onTap: () => _openDetail(l),
       child: Padding(
@@ -791,14 +791,14 @@ class HomeScreenState extends State<HomeScreen> {
     Widget quickChip(String label, IconData icon, bool selected, VoidCallback onTap) => Padding(
           padding: const EdgeInsets.only(left: 8),
           child: FilterChip(
-            avatar: Icon(icon, size: 15, color: selected ? const Color(0xFF0F766E) : scheme.onSurfaceVariant),
-            label: Text(label, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: selected ? const Color(0xFF0F766E) : null)),
-            selectedColor: const Color(0xFF0F766E).withValues(alpha: 0.10),
+            avatar: Icon(icon, size: 15, color: selected ? scheme.primary : scheme.onSurfaceVariant),
+            label: Text(label, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: selected ? scheme.primary : null)),
+            selectedColor: scheme.primary.withValues(alpha: 0.10),
             selected: selected,
             showCheckmark: false,
             visualDensity: VisualDensity.compact,
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-            side: BorderSide(color: selected ? const Color(0xFF0F766E) : scheme.outlineVariant),
+            side: BorderSide(color: selected ? scheme.primary : scheme.outlineVariant),
             onSelected: (_) => onTap(),
           ),
         );

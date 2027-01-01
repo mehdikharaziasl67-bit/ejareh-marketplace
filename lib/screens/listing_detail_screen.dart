@@ -412,7 +412,7 @@ class _ListingDetailScreenState extends State<ListingDetailScreen> {
                         decoration: BoxDecoration(borderRadius: BorderRadius.circular(12), border: Border.all(color: scheme.outlineVariant)),
                         child: Row(
                           children: [
-                            const Icon(Icons.date_range_rounded, color: Color(0xFF0F766E)),
+                            Icon(Icons.date_range_rounded, color: scheme.primary),
                             const SizedBox(width: 8),
                             Expanded(
                               child: Text(
@@ -580,8 +580,8 @@ class _ListingDetailScreenState extends State<ListingDetailScreen> {
       padding: const EdgeInsets.symmetric(vertical: 3),
       child: Row(
         children: [
-          Expanded(child: Text(label, style: TextStyle(fontSize: 14, color: bold ? null : Colors.grey.shade600, height: 1.6))),
-          Text('${formatToman(value)}$suffix', style: TextStyle(fontSize: bold ? 16 : 14, fontWeight: bold ? FontWeight.w700 : FontWeight.w500, color: bold ? const Color(0xFF0F766E) : null)),
+          Expanded(child: Text(label, style: TextStyle(fontSize: 14, color: bold ? null : Theme.of(context).colorScheme.onSurfaceVariant, height: 1.6))),
+          Text('${formatToman(value)}$suffix', style: TextStyle(fontSize: bold ? 16 : 14, fontWeight: bold ? FontWeight.w700 : FontWeight.w500, color: bold ? Theme.of(context).colorScheme.primary : null)),
         ],
       ),
     );
@@ -622,7 +622,7 @@ class _SectionTitle extends StatelessWidget {
   Widget build(BuildContext context) {
     return Row(
       children: [
-        Icon(icon, size: 18, color: const Color(0xFF0F766E)),
+        Icon(icon, size: 18, color: Theme.of(context).colorScheme.primary),
         const SizedBox(width: 6),
         Text(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
       ],

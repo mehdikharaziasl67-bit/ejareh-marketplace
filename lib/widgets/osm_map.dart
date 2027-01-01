@@ -186,7 +186,7 @@ class _OsmMapPickerState extends State<OsmMapPicker> {
         const SizedBox(height: 6),
         Row(
           children: [
-            const Icon(Icons.info_outline, size: 13, color: Colors.grey),
+            Icon(Icons.info_outline, size: 13, color: scheme.onSurfaceVariant),
             const SizedBox(width: 4),
             Expanded(
               child: Text('موقعیت دقیق نمایش داده نمی‌شود — شعاع تقریبی ۳۵۰ متر نمایش داده می‌شود. © OpenStreetMap contributors',

@@ -120,7 +120,7 @@ class _Step2DetailsState extends State<Step2Details> {
             const SizedBox(width: 8),
             Expanded(child: TextField(controller: _customValue, decoration: const InputDecoration(hintText: 'مقدار', isDense: true))),
             IconButton(
-              icon: const Icon(Icons.add_circle_outline, color: Color(0xFF0F766E)),
+              icon: Icon(Icons.add_circle_outline, color: Theme.of(context).colorScheme.primary),
               onPressed: () {
                 if (_customKey.text.trim().isEmpty) return;
                 w.addCustomSpec(_customKey.text, _customValue.text);

@@ -323,10 +323,10 @@ class _HighlightedInvoiceCard extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text('شماره کارت رسمی اجاره', style: TextStyle(color: Colors.white70, fontSize: 12)),
+                      const Text('شماره کارت رسمی اجاره', style: TextStyle(color: Colors.white, fontSize: 12)),
                       const SizedBox(height: 2),
                       Text(officialCard == null ? 'شماره کارت از تنظیمات سرور خوانده می‌شود' : _formatCard(officialCard!), textDirection: TextDirection.ltr, style: TextStyle(color: Colors.white, fontSize: officialCard == null ? 14 : 19, fontWeight: FontWeight.w700, letterSpacing: 1.2)),
-                      Text(officialOwner == null ? '' : 'به نام: $officialOwner', style: const TextStyle(color: Colors.white70, fontSize: 12)),
+                      Text(officialOwner == null ? '' : 'به نام: $officialOwner', style: const TextStyle(color: Colors.white, fontSize: 12)),
                     ],
                   ),
                 ),
@@ -358,7 +358,7 @@ class _HighlightedInvoiceCard extends StatelessWidget {
               width: double.infinity,
               child: OutlinedButton.icon(
                 onPressed: onPayWallet,
-                style: OutlinedButton.styleFrom(foregroundColor: Colors.white, side: const BorderSide(color: Colors.white70)),
+                style: OutlinedButton.styleFrom(foregroundColor: Colors.white, side: BorderSide(color: Colors.white.withValues(alpha: 0.85))),
                 icon: const Icon(Icons.account_balance_wallet_outlined),
                 label: const Text('پرداخت از کیف پول'),
               ),
@@ -366,7 +366,7 @@ class _HighlightedInvoiceCard extends StatelessWidget {
           ],
           const SizedBox(height: 6),
           const Text('پس از واریز، کد رهگیری و رسید را ثبت کنید؛ فعال‌سازی فقط پس از تایید مدیر انجام می‌شود.',
-              style: TextStyle(color: Colors.white70, fontSize: 11.5, height: 1.7)),
+              style: TextStyle(color: Colors.white, fontSize: 11.5, height: 1.7)),
         ],
       ),
     );
@@ -428,7 +428,7 @@ class _OrderTile extends StatelessWidget {
             if (order.trackingRef != null)
               Text('کد رهگیری: ${toPersianDigits(order.trackingRef!)}', style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
             if (order.isPendingPayment)
-              Text('تلاش باقی‌مانده: ${toPersianDigits(attemptsLeft.clamp(0, 3).toString())} از ۳', style: const TextStyle(fontSize: 12, color: Color(0xFFB45309))),
+              Text('تلاش باقی‌مانده: ${toPersianDigits(attemptsLeft.clamp(0, 3).toString())} از ۳', style: TextStyle(fontSize: 12, color: Theme.of(context).brightness == Brightness.dark ? const Color(0xFFFBBF24) : const Color(0xFFB45309))),
           ],
         ),
         trailing: onPay == null && onPayWallet == null
@@ -542,7 +542,7 @@ class _CardToCardSheetState extends State<_CardToCardSheet> {
           children: [
             Row(
               children: [
-                const Icon(Icons.credit_card_outlined, color: Color(0xFF0F766E)),
+                Icon(Icons.credit_card_outlined, color: Theme.of(context).colorScheme.primary),
                 const SizedBox(width: 8),
                 const Expanded(child: Text('ثبت پرداخت کارت‌به‌کارت', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700))),
                 IconButton(onPressed: () => Navigator.pop(context), icon: const Icon(Icons.close)),

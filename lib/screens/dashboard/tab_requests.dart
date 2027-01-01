@@ -92,12 +92,12 @@ class _TabRequestsState extends State<TabRequests> with SingleTickerProviderStat
             style: ButtonStyle(
               side: WidgetStateProperty.resolveWith((states) => BorderSide(
                   color: states.contains(WidgetState.selected)
-                      ? const Color(0xFF0F766E)
+                      ? scheme.primary
                       : const Color(0xFFCBD5E1))),
               backgroundColor: WidgetStateProperty.resolveWith((states) =>
-                  states.contains(WidgetState.selected) ? const Color(0xFF0F766E).withValues(alpha: 0.10) : null),
+                  states.contains(WidgetState.selected) ? scheme.primary.withValues(alpha: 0.10) : null),
               foregroundColor: WidgetStateProperty.resolveWith(
-                  (states) => states.contains(WidgetState.selected) ? const Color(0xFF0F766E) : null),
+                  (states) => states.contains(WidgetState.selected) ? scheme.primary : null),
             ),
             segments: [
               ButtonSegment(value: 0, label: Text('دریافتی (${toPersianDigits(dash.incomingRequests.length.toString())})'), icon: const Icon(Icons.inbox_outlined, size: 16)),
@@ -140,6 +140,26 @@ class _RequestList extends StatelessWidget {
         'cancelled' || 'rejected' => const Color(0xFFF43F5E),
         _ => const Color(0xFF64748B),
       };
+
+  /// رنگ متن وضعیت روی پس‌زمینه کم‌رنگ هم‌رنگ: روشن ← تیره‌تر، تیره ← روشن‌تر (خوانایی)
+  Color _statusTextColor(String s, Brightness brightness) {
+    if (brightness == Brightness.dark) {
+      return switch (s) {
+            'pending' => const Color(0xFFFBBF24),
+            'approved' => const Color(0xFF38BDF8),
+            'active' => const Color(0xFF34D399),
+            'cancelled' || 'rejected' => const Color(0xFFFB7185),
+            _ => const Color(0xFF94A3B8),
+          };
+    }
+    return switch (s) {
+          'pending' => const Color(0xFF92400E),
+          'approved' => const Color(0xFF0369A1),
+          'active' => const Color(0xFF047857),
+          'cancelled' || 'rejected' => const Color(0xFFBE123C),
+          _ => const Color(0xFF475569),
+        };
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -210,7 +230,7 @@ class _RequestList extends StatelessWidget {
                         borderRadius: BorderRadius.circular(999),
                         border: Border.all(color: statusColor.withValues(alpha: 0.35)),
                       ),
-                      child: Text(rentalRequestStatusLabel(r.status), style: TextStyle(fontSize: 12, color: statusColor, fontWeight: FontWeight.w700)),
+                      child: Text(rentalRequestStatusLabel(r.status), style: TextStyle(fontSize: 12, color: _statusTextColor(r.status, Theme.of(context).brightness), fontWeight: FontWeight.w700)),
                     ),
                   ],
                 ),

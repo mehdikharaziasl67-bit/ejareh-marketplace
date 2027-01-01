@@ -51,15 +51,15 @@ class Step7Preview extends StatelessWidget {
                 ),
                 const Divider(height: 22),
                 if (w.brand.isNotEmpty || w.model.isNotEmpty)
-                  _kv('برند / مدل', [w.brand, w.model].where((s) => s.isNotEmpty).join(' — ')),
-                if (w.condition != null) _kv('وضعیت', w.condition!),
-                _kv('توضیحات', w.description.isEmpty ? '—' : w.description),
+                  _kv(context, 'برند / مدل', [w.brand, w.model].where((s) => s.isNotEmpty).join(' — ')),
+                if (w.condition != null) _kv(context, 'وضعیت', w.condition!),
+                _kv(context, 'توضیحات', w.description.isEmpty ? '—' : w.description),
                 if (w.specs.values.any((v) => v.trim().isNotEmpty)) ...[
                   const SizedBox(height: 6),
                   const Text('مشخصات فنی', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
                   ...w.specs.entries
                       .where((e) => e.value.trim().isNotEmpty)
-                      .map((e) => _kv(e.key, e.value)),
+                      .map((e) => _kv(context, e.key, e.value)),
                 ],
               ],
             ),
@@ -77,16 +77,16 @@ class Step7Preview extends StatelessWidget {
                 const Row(children: [Icon(Icons.payments_outlined, size: 18), SizedBox(width: 6), Text('قیمت و ودیعه', style: TextStyle(fontWeight: FontWeight.w700))]),
                 const SizedBox(height: 8),
                 if (w.isLongTerm) ...[
-                  _kv('اجاره ماهانه', formatToman(w.priceMonthly)),
-                  if (w.priceYearly != null) _kv('اجاره سالانه', formatToman(w.priceYearly)),
+                  _kv(context, 'اجاره ماهانه', formatToman(w.priceMonthly)),
+                  if (w.priceYearly != null) _kv(context, 'اجاره سالانه', formatToman(w.priceYearly)),
                 ] else ...[
-                  if (w.priceDaily != null) _kv('اجاره روزانه', formatToman(w.priceDaily)),
-                  if (w.priceWeekly != null) _kv('اجاره هفتگی', formatToman(w.priceWeekly)),
-                  if (w.priceMonthly != null) _kv('اجاره ماهانه', formatToman(w.priceMonthly)),
+                  if (w.priceDaily != null) _kv(context, 'اجاره روزانه', formatToman(w.priceDaily)),
+                  if (w.priceWeekly != null) _kv(context, 'اجاره هفتگی', formatToman(w.priceWeekly)),
+                  if (w.priceMonthly != null) _kv(context, 'اجاره ماهانه', formatToman(w.priceMonthly)),
                 ],
-                _kv('ودیعه', (w.deposit ?? 0) > 0 ? formatToman(w.deposit) : 'بدون ودیعه'),
-                _kv('حداقل / حداکثر مدت', '${toPersianDigits((w.minDays ?? 1).toString())} / ${toPersianDigits((w.maxDays ?? 30).toString())} روز'),
-                if (w.discountPct > 0) _kv('تخفیف', '٪${toPersianDigits(w.discountPct.toString())}'),
+                _kv(context, 'ودیعه', (w.deposit ?? 0) > 0 ? formatToman(w.deposit) : 'بدون ودیعه'),
+                _kv(context, 'حداقل / حداکثر مدت', '${toPersianDigits((w.minDays ?? 1).toString())} / ${toPersianDigits((w.maxDays ?? 30).toString())} روز'),
+                if (w.discountPct > 0) _kv(context, 'تخفیف', '٪${toPersianDigits(w.discountPct.toString())}'),
               ],
             ),
           ),
@@ -102,11 +102,11 @@ class Step7Preview extends StatelessWidget {
               children: [
                 const Row(children: [Icon(Icons.place_outlined, size: 18), SizedBox(width: 6), Text('موقعیت و تحویل', style: TextStyle(fontWeight: FontWeight.w700))]),
                 const SizedBox(height: 8),
-                _kv('استان / شهر', [w.province, w.city].whereType<String>().join(' — ')),
-                if (w.neighborhood.isNotEmpty) _kv('محله', w.neighborhood),
-                if (w.latitude != null) _kv('مختصات', '${w.latitude!.toStringAsFixed(4)} ، ${w.longitude!.toStringAsFixed(4)}'),
-                _kv('تحویل حضوری', w.pickupAvailable ? 'دارد' : 'ندارد'),
-                _kv('ارسال', w.deliveryAvailable ? 'دارد${w.deliveryCost != null ? ' — ${formatToman(w.deliveryCost)}' : ''}' : 'ندارد'),
+                _kv(context, 'استان / شهر', [w.province, w.city].whereType<String>().join(' — ')),
+                if (w.neighborhood.isNotEmpty) _kv(context, 'محله', w.neighborhood),
+                if (w.latitude != null) _kv(context, 'مختصات', '${w.latitude!.toStringAsFixed(4)} ، ${w.longitude!.toStringAsFixed(4)}'),
+                _kv(context, 'تحویل حضوری', w.pickupAvailable ? 'دارد' : 'ندارد'),
+                _kv(context, 'ارسال', w.deliveryAvailable ? 'دارد${w.deliveryCost != null ? ' — ${formatToman(w.deliveryCost)}' : ''}' : 'ندارد'),
                 if (w.latitude != null && w.longitude != null) ...[
                   const SizedBox(height: 8),
                   RouteLinksRow(lat: w.latitude!, lng: w.longitude!),
@@ -126,11 +126,11 @@ class Step7Preview extends StatelessWidget {
               children: [
                 const Row(children: [Icon(Icons.gavel_outlined, size: 18), SizedBox(width: 6), Text('قوانین و تضمین', style: TextStyle(fontWeight: FontWeight.w700))]),
                 const SizedBox(height: 8),
-                _kv('سیاست لغو', w.cancellationPolicy ?? '—'),
-                _kv('نوع تضمین', w.guaranteeType ?? '—'),
-                _kv('ضریب دیرکرد', '${toPersianDigits(w.lateFeeMultiplier.toStringAsFixed(1))}×'),
-                if (w.declaredValue != null) _kv('ارزش اعلامی', formatToman(w.declaredValue)),
-                if (w.requiredDocuments.isNotEmpty) _kv('مدارک لازم', w.requiredDocuments.join('، ')),
+                _kv(context, 'سیاست لغو', w.cancellationPolicy ?? '—'),
+                _kv(context, 'نوع تضمین', w.guaranteeType ?? '—'),
+                _kv(context, 'ضریب دیرکرد', '${toPersianDigits(w.lateFeeMultiplier.toStringAsFixed(1))}×'),
+                if (w.declaredValue != null) _kv(context, 'ارزش اعلامی', formatToman(w.declaredValue)),
+                if (w.requiredDocuments.isNotEmpty) _kv(context, 'مدارک لازم', w.requiredDocuments.join('، ')),
               ],
             ),
           ),
@@ -191,7 +191,7 @@ class Step7Preview extends StatelessWidget {
     );
   }
 
-  Widget _kv(String key, String value) {
+  Widget _kv(BuildContext context, String key, String value) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 3),
       child: Row(
@@ -199,7 +199,7 @@ class Step7Preview extends StatelessWidget {
         children: [
           SizedBox(
             width: 110,
-            child: Text(key, style: const TextStyle(fontSize: 13, color: Colors.grey, height: 1.6)),
+            child: Text(key, style: TextStyle(fontSize: 13, color: Theme.of(context).colorScheme.onSurfaceVariant, height: 1.6)),
           ),
           Expanded(child: Text(value, style: const TextStyle(fontSize: 14, height: 1.7))),
         ],

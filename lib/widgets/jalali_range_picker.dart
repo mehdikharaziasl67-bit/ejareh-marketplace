@@ -249,7 +249,7 @@ class _JalaliRangeSheetState extends State<_JalaliRangeSheet> {
               children: [
                 const Icon(Icons.warning_amber_rounded, size: 16, color: Color(0xFFF59E0B)),
                 const SizedBox(width: 6),
-                Expanded(child: Text(_warning!, style: const TextStyle(fontSize: 13, color: Color(0xFFB45309)))),
+                Expanded(child: Text(_warning!, style: TextStyle(fontSize: 13, color: Theme.of(context).brightness == Brightness.dark ? const Color(0xFFFBBF24) : const Color(0xFFB45309)))),
               ],
             ),
           ],

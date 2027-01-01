@@ -76,9 +76,9 @@ class _TabStatsState extends State<TabStats> {
           const SizedBox(height: 12),
           Row(
             children: [
-              Expanded(child: _summaryCard(scheme, 'مجموع بازدیدها', _totalViews, Icons.visibility_outlined, const Color(0xFF0369A1))),
+              Expanded(child: _summaryCard(scheme, 'مجموع بازدیدها', _totalViews, Icons.visibility_outlined, scheme.brightness == Brightness.dark ? const Color(0xFF38BDF8) : const Color(0xFF0369A1))),
               const SizedBox(width: 8),
-              Expanded(child: _summaryCard(scheme, 'مجموع درخواست‌ها', _totalRequests, Icons.inbox_outlined, const Color(0xFF0F766E))),
+              Expanded(child: _summaryCard(scheme, 'مجموع درخواست‌ها', _totalRequests, Icons.inbox_outlined, scheme.primary)),
             ],
           ),
           const SizedBox(height: 12),

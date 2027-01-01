@@ -54,6 +54,7 @@ class EjarehTheme {
         backgroundColor: const Color(0xFFEFF7F3),
         selectedColor: const Color(0xFF0F766E),
         secondarySelectedColor: const Color(0xFF0F766E),
+        secondaryLabelStyle: const TextStyle(fontFamily: 'Vazirmatn', fontSize: 14, fontWeight: FontWeight.w600, color: Colors.white),
         labelStyle: const TextStyle(fontFamily: 'Vazirmatn', fontSize: 14),
         side: BorderSide.none,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
@@ -188,6 +189,7 @@ class EjarehTheme {
       chipTheme: ChipThemeData(
         backgroundColor: const Color(0xFF1F2937),
         selectedColor: const Color(0xFF14B8A6),
+        secondaryLabelStyle: const TextStyle(fontFamily: 'Vazirmatn', fontSize: 14, fontWeight: FontWeight.w600, color: Color(0xFF042F2E)),
         labelStyle: const TextStyle(fontFamily: 'Vazirmatn', fontSize: 14, color: Color(0xFFE2E8F0)),
         side: BorderSide.none,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),

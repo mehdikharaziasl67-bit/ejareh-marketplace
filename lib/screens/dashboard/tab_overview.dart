@@ -76,7 +76,7 @@ class _TabOverviewState extends State<TabOverview> {
               const SizedBox(width: 10),
               Expanded(child: _StatCard(icon: Icons.notifications_active_outlined, label: 'اعلان خوانده‌نشده', value: toPersianDigits(notifications.unreadCount.toString()), color: const Color(0xFF8B5CF6), onTap: () => DefaultTabController.of(context).animateTo(7))),
               const SizedBox(width: 10),
-              Expanded(child: _StatCard(icon: Icons.confirmation_number_outlined, label: 'اعتبار آگهی', value: toPersianDigits((auth.user?.adCredits ?? 0).toString()), color: const Color(0xFF0F766E), onTap: () => DefaultTabController.of(context).animateTo(5))),
+              Expanded(child: _StatCard(icon: Icons.confirmation_number_outlined, label: 'اعتبار آگهی', value: toPersianDigits((auth.user?.adCredits ?? 0).toString()), color: scheme.primary, onTap: () => DefaultTabController.of(context).animateTo(5))),
             ],
           ),
           const SizedBox(height: 16),
@@ -101,14 +101,14 @@ class _TabOverviewState extends State<TabOverview> {
                 padding: const EdgeInsets.all(12),
                 child: Row(
                   children: [
-                    const Icon(Icons.gpp_maybe_outlined, color: Color(0xFFB45309)),
+                    Icon(Icons.gpp_maybe_outlined, color: Theme.of(context).brightness == Brightness.dark ? const Color(0xFFFBBF24) : const Color(0xFFB45309)),
                     const SizedBox(width: 10),
                     Expanded(
                       child: Text(
                         kyc == 'pending'
                             ? 'احراز هویت شما در انتظار بررسی مدیر است؛ پس از تایید، نشان «احراز شده» می‌گیرید.'
                             : 'هنوز احراز هویت نکرده‌اید. با KYC، نشان «مالک احرازشده» می‌گیرید و اعتماد اجاره‌گیرنده‌ها بیشتر می‌شود.',
-                        style: const TextStyle(fontSize: 13, height: 1.8, color: Color(0xFF92400E)),
+                        style: TextStyle(fontSize: 13, height: 1.8, color: Theme.of(context).brightness == Brightness.dark ? const Color(0xFFFCD34D) : const Color(0xFF92400E)),
                       ),
                     ),
                   ],

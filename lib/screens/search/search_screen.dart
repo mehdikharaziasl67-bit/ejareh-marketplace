@@ -109,13 +109,13 @@ class _SearchScreenState extends State<SearchScreen> {
                   padding: const EdgeInsets.only(left: 8),
                   child: Material(
                     color: market.filters.activeFilterCount > 0
-                        ? const Color(0xFF0F766E).withValues(alpha: 0.10)
+                        ? Theme.of(context).colorScheme.primary.withValues(alpha: 0.10)
                         : scheme.surface,
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(10),
                       side: BorderSide(
                           color: market.filters.activeFilterCount > 0
-                              ? const Color(0xFF0F766E)
+                              ? Theme.of(context).colorScheme.primary
                               : scheme.outlineVariant),
                     ),
                     clipBehavior: Clip.antiAlias,
@@ -128,13 +128,13 @@ class _SearchScreenState extends State<SearchScreen> {
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Icon(Icons.tune_rounded, size: 16, color: market.filters.activeFilterCount > 0 ? const Color(0xFF0F766E) : scheme.onSurface),
+                              Icon(Icons.tune_rounded, size: 16, color: market.filters.activeFilterCount > 0 ? Theme.of(context).colorScheme.primary : scheme.onSurface),
                               const SizedBox(width: 6),
                               Text(
                                 market.filters.activeFilterCount > 0
                                     ? '${toPersianDigits(market.filters.activeFilterCount.toString())} فیلتر'
                                     : 'فیلتر',
-                                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500, color: market.filters.activeFilterCount > 0 ? const Color(0xFF0F766E) : scheme.onSurface),
+                                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500, color: market.filters.activeFilterCount > 0 ? Theme.of(context).colorScheme.primary : scheme.onSurface),
                               ),
                             ],
                           ),
@@ -322,14 +322,14 @@ class _QuickChip extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(left: 8),
       child: FilterChip(
-        avatar: Icon(icon, size: 15, color: selected ? const Color(0xFF0F766E) : scheme.onSurfaceVariant),
-        label: Text(label, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: selected ? const Color(0xFF0F766E) : null)),
-        selectedColor: const Color(0xFF0F766E).withValues(alpha: 0.10),
+        avatar: Icon(icon, size: 15, color: selected ? Theme.of(context).colorScheme.primary : scheme.onSurfaceVariant),
+        label: Text(label, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: selected ? Theme.of(context).colorScheme.primary : null)),
+        selectedColor: Theme.of(context).colorScheme.primary.withValues(alpha: 0.10),
         selected: selected,
         showCheckmark: false,
         visualDensity: VisualDensity.compact,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-        side: BorderSide(color: selected ? const Color(0xFF0F766E) : scheme.outlineVariant),
+        side: BorderSide(color: selected ? Theme.of(context).colorScheme.primary : scheme.outlineVariant),
         onSelected: onSelected,
       ),
     );
@@ -346,8 +346,8 @@ class _ActiveChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     // چیپ فیلتر فعال: بوردر، فونت و آیکون سبز روی پس‌زمینه‌ی سبز بسیار روشن
-    const green = Color(0xFF0F766E);
-    const fg = green;
+    final green = Theme.of(context).colorScheme.primary;
+    final fg = green;
     return Padding(
       padding: const EdgeInsets.only(left: 8),
       child: Container(
@@ -501,9 +501,9 @@ class _FilterSheetState extends State<_FilterSheet> {
               children: presets.map((opt) {
                 final selected = ctrl.text.trim() == opt;
                 return ChoiceChip(
-                  label: Text(opt, style: TextStyle(fontSize: 13.5, color: selected ? const Color(0xFF0F766E) : null)),
-                  selectedColor: const Color(0xFF0F766E).withValues(alpha: 0.10),
-                  side: BorderSide(color: selected ? const Color(0xFF0F766E) : const Color(0xFFCBD5E1)),
+                  label: Text(opt, style: TextStyle(fontSize: 13.5, color: selected ? Theme.of(context).colorScheme.primary : null)),
+                  selectedColor: Theme.of(context).colorScheme.primary.withValues(alpha: 0.10),
+                  side: BorderSide(color: selected ? Theme.of(context).colorScheme.primary : const Color(0xFFCBD5E1)),
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                   selected: selected,
                   onSelected: (v) => setState(() => ctrl.text = v ? opt : ''),
@@ -561,12 +561,12 @@ class _FilterSheetState extends State<_FilterSheet> {
               style: ButtonStyle(
                 side: WidgetStateProperty.resolveWith((states) => BorderSide(
                     color: states.contains(WidgetState.selected)
-                        ? const Color(0xFF0F766E)
+                        ? Theme.of(context).colorScheme.primary
                         : const Color(0xFFCBD5E1))),
                 backgroundColor: WidgetStateProperty.resolveWith((states) =>
-                    states.contains(WidgetState.selected) ? const Color(0xFF0F766E).withValues(alpha: 0.10) : null),
+                    states.contains(WidgetState.selected) ? Theme.of(context).colorScheme.primary.withValues(alpha: 0.10) : null),
                 foregroundColor: WidgetStateProperty.resolveWith(
-                    (states) => states.contains(WidgetState.selected) ? const Color(0xFF0F766E) : null),
+                    (states) => states.contains(WidgetState.selected) ? Theme.of(context).colorScheme.primary : null),
               ),
               segments: const [
                 ButtonSegment(value: RentalUnit.daily, label: Text('روزانه'), icon: Icon(Icons.today_outlined, size: 16)),
@@ -586,9 +586,9 @@ class _FilterSheetState extends State<_FilterSheet> {
                 final cat = kCategories[key]!;
                 final selected = market.filters.categorySlug == cat.slug;
                 return ChoiceChip(
-                  label: Text(cat.title, style: TextStyle(fontSize: 13, color: selected ? const Color(0xFF0F766E) : null)),
-                  selectedColor: const Color(0xFF0F766E).withValues(alpha: 0.10),
-                  side: BorderSide(color: selected ? const Color(0xFF0F766E) : const Color(0xFFCBD5E1)),
+                  label: Text(cat.title, style: TextStyle(fontSize: 13, color: selected ? Theme.of(context).colorScheme.primary : null)),
+                  selectedColor: Theme.of(context).colorScheme.primary.withValues(alpha: 0.10),
+                  side: BorderSide(color: selected ? Theme.of(context).colorScheme.primary : const Color(0xFFCBD5E1)),
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                   selected: selected,
                   onSelected: (v) {
@@ -608,9 +608,9 @@ class _FilterSheetState extends State<_FilterSheet> {
                 children: infoForSlug(market.filters.categorySlug).subcategories.map((sub) {
                   final selected = market.filters.subcategory == sub;
                   return ChoiceChip(
-                    label: Text(sub, style: TextStyle(fontSize: 13.5, color: selected ? const Color(0xFF0F766E) : null)),
-                    selectedColor: const Color(0xFF0F766E).withValues(alpha: 0.10),
-                    side: BorderSide(color: selected ? const Color(0xFF0F766E) : const Color(0xFFCBD5E1)),
+                    label: Text(sub, style: TextStyle(fontSize: 13.5, color: selected ? Theme.of(context).colorScheme.primary : null)),
+                    selectedColor: Theme.of(context).colorScheme.primary.withValues(alpha: 0.10),
+                    side: BorderSide(color: selected ? Theme.of(context).colorScheme.primary : const Color(0xFFCBD5E1)),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                     selected: selected,
                     onSelected: (v) => market.setSubcategory(v ? sub : null),

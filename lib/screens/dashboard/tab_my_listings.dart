@@ -25,6 +25,24 @@ class TabMyListings extends StatelessWidget {
         _ => const Color(0xFF64748B),
       };
 
+  /// رنگ متن وضعیت روی پس‌زمینه کم‌رنگ هم‌رنگ: روشن ← تیره‌تر، تیره ← روشن‌تر (خوانایی)
+  Color _statusTextColor(String status, Brightness brightness) {
+    if (brightness == Brightness.dark) {
+      return switch (status) {
+            'active' => const Color(0xFF34D399),
+            'pending_review' || 'pending_payment' => const Color(0xFFFBBF24),
+            'rejected' => const Color(0xFFFB7185),
+            _ => const Color(0xFF94A3B8),
+          };
+    }
+    return switch (status) {
+          'active' => const Color(0xFF047857),
+          'pending_review' || 'pending_payment' => const Color(0xFF92400E),
+          'rejected' => const Color(0xFFBE123C),
+          _ => const Color(0xFF475569),
+        };
+  }
+
   /// دکمه برگشت: در داشبورد ← نمای کلی، در مسیر پوش‌شده ← صفحه قبل، در تب نوبار ← خانه
   void _goBack(BuildContext context) {
     final tabs = DefaultTabController.maybeOf(context);
@@ -103,7 +121,7 @@ class TabMyListings extends StatelessWidget {
                             Container(
                               padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                               decoration: BoxDecoration(color: _statusColor(listing.status).withValues(alpha: 0.15), borderRadius: BorderRadius.circular(8)),
-                              child: Text(listingStatusLabel(listing.status), maxLines: 1, overflow: TextOverflow.ellipsis, softWrap: false, style: TextStyle(fontSize: 11.5, color: _statusColor(listing.status), fontWeight: FontWeight.w700)),
+                              child: Text(listingStatusLabel(listing.status), maxLines: 1, overflow: TextOverflow.ellipsis, softWrap: false, style: TextStyle(fontSize: 11.5, color: _statusTextColor(listing.status, Theme.of(context).brightness), fontWeight: FontWeight.w700)),
                             ),
                             Text(formatToman(listing.priceDaily ?? listing.priceMonthly), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500)),
                           ],

@@ -73,7 +73,7 @@ class _TabBillingState extends State<TabBilling> {
             final percent = promo['percent'] ?? promo['discountPct'];
             return Card(
               child: ListTile(
-                leading: const Icon(Icons.local_offer_outlined, color: Color(0xFF0F766E)),
+                leading: Icon(Icons.local_offer_outlined, color: Theme.of(context).colorScheme.primary),
                 title: Text(code, textDirection: TextDirection.ltr, style: const TextStyle(fontWeight: FontWeight.w700, letterSpacing: 1)),
                 subtitle: percent != null ? Text('٪${toPersianDigits(percent.toString())} تخفیف', style: const TextStyle(fontSize: 13)) : null,
                 trailing: IconButton(

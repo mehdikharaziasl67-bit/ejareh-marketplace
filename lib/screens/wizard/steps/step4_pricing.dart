@@ -153,7 +153,7 @@ class _Step4PricingState extends State<Step4Pricing> {
       child: Row(
         children: [
           Expanded(child: Text(label, style: TextStyle(fontSize: 13.5, color: bold ? null : null))),
-          Text(value, style: TextStyle(fontSize: 13.5, fontWeight: bold ? FontWeight.w700 : FontWeight.w500, color: bold ? const Color(0xFF0F766E) : null)),
+          Text(value, style: TextStyle(fontSize: 13.5, fontWeight: bold ? FontWeight.w700 : FontWeight.w500, color: bold ? Theme.of(context).colorScheme.primary : null)),
         ],
       ),
     );
