@@ -40,6 +40,7 @@ class _MainShellState extends State<MainShell> {
   List<Widget> _tabs(bool owner) => [
         HomeScreen(
             key: _homeKey,
+            searchMode: _index == 2,
             onOpenTab: (i) {
               if (mounted) setState(() => _index = i);
             }),

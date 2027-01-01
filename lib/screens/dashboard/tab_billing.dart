@@ -91,6 +91,9 @@ class _TabBillingState extends State<TabBilling> {
   }
 
   Widget _miniStat(String label, String value, Color color) {
+    final fg = Theme.of(context).brightness == Brightness.dark
+        ? Color.lerp(color, Colors.white, 0.28)!
+        : Color.lerp(color, Colors.black, 0.20)!;
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(color: color.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(14), border: Border.all(color: color.withValues(alpha: 0.3))),
@@ -99,7 +102,7 @@ class _TabBillingState extends State<TabBilling> {
         children: [
           Text(label, style: const TextStyle(fontSize: 12.5)),
           const SizedBox(height: 4),
-          Text(value, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: color)),
+          Text(value, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: fg)),
         ],
       ),
     );

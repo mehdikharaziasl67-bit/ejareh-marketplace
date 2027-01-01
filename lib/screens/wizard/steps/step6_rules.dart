@@ -66,11 +66,15 @@ class Step6Rules extends StatelessWidget {
           spacing: 8,
           runSpacing: 8,
           children: kRequiredDocOptions
-              .map((doc) => FilterChip(
-                    label: Text(doc, style: const TextStyle(fontSize: 13)),
-                    selected: w.requiredDocuments.contains(doc),
-                    onSelected: (_) => w.toggleRequiredDocument(doc),
-                  ))
+              .map((doc) {
+                final sel = w.requiredDocuments.contains(doc);
+                return FilterChip(
+                  label: Text(doc, style: TextStyle(fontSize: 13, fontWeight: sel ? FontWeight.w600 : FontWeight.w400, color: sel ? scheme.onPrimary : scheme.onSurfaceVariant)),
+                  selectedColor: scheme.primary,
+                  selected: sel,
+                  onSelected: (_) => w.toggleRequiredDocument(doc),
+                );
+              })
               .toList(),
         ),
       ],

@@ -603,7 +603,8 @@ class _RequestList extends StatelessWidget {
                 children: [
                   for (final d in const [1, 3, 7, 14, 30, 60, 90])
                     ChoiceChip(
-                      label: Text('${toPersianDigits(d.toString())} روز'),
+                      label: Text('${toPersianDigits(d.toString())} روز', style: TextStyle(fontSize: 14, fontWeight: extraDays == d ? FontWeight.w600 : FontWeight.w400, color: extraDays == d ? Theme.of(ctx).colorScheme.onPrimary : Theme.of(ctx).colorScheme.onSurfaceVariant)),
+                      selectedColor: Theme.of(ctx).colorScheme.primary,
                       selected: extraDays == d,
                       onSelected: (_) => setDialogState(() => extraDays = d),
                     ),

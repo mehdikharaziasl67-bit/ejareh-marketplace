@@ -31,7 +31,10 @@ class HomeScreen extends StatefulWidget {
   /// بازکردن یک تب از نوبار توسط صفحه (آواتار ← حساب من، گفتگو ← پیام‌ها)
   final void Function(int index)? onOpenTab;
 
-  const HomeScreen({super.key, this.onOpenTab});
+  /// فقط وقتی تب «جستجو»ی نوبار فعال است true است؛ ردیف چیپ‌های سریع فقط در صفحهٔ جستجو دیده می‌شود
+  final bool searchMode;
+
+  const HomeScreen({super.key, this.onOpenTab, this.searchMode = false});
 
   @override
   State<HomeScreen> createState() => HomeScreenState();
@@ -271,7 +274,7 @@ class HomeScreenState extends State<HomeScreen> {
                   color: scheme.primary.withValues(alpha: 0.12),
                   shape: BoxShape.circle,
                 ),
-                child: Icon(Icons.location_on_rounded, size: 18, color: scheme.primary),
+                child: Icon(Icons.location_on_rounded, size: 18, color: scheme.onPrimaryContainer),
               ),
               const SizedBox(width: 10),
               Expanded(
@@ -279,7 +282,7 @@ class HomeScreenState extends State<HomeScreen> {
                   citySelectionLabel(market.filters.cities),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: scheme.primary),
+                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: scheme.onPrimaryContainer),
                 ),
               ),
             ],
@@ -309,7 +312,7 @@ class HomeScreenState extends State<HomeScreen> {
                 color: scheme.primary.withValues(alpha: 0.12),
                 shape: BoxShape.circle,
               ),
-              child: Icon(info.icon, size: 18, color: scheme.primary),
+              child: Icon(info.icon, size: 18, color: scheme.onPrimaryContainer),
             ),
             const SizedBox(width: 10),
             Expanded(
@@ -317,12 +320,12 @@ class HomeScreenState extends State<HomeScreen> {
                 info.title,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: scheme.primary),
+                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: scheme.onPrimaryContainer),
               ),
             ),
             IconButton(
               icon: const Icon(Icons.close, size: 18),
-              color: scheme.primary,
+              color: scheme.onPrimaryContainer,
               visualDensity: VisualDensity.compact,
               padding: EdgeInsets.zero,
               constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
@@ -792,7 +795,7 @@ class HomeScreenState extends State<HomeScreen> {
           padding: const EdgeInsets.only(left: 8),
           child: FilterChip(
             avatar: Icon(icon, size: 15, color: selected ? scheme.primary : scheme.onSurfaceVariant),
-            label: Text(label, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: selected ? scheme.primary : null)),
+            label: Text(label, style: TextStyle(fontSize: 14, fontWeight: selected ? FontWeight.w600 : FontWeight.w500, color: selected ? scheme.primary : scheme.onSurfaceVariant)),
             selectedColor: scheme.primary.withValues(alpha: 0.10),
             selected: selected,
             showCheckmark: false,
@@ -981,7 +984,8 @@ class HomeScreenState extends State<HomeScreen> {
                   ),
                 ),
               ),
-              // ---------- فیلترهای سریع ----------
+              // ---------- فیلترهای سریع (فقط صفحهٔ جستجو) ----------
+              if (widget.searchMode)
               SliverToBoxAdapter(
                 child: Padding(
                   padding: const EdgeInsets.only(top: 12),

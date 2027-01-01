@@ -346,7 +346,9 @@ class _IncomeCard extends StatelessWidget {
                       style: TextStyle(
                         fontSize: 13,
                         fontWeight: FontWeight.w700,
-                        color: growth >= 0 ? const Color(0xFF059669) : const Color(0xFFE11D48),
+                        color: Theme.of(context).brightness == Brightness.dark
+                            ? (growth >= 0 ? const Color(0xFF34D399) : const Color(0xFFFB7185))
+                            : (growth >= 0 ? const Color(0xFF059669) : const Color(0xFFE11D48)),
                       ),
                     ),
                   ),

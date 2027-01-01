@@ -99,7 +99,7 @@ class _Step5LocationState extends State<Step5Location> {
               children: [
                 const Icon(Icons.gpp_maybe_outlined, color: Color(0xFFF43F5E)),
                 const SizedBox(width: 8),
-                Expanded(child: Text(w.gpsWarning!, style: const TextStyle(fontSize: 13, color: Color(0xFF9F1239), height: 1.8))),
+                Expanded(child: Text(w.gpsWarning!, style: TextStyle(fontSize: 13, color: Theme.of(context).brightness == Brightness.dark ? const Color(0xFFFB7185) : const Color(0xFF9F1239), height: 1.8))),
               ],
             ),
           ),
@@ -164,7 +164,7 @@ class _Step5LocationState extends State<Step5Location> {
             spacing: 6,
             runSpacing: 6,
             children: popularTehranNeighborhoods
-                .map((n) => ActionChip(label: Text(n, style: const TextStyle(fontSize: 13)), onPressed: () { w.setNeighborhood(n); _neighborhoodController.text = n; }))
+                .map((n) => ActionChip(label: Text(n, style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant)), onPressed: () { w.setNeighborhood(n); _neighborhoodController.text = n; }))
                 .toList(),
           ),
         ],

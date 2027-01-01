@@ -149,10 +149,13 @@ class _KycChip extends StatelessWidget {
         color = const Color(0xFF64748B);
         label = 'KYC انجام نشده';
     }
+    final fg = Theme.of(context).brightness == Brightness.dark
+        ? Color.lerp(color, Colors.white, 0.28)!
+        : Color.lerp(color, Colors.black, 0.22)!;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
       decoration: BoxDecoration(color: color.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(20), border: Border.all(color: color.withValues(alpha: 0.45))),
-      child: Text(label, style: TextStyle(fontSize: 11.5, color: color, fontWeight: FontWeight.w700)),
+      child: Text(label, style: TextStyle(fontSize: 11.5, color: fg, fontWeight: FontWeight.w700)),
     );
   }
 }

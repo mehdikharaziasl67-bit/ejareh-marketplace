@@ -72,7 +72,7 @@ class Step1Category extends StatelessWidget {
             children: w.categoryInfo!.subcategories.map((sub) {
               final selected = w.specs[kSubcategorySpecKey] == sub;
               return ChoiceChip(
-                label: Text(sub, style: TextStyle(fontSize: 14.5, color: selected ? Colors.white : null)),
+                label: Text(sub, style: TextStyle(fontSize: 14.5, fontWeight: selected ? FontWeight.w600 : FontWeight.w400, color: selected ? Colors.white : scheme.onSurfaceVariant)),
                 selectedColor: const Color(0xFF0F766E),
                 selected: selected,
                 onSelected: (v) => w.setSpec(kSubcategorySpecKey, v ? sub : ''),

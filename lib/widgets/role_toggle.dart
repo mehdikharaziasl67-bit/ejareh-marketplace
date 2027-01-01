@@ -39,7 +39,7 @@ class RoleToggle extends StatelessWidget {
                   style: TextStyle(
                       fontSize: 14,
                       fontWeight: active ? FontWeight.w700 : FontWeight.w500,
-                      color: active ? scheme.primary : scheme.onSurfaceVariant)),
+                      color: active ? scheme.onPrimaryContainer : scheme.onSurfaceVariant)),
             ),
           ),
         );

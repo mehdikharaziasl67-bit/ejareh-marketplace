@@ -55,7 +55,8 @@ class EjarehTheme {
         selectedColor: const Color(0xFF0F766E),
         secondarySelectedColor: const Color(0xFF0F766E),
         secondaryLabelStyle: const TextStyle(fontFamily: 'Vazirmatn', fontSize: 14, fontWeight: FontWeight.w600, color: Colors.white),
-        labelStyle: const TextStyle(fontFamily: 'Vazirmatn', fontSize: 14),
+        // رنگ متن چیپِ انتخاب‌نشده صریح و تیره است تا روی پس‌زمینهٔ روشنِ چیپ خوانا بماند
+        labelStyle: const TextStyle(fontFamily: 'Vazirmatn', fontSize: 14, color: Color(0xFF334155)),
         side: BorderSide.none,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
       ),

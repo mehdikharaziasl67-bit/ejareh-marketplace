@@ -158,6 +158,10 @@ class _StatCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // روی پس‌زمینهٔ هم‌رنگِ بسیار روشن، متن و آیکن با نسخهٔ تیره‌تر (روشن) / روشن‌تر (تیره) رنگ کارت خوانا می‌شوند
+    final fg = Theme.of(context).brightness == Brightness.dark
+        ? Color.lerp(color, Colors.white, 0.28)!
+        : Color.lerp(color, Colors.black, 0.20)!;
     return Material(
       color: color.withValues(alpha: 0.1),
       shape: RoundedRectangleBorder(
@@ -171,9 +175,9 @@ class _StatCard extends StatelessWidget {
           padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 10),
           child: Column(
             children: [
-              Icon(icon, color: color, size: 20),
+              Icon(icon, color: fg, size: 20),
               const SizedBox(height: 4),
-              Text(value, style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: color)),
+              Text(value, style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: fg)),
               Text(label, textAlign: TextAlign.center, style: const TextStyle(fontSize: 11.5, height: 1.5)),
             ],
           ),

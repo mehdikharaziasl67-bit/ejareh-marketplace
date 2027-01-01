@@ -181,6 +181,36 @@ class _SearchScreenState extends State<SearchScreen> {
               padding: const EdgeInsets.symmetric(horizontal: 14),
               children: [
                 _QuickChip(
+                  label: 'جدیدترین',
+                  icon: Icons.fiber_new_outlined,
+                  selected: market.filters.sort == MarketplaceSort.newest,
+                  onSelected: (v) => market.setSort(v ? MarketplaceSort.newest : MarketplaceSort.promoted),
+                ),
+                _QuickChip(
+                  label: 'ارزان‌ترین',
+                  icon: Icons.price_change_outlined,
+                  selected: market.filters.sort == MarketplaceSort.cheapest,
+                  onSelected: (v) => market.setSort(v ? MarketplaceSort.cheapest : MarketplaceSort.promoted),
+                ),
+                _QuickChip(
+                  label: 'گران‌ترین',
+                  icon: Icons.payments_outlined,
+                  selected: market.filters.sort == MarketplaceSort.mostExpensive,
+                  onSelected: (v) => market.setSort(v ? MarketplaceSort.mostExpensive : MarketplaceSort.promoted),
+                ),
+                _QuickChip(
+                  label: 'ویژه',
+                  icon: Icons.star_rounded,
+                  selected: market.filters.featuredOnly,
+                  onSelected: market.setFeaturedOnly,
+                ),
+                _QuickChip(
+                  label: 'دارای تصویر',
+                  icon: Icons.photo_outlined,
+                  selected: market.filters.hasImageOnly,
+                  onSelected: market.setHasImageOnly,
+                ),
+                _QuickChip(
                   label: 'تحویل فوری',
                   icon: Icons.bolt_rounded,
                   selected: market.filters.instantOnly,
@@ -323,7 +353,7 @@ class _QuickChip extends StatelessWidget {
       padding: const EdgeInsets.only(left: 8),
       child: FilterChip(
         avatar: Icon(icon, size: 15, color: selected ? Theme.of(context).colorScheme.primary : scheme.onSurfaceVariant),
-        label: Text(label, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: selected ? Theme.of(context).colorScheme.primary : null)),
+        label: Text(label, style: TextStyle(fontSize: 14, fontWeight: selected ? FontWeight.w600 : FontWeight.w500, color: selected ? Theme.of(context).colorScheme.primary : scheme.onSurfaceVariant)),
         selectedColor: Theme.of(context).colorScheme.primary.withValues(alpha: 0.10),
         selected: selected,
         showCheckmark: false,
@@ -501,7 +531,7 @@ class _FilterSheetState extends State<_FilterSheet> {
               children: presets.map((opt) {
                 final selected = ctrl.text.trim() == opt;
                 return ChoiceChip(
-                  label: Text(opt, style: TextStyle(fontSize: 13.5, color: selected ? Theme.of(context).colorScheme.primary : null)),
+                  label: Text(opt, style: TextStyle(fontSize: 13.5, color: selected ? Theme.of(context).colorScheme.primary : Theme.of(context).colorScheme.onSurfaceVariant)),
                   selectedColor: Theme.of(context).colorScheme.primary.withValues(alpha: 0.10),
                   side: BorderSide(color: selected ? Theme.of(context).colorScheme.primary : const Color(0xFFCBD5E1)),
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
@@ -586,7 +616,7 @@ class _FilterSheetState extends State<_FilterSheet> {
                 final cat = kCategories[key]!;
                 final selected = market.filters.categorySlug == cat.slug;
                 return ChoiceChip(
-                  label: Text(cat.title, style: TextStyle(fontSize: 13, color: selected ? Theme.of(context).colorScheme.primary : null)),
+                  label: Text(cat.title, style: TextStyle(fontSize: 13, color: selected ? Theme.of(context).colorScheme.primary : Theme.of(context).colorScheme.onSurfaceVariant)),
                   selectedColor: Theme.of(context).colorScheme.primary.withValues(alpha: 0.10),
                   side: BorderSide(color: selected ? Theme.of(context).colorScheme.primary : const Color(0xFFCBD5E1)),
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
@@ -608,7 +638,7 @@ class _FilterSheetState extends State<_FilterSheet> {
                 children: infoForSlug(market.filters.categorySlug).subcategories.map((sub) {
                   final selected = market.filters.subcategory == sub;
                   return ChoiceChip(
-                    label: Text(sub, style: TextStyle(fontSize: 13.5, color: selected ? Theme.of(context).colorScheme.primary : null)),
+                    label: Text(sub, style: TextStyle(fontSize: 13.5, color: selected ? Theme.of(context).colorScheme.primary : Theme.of(context).colorScheme.onSurfaceVariant)),
                     selectedColor: Theme.of(context).colorScheme.primary.withValues(alpha: 0.10),
                     side: BorderSide(color: selected ? Theme.of(context).colorScheme.primary : const Color(0xFFCBD5E1)),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
