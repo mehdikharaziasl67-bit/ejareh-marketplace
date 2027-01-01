@@ -1,12 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../providers/auth_provider.dart';
 import '../providers/chat_provider.dart';
+import '../providers/dashboard_provider.dart';
 import '../providers/notifications_provider.dart';
 import 'foryou/foryou_screen.dart';
 import 'home/home_screen.dart';
 import 'messages/messages_screen.dart';
 import 'dashboard/dashboard_screen.dart';
+import 'dashboard/tab_my_listings.dart';
+import 'dashboard/tab_requests.dart';
 import 'wizard/wizard_screen.dart';
 import '../core/auth_guard.dart';
 
@@ -31,14 +35,19 @@ class _MainShellState extends State<MainShell> {
   final _homeKey = GlobalKey<HomeScreenState>();
 
   // صفحه جستجو با صفحه اصلی یکی است: تب جستجو همان خانه را با فوکوس روی فیلد سرچ نشان می‌دهد
-  late final List<Widget> _tabs = [
-    HomeScreen(key: _homeKey),
-    const ForYouScreen(),
-    SizedBox.shrink(), // تب جستجو: خانه نمایش داده می‌شود (این اسلات در IndexedStack دیده نمی‌شود)
-    SizedBox.shrink(), // جای دکمه‌ی ثبت آگهی
-    MessagesScreen(),
-    DashboardScreen(),
-  ];
+  // صفحات تب‌ها بر اساس نقش: اجاره‌گیرنده ← برای شما / اجاره‌دهنده ← آگهی‌های من و درخواست‌ها
+  List<Widget> _tabs(bool owner) => [
+        HomeScreen(
+            key: _homeKey,
+            onOpenTab: (i) {
+              if (mounted) setState(() => _index = i);
+            }),
+        owner ? const TabMyListings() : const ForYouScreen(),
+        SizedBox.shrink(), // تب جستجو (اجاره‌گیرنده) / جای دکمه‌ی ＋ (اجاره‌دهنده) — در هر دو حالت خانه نمایش داده می‌شود
+        owner ? const TabRequests() : SizedBox.shrink(),
+        MessagesScreen(),
+        DashboardScreen(),
+      ];
 
   Future<void> _openWizard() async {
     if (!await requireAuth(context)) return;
@@ -74,6 +83,9 @@ class _MainShellState extends State<MainShell> {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final isOwner = context.watch<AuthProvider>().isOwnerMode;
+    final pendingRequests =
+        context.watch<DashboardProvider>().incomingRequests.where((r) => r.status == 'pending').length;
     final unread = context.watch<ChatProvider>().unreadTotal;
     final bottomInset = MediaQuery.paddingOf(context).bottom;
     const anim = Duration(milliseconds: 280);
@@ -83,7 +95,7 @@ class _MainShellState extends State<MainShell> {
       extendBody: true,
       body: NotificationListener<ScrollNotification>(
         onNotification: _handleScroll,
-        child: IndexedStack(index: _index == 2 || _index == 3 ? 0 : _index, children: _tabs),
+        child: IndexedStack(index: _index == 2 ? 0 : _index, children: _tabs(isOwner)),
       ),
       bottomNavigationBar: AnimatedContainer(
         duration: anim,
@@ -113,11 +125,18 @@ class _MainShellState extends State<MainShell> {
               child: Row(
                 children: [
                   _navItem(0, Icons.home_outlined, Icons.home_rounded, 'خانه', scheme),
-                  _navItem(1, Icons.auto_awesome_outlined, Icons.auto_awesome, 'برای شما', scheme),
-                  _navItem(2, Icons.search_outlined, Icons.search_rounded, 'جستجو', scheme, weight: 2),
-                  Expanded(child: _centerCta(scheme)),
-                  _navItem(4, Icons.chat_bubble_outline_rounded, Icons.chat_bubble_rounded, 'پیام‌ها', scheme, badge: unread, weight: 2),
-                  _navItem(5, Icons.person_outline_rounded, Icons.person_rounded, 'حساب من', scheme),
+                  if (isOwner) ...[
+                    _navItem(1, Icons.shopping_bag_outlined, Icons.shopping_bag_rounded, 'آگهی‌های من', scheme),
+                    Expanded(child: _centerCta(scheme)),
+                    _navItem(3, Icons.fact_check_outlined, Icons.fact_check_rounded, 'درخواست‌ها', scheme, badge: pendingRequests),
+                    _navItem(4, Icons.chat_bubble_outline_rounded, Icons.chat_bubble_rounded, 'پیام‌ها', scheme, badge: unread, weight: 2),
+                    _navItem(5, Icons.person_outline_rounded, Icons.person_rounded, 'حساب من', scheme),
+                  ] else ...[
+                    _navItem(1, Icons.auto_awesome_outlined, Icons.auto_awesome, 'برای شما', scheme),
+                    _navItem(2, Icons.search_outlined, Icons.search_rounded, 'جستجو', scheme, weight: 2),
+                    _navItem(4, Icons.chat_bubble_outline_rounded, Icons.chat_bubble_rounded, 'پیام‌ها', scheme, badge: unread, weight: 2),
+                    _navItem(5, Icons.person_outline_rounded, Icons.person_rounded, 'حساب من', scheme),
+                  ],
                 ],
               ),
             ),

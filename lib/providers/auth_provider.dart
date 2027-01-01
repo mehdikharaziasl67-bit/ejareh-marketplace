@@ -17,6 +17,7 @@ class AuthProvider extends ChangeNotifier {
   bool _busy = false;
   String? _error;
   bool _sessionExpired = false;
+  bool? _ownerOverride;
 
   AuthProvider(this.client, this.api) {
     client.onUnauthorized = _handleUnauthorized;
@@ -33,6 +34,20 @@ class AuthProvider extends ChangeNotifier {
   /// به صفحه ورود با موبایل می‌رود. مهمانِ بدون سشن و خروج دستی شامل این
   /// مورد نیستند. این رفتار مختص اپ موبایل است و عمداً با سایت متفاوت است.
   bool get sessionExpired => _sessionExpired;
+
+  /// حالت نمایش اجاره‌دهنده (مالک)؛ از نقش پروفایل می‌آید و با سوییچ دستی کاربر عوض می‌شود
+  bool get isOwnerMode => _ownerOverride ?? (_user?.role == 'owner');
+
+  /// تغییر حالت اجاره‌گیرنده/اجاره‌دهنده و ذخیره در پروفایل (کاربر واردشده)
+  Future<void> setOwnerMode(bool owner) async {
+    _ownerOverride = owner;
+    notifyListeners();
+    if (isAuthenticated) {
+      try {
+        await updateProfile(role: owner ? 'owner' : 'renter');
+      } catch (_) {/* تغییر محلی می‌ماند */}
+    }
+  }
 
   Future<void> bootstrap() async {
     await client.bootstrap();
@@ -87,6 +102,7 @@ class AuthProvider extends ChangeNotifier {
       final u = res['user'];
       _user = u is AppUser ? u : await api.me();
       _status = AuthStatus.authenticated;
+      _ownerOverride = null;
       _sessionExpired = false;
       _error = null;
       notifyListeners();
@@ -123,6 +139,7 @@ class AuthProvider extends ChangeNotifier {
           ? userJson
           : (userJson is Map ? AppUser.fromJson(Map<String, dynamic>.from(userJson)) : await api.me());
       _status = AuthStatus.authenticated;
+      _ownerOverride = null;
       _sessionExpired = false;
       _error = null;
       notifyListeners();
@@ -142,6 +159,7 @@ class AuthProvider extends ChangeNotifier {
     await client.setToken(null);
     _user = null;
     _status = AuthStatus.unauthenticated;
+    _ownerOverride = null;
     _sessionExpired = false;
     notifyListeners();
   }
@@ -154,6 +172,7 @@ class AuthProvider extends ChangeNotifier {
       await client.setToken(null);
       _user = null;
       _status = AuthStatus.unauthenticated;
+      _ownerOverride = null;
       _sessionExpired = false;
       notifyListeners();
     } finally {

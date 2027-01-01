@@ -1,13 +1,19 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/auth_guard.dart';
 import '../../core/categories.dart';
+import '../../core/persian_format.dart';
 import '../../core/search_city.dart';
 import '../../models/listing.dart';
+import '../../models/request.dart';
 import '../../providers/auth_provider.dart';
+import '../../providers/dashboard_provider.dart';
 import '../../providers/favorites_provider.dart';
 import '../../providers/marketplace_provider.dart';
 import '../../providers/notifications_provider.dart';
+import '../../widgets/app_image.dart';
+import '../../widgets/avatar_initial.dart';
 import '../../widgets/city_picker_sheet.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/error_view.dart';
@@ -20,7 +26,10 @@ import '../notifications_screen.dart';
 import '../search/search_screen.dart';
 
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key});
+  /// بازکردن یک تب از نوبار توسط صفحه (آواتار ← حساب من، گفتگو ← پیام‌ها)
+  final void Function(int index)? onOpenTab;
+
+  const HomeScreen({super.key, this.onOpenTab});
 
   @override
   State<HomeScreen> createState() => HomeScreenState();
@@ -32,6 +41,7 @@ class HomeScreenState extends State<HomeScreen> {
   final _scrollController = ScrollController();
   bool _hasQuery = false;
   bool _showAll = false;
+  int? _monthIncome;
   bool _filterScrollDown = false;
   double _filterAccum = 0;
   double _lastScrollPixels = 0;
@@ -42,6 +52,9 @@ class HomeScreenState extends State<HomeScreen> {
     super.initState();
     _queryController.addListener(_onQueryTextChanged);
     _scrollController.addListener(_onScrollForFilter);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && context.read<AuthProvider>().isOwnerMode) _loadOwnerData();
+    });
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
       final market = context.read<MarketplaceProvider>();
@@ -110,6 +123,7 @@ class HomeScreenState extends State<HomeScreen> {
   /// فوکوس روی فیلد جستجو (از تب جستجو در نوبار)
   void focusSearch() {
     if (!mounted) return;
+    if (context.read<AuthProvider>().isOwnerMode) return;
     _scrollToTop();
     _searchFocus.requestFocus();
   }
@@ -219,6 +233,342 @@ class HomeScreenState extends State<HomeScreen> {
   }
 
 
+  Future<void> _setRoleMode(AuthProvider auth, bool owner) async {
+    if (owner == auth.isOwnerMode) return;
+    if (owner && !auth.isAuthenticated) {
+      // حالت اجاره‌دهنده بخش شخصی است: مهمان اول وارد می‌شود
+      if (!await requireAuth(context)) return;
+    }
+    if (!mounted) return;
+    await auth.setOwnerMode(owner);
+    if (owner) _loadOwnerData();
+    _scrollToTop();
+  }
+
+  Future<void> _loadOwnerData() async {
+    final dash = context.read<DashboardProvider>();
+    final uid = context.read<AuthProvider>().user?.id;
+    await dash.load(myUserId: uid);
+    if (!mounted) return;
+    try {
+      final payload = await dash.api.getMyListingStatsPayload();
+      if (mounted) setState(() => _monthIncome = payload.income?.thisMonthAmount ?? 0);
+    } catch (_) {/* کارت درآمد با «۰ تومان» می‌ماند */}
+  }
+
+  Future<void> _openProfileTab() async {
+    final auth = context.read<AuthProvider>();
+    if (!auth.isAuthenticated && !await requireAuth(context)) return;
+    if (!mounted) return;
+    widget.onOpenTab?.call(5);
+  }
+
+  Widget _roleToggle(AuthProvider auth, ColorScheme scheme) {
+    final owner = auth.isOwnerMode;
+    Widget opt(String label, bool active, VoidCallback onTap) => Expanded(
+          child: InkWell(
+            borderRadius: BorderRadius.circular(999),
+            onTap: onTap,
+            child: Container(
+              padding: const EdgeInsets.symmetric(vertical: 9),
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: active ? Colors.white : Colors.transparent,
+                borderRadius: BorderRadius.circular(999),
+                boxShadow: active
+                    ? [BoxShadow(color: Colors.black.withValues(alpha: 0.08), blurRadius: 6, offset: const Offset(0, 2))]
+                    : null,
+              ),
+              child: Text(label,
+                  style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+                      color: active ? scheme.primary : scheme.onSurfaceVariant)),
+            ),
+          ),
+        );
+    return Material(
+      color: scheme.surfaceContainerHighest,
+      borderRadius: BorderRadius.circular(999),
+      child: Padding(
+        padding: const EdgeInsets.all(4),
+        child: Row(
+          children: [
+            opt('اجاره‌گیرنده', !owner, () => _setRoleMode(auth, false)),
+            opt('اجاره‌دهنده', owner, () => _setRoleMode(auth, true)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _ownerStat(String value, String label) {
+    final scheme = Theme.of(context).colorScheme;
+    return Expanded(
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 6),
+        decoration: BoxDecoration(
+            color: scheme.surfaceContainerHighest.withValues(alpha: 0.5), borderRadius: BorderRadius.circular(16)),
+        child: Column(
+          children: [
+            Text(value, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: scheme.primary)),
+            const SizedBox(height: 4),
+            Text(label, style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  String _statusLabel(String s) => switch (s) {
+        'active' => 'فعال',
+        'pending_review' => 'در انتظار بررسی',
+        'pending_payment' => 'در انتظار پرداخت',
+        'paused' => 'متوقف',
+        'rejected' => 'رد شده',
+        _ => s,
+      };
+
+  String _ownerPriceText(Listing l) {
+    if (l.priceDaily != null && l.priceDaily! > 0) return 'اجاره روزانه: ${formatToman(l.priceDaily)}';
+    if (l.priceMonthly != null && l.priceMonthly! > 0) return 'اجاره ماهانه: ${formatToman(l.priceMonthly)}';
+    if (l.priceWeekly != null && l.priceWeekly! > 0) return 'اجاره هفتگی: ${formatToman(l.priceWeekly)}';
+    if (l.priceYearly != null && l.priceYearly! > 0) return 'اجاره سالانه: ${formatToman(l.priceYearly)}';
+    return 'توافقی';
+  }
+
+  String _requestTime(String? iso) {
+    if (iso == null || iso.isEmpty) return '';
+    final dt = DateTime.tryParse(iso);
+    if (dt == null) return '';
+    final diff = DateTime.now().difference(dt);
+    if (diff.isNegative) return '';
+    if (diff.inMinutes < 60) {
+      final m = diff.inMinutes < 1 ? 1 : diff.inMinutes;
+      return '${toPersianDigits(m.toString())} دقیقه پیش';
+    }
+    if (diff.inHours < 24) return '${toPersianDigits(diff.inHours.toString())} ساعت پیش';
+    if (diff.inDays == 1) return 'دیروز';
+    if (diff.inDays < 30) return '${toPersianDigits(diff.inDays.toString())} روز پیش';
+    return '';
+  }
+
+  Widget _requestCard(DashboardProvider dash, RentalRequest r, ColorScheme scheme) {
+    final who = (r.renterName != null && r.renterName!.trim().isNotEmpty)
+        ? r.renterName!
+        : ((r.counterpartyName != null && r.counterpartyName!.trim().isNotEmpty) ? r.counterpartyName! : 'درخواست‌کننده');
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+      child: Container(
+        padding: const EdgeInsets.all(14),
+        decoration:
+            BoxDecoration(border: Border.all(color: scheme.outlineVariant), borderRadius: BorderRadius.circular(16)),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(child: Text(who, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700))),
+                Text(_requestTime(r.createdAt), style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Text('درخواست اجاره «${r.listingTitle ?? 'آگهی'}»',
+                style: TextStyle(fontSize: 13.5, color: scheme.onSurfaceVariant)),
+            if (r.totalPrice != null && r.totalPrice! > 0) ...[
+              const SizedBox(height: 2),
+              Text('مبلغ: ${formatToman(r.totalPrice)}', style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant)),
+            ],
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: () => dash.updateRequestStatus(r.id, 'approved'),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: scheme.primary,
+                      side: BorderSide(color: scheme.primary),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    ),
+                    child: const Text('تأیید درخواست'),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: () => widget.onOpenTab?.call(4),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: scheme.onSurface,
+                      side: BorderSide(color: scheme.outlineVariant),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    ),
+                    child: const Text('گفتگو'),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _ownerListingRow(Listing l, ColorScheme scheme) {
+    final cover = l.images.isNotEmpty ? l.images.first : null;
+    final stColor = l.status == 'active' ? scheme.primary : const Color(0xFFB45309);
+    return InkWell(
+      onTap: () => _openDetail(l),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                          child: Text(l.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700))),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+                        decoration: BoxDecoration(
+                            color: stColor.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(999)),
+                        child: Text(_statusLabel(l.status),
+                            style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: stColor)),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 5),
+                  Text(
+                      '${toPersianDigits(l.views.toString())} بازدید${l.ownerRating > 0 ? ' • ${toPersianDigits(l.ownerRating.toStringAsFixed(1)).replaceAll('.', '٫')} امتیاز' : ''}',
+                      style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant)),
+                  const SizedBox(height: 4),
+                  Text(_ownerPriceText(l),
+                      style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: scheme.primary)),
+                ],
+              ),
+            ),
+            const SizedBox(width: 12),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(12),
+              child: SizedBox(
+                width: 96,
+                height: 96,
+                child: cover != null && cover.isNotEmpty
+                    ? AppImage(imageUrl: cover, width: 96, height: 96, fit: BoxFit.cover)
+                    : Container(
+                        color: scheme.surfaceContainerHighest,
+                        child: Icon(Icons.image_outlined, color: scheme.onSurfaceVariant, size: 26)),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// محتوای صفحه اصلی مالک: درآمد، آمار، درخواست‌های جدید، آگهی‌های فعال من
+  List<Widget> _ownerSliverList(DashboardProvider dash, ColorScheme scheme) {
+    if (dash.loading && dash.myListings.isEmpty) {
+      return const [
+        SliverToBoxAdapter(
+            child: Padding(padding: EdgeInsets.fromLTRB(16, 18, 16, 0), child: LoadingSkeleton(count: 3))),
+        SliverToBoxAdapter(child: SizedBox(height: 96)),
+      ];
+    }
+    final activeMine = dash.myListings.where((l) => l.status == 'active').toList();
+    final pendingMine =
+        dash.myListings.where((l) => l.status == 'pending_review' || l.status == 'pending_payment').toList();
+    final mineShown = [...activeMine, ...pendingMine];
+    final newRequests = dash.incomingRequests.where((r) => r.status == 'pending').take(3).toList();
+    final totalViews = dash.myListings.fold<int>(0, (s, l) => s + l.views);
+
+    Widget header(String t) => SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 20, 16, 4),
+            child: SectionHeader(title: t),
+          ),
+        );
+
+    return [
+      // کارت درآمد ماه
+      SliverToBoxAdapter(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
+          child: Container(
+            padding: const EdgeInsets.all(18),
+            decoration: BoxDecoration(
+              gradient: LinearGradient(colors: [scheme.primary, const Color(0xFF115E59)]),
+              borderRadius: BorderRadius.circular(20),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('درآمد اجاره این ماه',
+                    style: TextStyle(fontSize: 13, color: Colors.white.withValues(alpha: 0.85))),
+                const SizedBox(height: 6),
+                Text(_monthIncome == null ? '…' : formatToman(_monthIncome),
+                    style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800, color: Colors.white)),
+              ],
+            ),
+          ),
+        ),
+      ),
+      // آمار سریع
+      SliverToBoxAdapter(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+          child: Row(
+            children: [
+              _ownerStat(toPersianDigits(totalViews.toString()), 'بازدید آگهی‌ها'),
+              const SizedBox(width: 10),
+              _ownerStat(toPersianDigits(newRequests.length.toString()), 'درخواست جدید'),
+              const SizedBox(width: 10),
+              _ownerStat(toPersianDigits(dash.activeCount.toString()), 'آگهی فعال'),
+            ],
+          ),
+        ),
+      ),
+      // درخواست‌های جدید
+      if (newRequests.isNotEmpty) ...[
+        header('درخواست‌های جدید'),
+        SliverList(
+          delegate: SliverChildBuilderDelegate(
+            (context, i) => _requestCard(dash, newRequests[i], scheme),
+            childCount: newRequests.length,
+          ),
+        ),
+      ],
+      // آگهی‌های فعال من
+      header('آگهی‌های فعال من'),
+      if (mineShown.isEmpty)
+        const SliverToBoxAdapter(
+            child: EmptyState(title: 'هنوز آگهی فعالی ندارید', subtitle: 'با دکمه + اولین آگهی‌تان را ثبت کنید.'))
+      else
+        SliverList(
+          delegate: SliverChildBuilderDelegate(
+            (context, i) {
+              final l = mineShown[i];
+              return Column(
+                children: [
+                  _ownerListingRow(l, scheme),
+                  if (i < mineShown.length - 1)
+                    Divider(height: 1, indent: 16, endIndent: 16, color: scheme.outlineVariant.withValues(alpha: 0.5)),
+                ],
+              );
+            },
+            childCount: mineShown.length,
+          ),
+        ),
+      const SliverToBoxAdapter(child: SizedBox(height: 96)),
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
@@ -226,7 +576,10 @@ class HomeScreenState extends State<HomeScreen> {
     final favorites = context.watch<FavoritesProvider>();
     final notifications = context.watch<NotificationsProvider>();
     // بازیابی انتخاب شهر ذخیره‌شده در پروفایل پس از لاگین (هم‌تراز سایت)
-    final authUser = context.watch<AuthProvider>().user;
+    final auth = context.watch<AuthProvider>();
+    final authUser = auth.user;
+    final isOwner = auth.isOwnerMode;
+    final dash = context.watch<DashboardProvider>();
     if (authUser != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         market.initCities(lastSearchCity: authUser.lastSearchCity, profileCity: authUser.city);
@@ -269,35 +622,36 @@ class HomeScreenState extends State<HomeScreen> {
       body: SafeArea(
         child: Column(
           children: [
-            // ---------- جستجو (ثابت در بالای صفحه؛ چیزی بالای فیلد جستجو نیست) ----------
+            // ---------- هدر: آواتار + سوییچ نقش + اعلان ----------
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
               child: Row(
                 children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _queryController,
-                      focusNode: _searchFocus,
-                      textInputAction: TextInputAction.search,
-                      onChanged: (v) => market.setQuery(v),
-                      onSubmitted: (_) => _searchFocus.unfocus(),
-                      decoration: InputDecoration(
-                        hintText: 'جستجوی آگهی، کالا یا شهر…',
-                        prefixIcon: const Icon(Icons.search),
-                        suffixIcon: _queryController.text.isNotEmpty
-                            ? IconButton(icon: const Icon(Icons.clear), onPressed: () { _queryController.clear(); market.setQuery(''); })
-                            : null,
-                        isDense: true,
-                      ),
+                  Material(
+                    shape: const CircleBorder(),
+                    clipBehavior: Clip.antiAlias,
+                    child: InkWell(
+                      onTap: _openProfileTab,
+                      child: authUser != null
+                          ? AvatarInitial(name: authUser.fullName.isNotEmpty ? authUser.fullName : 'کاربر', radius: 19)
+                          : Container(
+                              width: 38,
+                              height: 38,
+                              decoration: BoxDecoration(color: scheme.surfaceContainerHighest, shape: BoxShape.circle),
+                              child: Icon(Icons.person_outline_rounded, size: 20, color: scheme.onSurfaceVariant),
+                            ),
                     ),
                   ),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: 10),
+                  Expanded(child: _roleToggle(auth, scheme)),
+                  const SizedBox(width: 10),
                   Material(
                     color: scheme.surfaceContainerHighest,
                     borderRadius: BorderRadius.circular(14),
                     child: InkWell(
                       borderRadius: BorderRadius.circular(14),
-                      onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const NotificationsScreen())),
+                      onTap: () => Navigator.of(context)
+                          .push(MaterialPageRoute(builder: (_) => const NotificationsScreen())),
                       child: Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
                         child: Badge(
@@ -311,8 +665,40 @@ class HomeScreenState extends State<HomeScreen> {
                 ],
               ),
             ),
+            // ---------- فیلد جستجو (فقط حالت اجاره‌گیرنده) ----------
+            if (!isOwner)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                child: TextField(
+                  controller: _queryController,
+                  focusNode: _searchFocus,
+                  textInputAction: TextInputAction.search,
+                  onChanged: (v) => market.setQuery(v),
+                  onSubmitted: (_) => _searchFocus.unfocus(),
+                  decoration: InputDecoration(
+                    hintText: 'جستجوی آگهی، کالا یا شهر…',
+                    prefixIcon: const Icon(Icons.search),
+                    suffixIcon: _queryController.text.isNotEmpty
+                        ? IconButton(
+                            icon: const Icon(Icons.clear),
+                            onPressed: () {
+                              _queryController.clear();
+                              market.setQuery('');
+                            })
+                        : null,
+                    isDense: true,
+                  ),
+                ),
+              ),
             Expanded(
-              child: RefreshIndicator(
+              child: isOwner
+                  ? RefreshIndicator(
+                      onRefresh: _loadOwnerData,
+                      child: CustomScrollView(
+                        slivers: _ownerSliverList(dash, scheme),
+                      ),
+                    )
+                  : RefreshIndicator(
                 onRefresh: () async {
                   await market.load(refresh: true);
                   await notifications.load();

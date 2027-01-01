@@ -133,6 +133,54 @@ class ListingRow extends StatelessWidget {
                     ),
                   ),
                 ),
+                // نشان امتیاز مالک (پایین چپ تصویر)
+                if (listing.ownerRating > 0)
+                  Positioned(
+                    bottom: 6,
+                    left: 6,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.55),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(Icons.star_rounded, size: 11, color: Color(0xFFFB923C)),
+                          const SizedBox(width: 3),
+                          Text(
+                            toPersianDigits(listing.ownerRating.toStringAsFixed(1)).replaceAll('.', '٫'),
+                            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Colors.white),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                // نشان تعداد عکس (پایین راست تصویر)
+                if (listing.images.length > 1)
+                  Positioned(
+                    bottom: 6,
+                    right: 6,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.55),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(Icons.photo_camera_outlined, size: 11, color: Colors.white),
+                          const SizedBox(width: 3),
+                          Text(
+                            toPersianDigits(listing.images.length.toString()),
+                            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Colors.white),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
               ],
             ),
           ],
