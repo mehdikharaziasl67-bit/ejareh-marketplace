@@ -132,7 +132,7 @@ class _MainShellState extends State<MainShell> {
                   _navItem(0, Icons.home_outlined, Icons.home_rounded, 'خانه', scheme),
                   if (isOwner) ...[
                     _navItem(1, Icons.shopping_bag_outlined, Icons.shopping_bag_rounded, 'آگهی‌های من', scheme),
-                    Expanded(child: _centerCta(scheme)),
+                    _ctaNavItem(scheme),
                     _navItem(3, Icons.fact_check_outlined, Icons.fact_check_rounded, 'درخواست‌ها', scheme, badge: pendingRequests),
                     _navItem(4, Icons.chat_bubble_outline_rounded, Icons.chat_bubble_rounded, 'پیام‌ها', scheme, badge: unread, weight: 2),
                   ] else ...[
@@ -149,21 +149,40 @@ class _MainShellState extends State<MainShell> {
     );
   }
 
-  Widget _centerCta(ColorScheme scheme) {
-    return Center(
-      child: GestureDetector(
+  /// گزینه «ثبت آگهی» در مرکز نوبار: دایره با علامت + و برچسب زیر آن (هم‌ریتم بقیه گزینه‌ها)
+  Widget _ctaNavItem(ColorScheme scheme) {
+    return Expanded(
+      child: InkWell(
+        borderRadius: BorderRadius.circular(999),
         onTap: _openWizard,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 260),
-          curve: Curves.easeInOut,
-          width: _compact ? 48 : 58,
-          height: _compact ? 48 : 58,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            gradient: LinearGradient(colors: [scheme.primary, const Color(0xFF2DD4BF)]),
-            boxShadow: [BoxShadow(color: scheme.primary.withValues(alpha: 0.4), blurRadius: 12, offset: const Offset(0, 4))],
-          ),
-          child: Icon(Icons.add_rounded, color: Colors.white, size: _compact ? 28 : 32),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            AnimatedContainer(
+              duration: const Duration(milliseconds: 220),
+              curve: Curves.easeInOut,
+              width: _compact ? 38 : 42,
+              height: _compact ? 38 : 42,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: scheme.surface,
+                border: Border.all(color: scheme.primary, width: 2),
+                boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.08), blurRadius: 6, offset: const Offset(0, 2))],
+              ),
+              child: Icon(Icons.add_rounded, color: scheme.primary, size: _compact ? 22 : 24),
+            ),
+            AnimatedSize(
+              duration: const Duration(milliseconds: 220),
+              curve: Curves.easeInOut,
+              alignment: Alignment.topCenter,
+              child: _compact
+                  ? const SizedBox.shrink()
+                  : Padding(
+                      padding: const EdgeInsets.only(top: 3),
+                      child: Text('ثبت آگهی', maxLines: 1, softWrap: false, style: TextStyle(fontSize: 12, height: 1.3, color: scheme.primary, fontWeight: FontWeight.w600)),
+                    ),
+            ),
+          ],
         ),
       ),
     );
