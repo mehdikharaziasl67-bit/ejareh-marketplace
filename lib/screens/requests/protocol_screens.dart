@@ -12,6 +12,7 @@ import '../../providers/dashboard_provider.dart';
 import '../../api/api_exception.dart';
 import '../../providers/auth_provider.dart';
 import '../dashboard/dashboard_screen.dart';
+import '../main_shell.dart';
 
 /// پیام سرور برای پروفایل ناقص (PROFILE_INCOMPLETE) — عین متن سایت
 const String kProfileIncompleteMessage =
@@ -71,9 +72,15 @@ abstract class _ProtocolBase<T extends StatefulWidget> extends State<T> {
       ),
     );
     if (goProfile != true || !mounted) return;
-    Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => const DashboardScreen(initialTab: 8)),
-    );
+    final nav = Navigator.of(context);
+    final openAccount = MainShell.openAccountHandler;
+    if (openAccount != null) {
+      // حساب کاربری روی شِل باز می‌شود تا نوبار باتوم بماند و کاربر به بن‌بست نرسد
+      nav.popUntil((route) => route.isFirst);
+      openAccount(8);
+    } else {
+      nav.push(MaterialPageRoute(builder: (_) => const DashboardScreen(initialTab: 8)));
+    }
   }
 
   Future<void> submit(List<String> photoUrls);

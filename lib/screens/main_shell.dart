@@ -15,6 +15,10 @@ import 'wizard/wizard_screen.dart';
 import '../core/auth_guard.dart';
 
 class MainShell extends StatefulWidget {
+  /// هندلر بازکردن «حساب من» روی همین پوسته، برای صفحه‌هایی که روی شِل پوش شده‌اند (مثل جزئیات اعلان).
+  /// با این کار داشبورد به‌جای پوش‌شدن روی صفحه، تب شِل می‌شود و نوبار باتوم همیشه می‌ماند.
+  static void Function(int initialTab)? openAccountHandler;
+
   const MainShell({super.key});
 
   @override
@@ -34,6 +38,34 @@ class _MainShellState extends State<MainShell> {
 
   final _homeKey = GlobalKey<HomeScreenState>();
 
+  /// تب شروع داشبورد هنگام بازشدن «حساب من» از صفحه‌های پوش‌شده (مثلاً ۸ = پروفایل از اعلان امنیتی)
+  int _dashboardTab = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    MainShell.openAccountHandler = _openAccountTab;
+  }
+
+  @override
+  void dispose() {
+    if (identical(MainShell.openAccountHandler, _openAccountTab)) {
+      MainShell.openAccountHandler = null;
+    }
+    super.dispose();
+  }
+
+  /// بازکردن حساب کاربری (داشبورد) روی شِل: نوبار می‌ماند و کاربر بین صفحه‌ها جابه‌جا می‌شود
+  void _openAccountTab(int initialTab) {
+    if (!mounted) return;
+    setState(() {
+      _dashboardTab = initialTab;
+      _index = 5;
+      _compact = true;
+      _scrollAccum = 0;
+    });
+  }
+
   // صفحه جستجو با صفحه اصلی یکی است: تب جستجو همان خانه را با فوکوس روی فیلد سرچ نشان می‌دهد
   // صفحات تب‌ها بر اساس نقش: اجاره‌گیرنده ← برای شما / اجاره‌دهنده ← آگهی‌های من و درخواست‌ها
   // حساب کاربری (DashboardScreen، ایندکس ۵) در نوبار نیست و فقط از آواتار هدر خانه باز می‌شود
@@ -42,13 +74,18 @@ class _MainShellState extends State<MainShell> {
             key: _homeKey,
             searchMode: _index == 2,
             onOpenTab: (i) {
-              if (mounted) setState(() => _index = i);
+              if (mounted) {
+                setState(() {
+                  _index = i;
+                  if (i == 5) _dashboardTab = 0;
+                });
+              }
             }),
         owner ? TabMyListings(onBack: () { if (mounted) setState(() => _index = 0); }) : const ForYouScreen(),
         SizedBox.shrink(), // تب جستجو (اجاره‌گیرنده) / جای دکمه‌ی ＋ (اجاره‌دهنده) — در هر دو حالت خانه نمایش داده می‌شود
         owner ? const TabRequests() : SizedBox.shrink(),
         MessagesScreen(),
-        DashboardScreen(),
+        DashboardScreen(key: ValueKey(_dashboardTab), initialTab: _dashboardTab),
       ];
 
   Future<void> _openWizard() async {

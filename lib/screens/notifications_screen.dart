@@ -9,6 +9,7 @@ import '../widgets/error_view.dart';
 import '../widgets/loading_skeleton.dart';
 import 'billing/billing_screen.dart';
 import 'dashboard/dashboard_screen.dart';
+import 'main_shell.dart';
 
 class NotificationsScreen extends StatefulWidget {
   const NotificationsScreen({super.key});
@@ -102,17 +103,17 @@ class _NotificationDetailScreen extends StatelessWidget {
     return JalaliDate.toPersianDigits('${j.toMediumString()} • ساعت $hh:$mm');
   }
 
-  ({String label, Widget page, IconData icon})? _targetFor(AppNotification n) {
+  ({String label, Widget page, IconData icon, int? dashboardTab})? _targetFor(AppNotification n) {
     // هشدار امنیتی ورود جدید: مستقیم به بخش نشست‌های فعال در پروفایل
     if (n.type == 'security') {
-      return (label: 'مشاهده نشست‌های فعال', page: const DashboardScreen(initialTab: 8), icon: Icons.devices_outlined);
+      return (label: 'مشاهده نشست‌های فعال', page: const DashboardScreen(initialTab: 8), icon: Icons.devices_outlined, dashboardTab: 8);
     }
     final text = '${n.title} ${n.body}';
     if (text.contains('پرداخت') || text.contains('فاکتور') || text.contains('صورتحساب') || text.contains('صورت‌حساب')) {
-      return (label: 'مشاهده صورت‌حساب', page: const BillingScreen(), icon: Icons.receipt_long_outlined);
+      return (label: 'مشاهده صورت‌حساب', page: const BillingScreen(), icon: Icons.receipt_long_outlined, dashboardTab: null);
     }
     if (text.contains('آگهی') || text.contains('درخواست') || text.contains('تأیید') || text.contains('تایید')) {
-      return (label: 'مشاهده در حساب من', page: const DashboardScreen(), icon: Icons.dashboard_outlined);
+      return (label: 'مشاهده در حساب من', page: const DashboardScreen(), icon: Icons.dashboard_outlined, dashboardTab: 0);
     }
     return null;
   }
@@ -184,9 +185,17 @@ class _NotificationDetailScreen extends StatelessWidget {
             const SizedBox(height: 12),
             if (target != null) ...[
               FilledButton.icon(
-                onPressed: () => Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => target.page),
-                ),
+                onPressed: () {
+                  final nav = Navigator.of(context);
+                  final openAccount = MainShell.openAccountHandler;
+                  nav.popUntil((route) => route.isFirst);
+                  // حساب کاربری روی شِل باز می‌شود تا نوبار باتوم بماند و کاربر بین صفحه‌ها جابه‌جا شود (بن‌بست نشود)
+                  if (target.dashboardTab != null && openAccount != null) {
+                    openAccount(target.dashboardTab!);
+                  } else {
+                    nav.push(MaterialPageRoute(builder: (_) => target.page));
+                  }
+                },
                 icon: Icon(target.icon),
                 label: Text(target.label),
               ),
