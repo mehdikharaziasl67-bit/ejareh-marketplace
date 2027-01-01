@@ -54,37 +54,52 @@ class _TabRequestsState extends State<TabRequests> with SingleTickerProviderStat
     final pendingIncoming = dash.incomingRequests.where((r) => r.status == 'pending').length;
     final scheme = Theme.of(context).colorScheme;
 
-    return Column(
+    // داخل داشبورد هدر فشرده می‌ماند؛ در تب نوبار عنوان و چیپ انتظار به اپ‌بار استاندارد صفحه می‌روند
+    final inDashboard = DefaultTabController.maybeOf(context) != null;
+    final pendingChip = pendingIncoming > 0
+        ? Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+            decoration: BoxDecoration(
+              color: scheme.primary.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(999),
+              border: Border.all(color: scheme.primary.withValues(alpha: 0.35)),
+            ),
+            child: Text('${toPersianDigits(pendingIncoming.toString())} در انتظار بررسی',
+                style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: scheme.primary)),
+          )
+        : null;
+
+    final content = Column(
       children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-          child: Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text('درخواست‌های اجاره', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800)),
-                    const SizedBox(height: 2),
-                    Text(_inner.index == 0 ? 'درخواست‌های دریافتی از اجاره‌گیرنده‌ها' : 'درخواست‌های ارسالی شما به مالکان',
-                        style: TextStyle(fontSize: 12.5, color: scheme.onSurfaceVariant)),
-                  ],
-                ),
-              ),
-              if (pendingIncoming > 0)
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                  decoration: BoxDecoration(
-                    color: scheme.primary.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(999),
-                    border: Border.all(color: scheme.primary.withValues(alpha: 0.35)),
+        if (inDashboard)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text('درخواست‌های اجاره', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800)),
+                      const SizedBox(height: 2),
+                      Text(_inner.index == 0 ? 'درخواست‌های دریافتی از اجاره‌گیرنده‌ها' : 'درخواست‌های ارسالی شما به مالکان',
+                          style: TextStyle(fontSize: 12.5, color: scheme.onSurfaceVariant)),
+                    ],
                   ),
-                  child: Text('${toPersianDigits(pendingIncoming.toString())} در انتظار بررسی',
-                      style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: scheme.primary)),
                 ),
-            ],
+                if (pendingChip != null) pendingChip,
+              ],
+            ),
+          )
+        else
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+            child: Align(
+              alignment: Alignment.centerRight,
+              child: Text(_inner.index == 0 ? 'درخواست‌های دریافتی از اجاره‌گیرنده‌ها' : 'درخواست‌های ارسالی شما به مالکان',
+                  style: TextStyle(fontSize: 12.5, color: scheme.onSurfaceVariant)),
+            ),
           ),
-        ),
         const SizedBox(height: 10),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 0),
@@ -123,6 +138,22 @@ class _TabRequestsState extends State<TabRequests> with SingleTickerProviderStat
                 ),
         ),
       ],
+    );
+
+    if (inDashboard) return content;
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('درخواست‌های اجاره'),
+        actions: [
+          if (pendingChip != null)
+            Padding(
+              padding: const EdgeInsets.only(left: 16),
+              child: Center(child: pendingChip),
+            ),
+        ],
+      ),
+      body: content,
     );
   }
 }

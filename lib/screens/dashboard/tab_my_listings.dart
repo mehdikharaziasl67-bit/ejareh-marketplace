@@ -157,11 +157,33 @@ class TabMyListings extends StatelessWidget {
     );
     }
 
-    return Column(
-      children: [
-        header,
-        Expanded(child: body),
-      ],
+    // داخل داشبورد: هدر فشرده با برگشت به نمای کلی می‌ماند؛ در تب نوبار: اپ‌بار استاندارد صفحه
+    if (DefaultTabController.maybeOf(context) != null) {
+      return Column(
+        children: [
+          header,
+          Expanded(child: body),
+        ],
+      );
+    }
+
+    return Scaffold(
+      appBar: AppBar(
+        leading: IconButton(
+          tooltip: 'بازگشت',
+          onPressed: () => _goBack(context),
+          icon: Transform.flip(flipX: Directionality.of(context) == TextDirection.rtl, child: const Icon(Icons.arrow_back_rounded)),
+        ),
+        title: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text('آگهی‌های من'),
+            const SizedBox(width: 8),
+            Text('${toPersianDigits(dash.myListings.length.toString())} آگهی', style: TextStyle(fontSize: 13, color: Theme.of(context).colorScheme.onSurfaceVariant)),
+          ],
+        ),
+      ),
+      body: body,
     );
   }
 
