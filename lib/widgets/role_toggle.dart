@@ -54,8 +54,8 @@ class RoleToggle extends StatelessWidget {
         padding: const EdgeInsets.all(4),
         child: Row(
           children: [
-            opt('اجاره‌گیرنده', !owner, () => _setRole(context, false)),
-            opt('اجاره‌دهنده', owner, () => _setRole(context, true)),
+            opt('اجاره', !owner, () => _setRole(context, false)),
+            opt('مالک', owner, () => _setRole(context, true)),
           ],
         ),
       ),
