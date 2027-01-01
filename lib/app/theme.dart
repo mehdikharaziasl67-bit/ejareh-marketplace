@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 /// هویت بصری «اجاره»:
 /// Primary Teal #0F766E (روشن) / #14B8A6 & #2DD4BF (تیره و اکسنت)
-/// سطوح: روشن #F8FAFC / #FFFFFF — تیره #0B1120 / #111827
+/// سطوح: روشن #F7FCFA / #FFFFFF — تیره #0B1120 / #111827
 /// وضعیت‌ها: Amber (در انتظار)، Sky (در بررسی)، Emerald (تایید)، Rose (رد/هشدار)
 class EjarehTheme {
   static const seed = Color(0xFF0F766E);
@@ -12,7 +12,7 @@ class EjarehTheme {
   static const statusVerified = Color(0xFF10B981);
   static const statusRejected = Color(0xFFF43F5E);
 
-  static const lightScaffold = Color(0xFFF8FAFC);
+  static const lightScaffold = Color(0xFFF7FCFA);
   static const darkScaffold = Color(0xFF0B1120);
   static const darkSurface = Color(0xFF111827);
 
@@ -47,18 +47,18 @@ class EjarehTheme {
         margin: EdgeInsets.zero,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(16),
-          side: const BorderSide(color: Color(0xFFE2E8F0)),
+          side: const BorderSide(color: Color(0xFFDCEBE5)),
         ),
       ),
       chipTheme: ChipThemeData(
-        backgroundColor: const Color(0xFFF1F5F9),
+        backgroundColor: const Color(0xFFEFF7F3),
         selectedColor: const Color(0xFF0F766E),
         secondarySelectedColor: const Color(0xFF0F766E),
         labelStyle: const TextStyle(fontFamily: 'Vazirmatn', fontSize: 14),
         side: BorderSide.none,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
       ),
-      inputDecorationTheme: _inputTheme(scheme, const Color(0xFFE2E8F0), Colors.white),
+      inputDecorationTheme: _inputTheme(scheme, const Color(0xFFDCEBE5), Colors.white),
       filledButtonTheme: _filledButton(),
       outlinedButtonTheme: _outlinedButton(scheme),
       bottomNavigationBarTheme: const BottomNavigationBarThemeData(
@@ -75,13 +75,80 @@ class EjarehTheme {
           const TextStyle(fontFamily: 'Vazirmatn', fontSize: 13),
         ),
       ),
-      dividerTheme: const DividerThemeData(color: Color(0xFFE2E8F0), thickness: 1),
+      dividerTheme: const DividerThemeData(color: Color(0xFFDCEBE5), thickness: 1),
       snackBarTheme: SnackBarThemeData(
         backgroundColor: const Color(0xFF0F172A),
         contentTextStyle: const TextStyle(fontFamily: 'Vazirmatn', color: Colors.white),
         behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
       ),
+      dialogTheme: DialogThemeData(
+        backgroundColor: scheme.surface,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        titleTextStyle: TextStyle(fontFamily: 'Vazirmatn', fontSize: 19, fontWeight: FontWeight.w700, color: scheme.onSurface),
+        contentTextStyle: TextStyle(fontFamily: 'Vazirmatn', fontSize: 15, height: 1.7, color: scheme.onSurfaceVariant),
+      ),
+      bottomSheetTheme: BottomSheetThemeData(
+        backgroundColor: scheme.surface,
+        modalBackgroundColor: scheme.surface,
+        shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      ),
+      popupMenuTheme: PopupMenuThemeData(
+        color: scheme.surface,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        elevation: 6,
+      ),
+      textButtonTheme: TextButtonThemeData(
+        style: TextButton.styleFrom(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+          textStyle: const TextStyle(fontFamily: 'Vazirmatn', fontWeight: FontWeight.w600, fontSize: 15),
+        ),
+      ),
+      elevatedButtonTheme: ElevatedButtonThemeData(
+        style: ElevatedButton.styleFrom(
+          minimumSize: const Size.fromHeight(52),
+          elevation: 0,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          textStyle: const TextStyle(fontFamily: 'Vazirmatn', fontWeight: FontWeight.w600, fontSize: 17),
+        ),
+      ),
+      listTileTheme: ListTileThemeData(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        iconColor: scheme.onSurfaceVariant,
+        textColor: scheme.onSurface,
+      ),
+      tabBarTheme: TabBarThemeData(
+        labelColor: scheme.primary,
+        unselectedLabelColor: scheme.onSurfaceVariant,
+        indicatorColor: scheme.primary,
+        indicatorSize: TabBarIndicatorSize.label,
+        labelStyle: const TextStyle(fontFamily: 'Vazirmatn', fontSize: 15, fontWeight: FontWeight.w700),
+        unselectedLabelStyle: const TextStyle(fontFamily: 'Vazirmatn', fontSize: 15),
+      ),
+      segmentedButtonTheme: SegmentedButtonThemeData(
+        style: ButtonStyle(
+          shape: WidgetStateProperty.all(RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
+          side: WidgetStateProperty.all(BorderSide(color: scheme.outlineVariant)),
+        ),
+      ),
+      switchTheme: SwitchThemeData(
+        thumbColor: WidgetStateProperty.resolveWith((states) => states.contains(WidgetState.selected) ? Colors.white : scheme.onSurfaceVariant),
+        trackColor: WidgetStateProperty.resolveWith((states) => states.contains(WidgetState.selected) ? scheme.primary : scheme.surfaceContainerHighest),
+      ),
+      checkboxTheme: CheckboxThemeData(
+        fillColor: WidgetStateProperty.resolveWith((states) => states.contains(WidgetState.selected) ? scheme.primary : scheme.onSurfaceVariant),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
+      ),
+      progressIndicatorTheme: ProgressIndicatorThemeData(
+        color: scheme.primary,
+        linearTrackColor: scheme.primary.withValues(alpha: 0.15),
+      ),
+      tooltipTheme: TooltipThemeData(
+        decoration: BoxDecoration(color: scheme.onSurface, borderRadius: BorderRadius.circular(10)),
+        textStyle: TextStyle(fontFamily: 'Vazirmatn', fontSize: 13, color: scheme.surface),
+        waitDuration: const Duration(milliseconds: 400),
+      ),
+
     );
   }
 
@@ -147,8 +214,75 @@ class EjarehTheme {
         backgroundColor: const Color(0xFFE2E8F0),
         contentTextStyle: const TextStyle(fontFamily: 'Vazirmatn', color: Color(0xFF0F172A)),
         behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
       ),
+      dialogTheme: DialogThemeData(
+        backgroundColor: scheme.surface,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        titleTextStyle: TextStyle(fontFamily: 'Vazirmatn', fontSize: 19, fontWeight: FontWeight.w700, color: scheme.onSurface),
+        contentTextStyle: TextStyle(fontFamily: 'Vazirmatn', fontSize: 15, height: 1.7, color: scheme.onSurfaceVariant),
+      ),
+      bottomSheetTheme: BottomSheetThemeData(
+        backgroundColor: scheme.surface,
+        modalBackgroundColor: scheme.surface,
+        shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      ),
+      popupMenuTheme: PopupMenuThemeData(
+        color: scheme.surface,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        elevation: 6,
+      ),
+      textButtonTheme: TextButtonThemeData(
+        style: TextButton.styleFrom(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+          textStyle: const TextStyle(fontFamily: 'Vazirmatn', fontWeight: FontWeight.w600, fontSize: 15),
+        ),
+      ),
+      elevatedButtonTheme: ElevatedButtonThemeData(
+        style: ElevatedButton.styleFrom(
+          minimumSize: const Size.fromHeight(52),
+          elevation: 0,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          textStyle: const TextStyle(fontFamily: 'Vazirmatn', fontWeight: FontWeight.w600, fontSize: 17),
+        ),
+      ),
+      listTileTheme: ListTileThemeData(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        iconColor: scheme.onSurfaceVariant,
+        textColor: scheme.onSurface,
+      ),
+      tabBarTheme: TabBarThemeData(
+        labelColor: scheme.primary,
+        unselectedLabelColor: scheme.onSurfaceVariant,
+        indicatorColor: scheme.primary,
+        indicatorSize: TabBarIndicatorSize.label,
+        labelStyle: const TextStyle(fontFamily: 'Vazirmatn', fontSize: 15, fontWeight: FontWeight.w700),
+        unselectedLabelStyle: const TextStyle(fontFamily: 'Vazirmatn', fontSize: 15),
+      ),
+      segmentedButtonTheme: SegmentedButtonThemeData(
+        style: ButtonStyle(
+          shape: WidgetStateProperty.all(RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
+          side: WidgetStateProperty.all(BorderSide(color: scheme.outlineVariant)),
+        ),
+      ),
+      switchTheme: SwitchThemeData(
+        thumbColor: WidgetStateProperty.resolveWith((states) => states.contains(WidgetState.selected) ? Colors.white : scheme.onSurfaceVariant),
+        trackColor: WidgetStateProperty.resolveWith((states) => states.contains(WidgetState.selected) ? scheme.primary : scheme.surfaceContainerHighest),
+      ),
+      checkboxTheme: CheckboxThemeData(
+        fillColor: WidgetStateProperty.resolveWith((states) => states.contains(WidgetState.selected) ? scheme.primary : scheme.onSurfaceVariant),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
+      ),
+      progressIndicatorTheme: ProgressIndicatorThemeData(
+        color: scheme.primary,
+        linearTrackColor: scheme.primary.withValues(alpha: 0.15),
+      ),
+      tooltipTheme: TooltipThemeData(
+        decoration: BoxDecoration(color: scheme.onSurface, borderRadius: BorderRadius.circular(10)),
+        textStyle: TextStyle(fontFamily: 'Vazirmatn', fontSize: 13, color: scheme.surface),
+        waitDuration: const Duration(milliseconds: 400),
+      ),
+
     );
   }
 
@@ -201,7 +335,7 @@ class EjarehTheme {
   static FilledButtonThemeData _filledButton() => FilledButtonThemeData(
         style: FilledButton.styleFrom(
           minimumSize: const Size.fromHeight(52),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           textStyle: const TextStyle(fontFamily: 'Vazirmatn', fontWeight: FontWeight.w600, fontSize: 17),
         ),
       );
@@ -209,7 +343,7 @@ class EjarehTheme {
   static OutlinedButtonThemeData _outlinedButton(ColorScheme scheme) => OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
           minimumSize: const Size.fromHeight(48),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           side: BorderSide(color: scheme.primary),
           textStyle: const TextStyle(fontFamily: 'Vazirmatn', fontWeight: FontWeight.w500),
         ),

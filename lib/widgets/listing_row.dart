@@ -102,7 +102,7 @@ class ListingRow extends StatelessWidget {
             Stack(
               children: [
                 ClipRRect(
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(16),
                   child: SizedBox(
                     width: 130,
                     height: 130,

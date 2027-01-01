@@ -65,7 +65,7 @@ class ListingCard extends StatelessWidget {
                       if (listing.discountPct > 0)
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                          decoration: BoxDecoration(color: const Color(0xFFF43F5E).withValues(alpha: 0.12), borderRadius: BorderRadius.circular(8)),
+                          decoration: BoxDecoration(color: const Color(0xFFF43F5E).withValues(alpha: 0.12), borderRadius: BorderRadius.circular(999)),
                           child: Text('٪${toPersianDigits(listing.discountPct.toString())} تخفیف',
                               style: const TextStyle(fontSize: 12, color: Color(0xFFF43F5E), fontWeight: FontWeight.w600)),
                         ),

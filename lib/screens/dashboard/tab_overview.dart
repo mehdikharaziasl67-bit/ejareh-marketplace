@@ -161,7 +161,7 @@ class _StatCard extends StatelessWidget {
     return Material(
       color: color.withValues(alpha: 0.1),
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(16),
         side: BorderSide(color: color.withValues(alpha: 0.3)),
       ),
       clipBehavior: Clip.antiAlias,
@@ -194,10 +194,10 @@ class _Shortcut extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(14),
+      borderRadius: BorderRadius.circular(16),
       child: Container(
         padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 6),
-        decoration: BoxDecoration(borderRadius: BorderRadius.circular(14), border: Border.all(color: scheme.outlineVariant)),
+        decoration: BoxDecoration(borderRadius: BorderRadius.circular(16), border: Border.all(color: scheme.outlineVariant)),
         child: Column(
           children: [
             Icon(icon, color: scheme.primary, size: 22),
