@@ -75,6 +75,7 @@ class DemoDataStore {
         model: 'Alpha A7 III',
         condition: 'در حد نو',
         specs: const {'سنسور': 'Full-Frame', 'رزولوشن': '۲۴ مگاپیکسل', 'خروجی': '4K HDMI'},
+        priceHourly: 80000,
         priceDaily: 650000,
         priceWeekly: 3800000,
         deposit: 15000000,
@@ -152,6 +153,7 @@ class DemoDataStore {
         model: 'GSB 13 RE',
         condition: 'سالم و تمیز',
         specs: const {'توان': '۸۰۰ وات', 'سه‌نظام': '۱۳ میلی‌متر', 'وزن': '۱٫۸ کیلوگرم'},
+        priceHourly: 15000,
         priceDaily: 120000,
         priceWeekly: 650000,
         deposit: 2000000,
@@ -188,6 +190,7 @@ class DemoDataStore {
         brand: 'Naturehike',
         condition: 'در حد نو',
         specs: const {'ظرفیت': '۴ نفر', 'ضدآب': 'PU3000', 'وزن': '۳٫۲ کیلوگرم'},
+        priceHourly: 20000,
         priceDaily: 180000,
         priceWeekly: 950000,
         deposit: 3000000,
@@ -456,6 +459,7 @@ class DemoDataStore {
       specs: payload['specs'] is Map
           ? (payload['specs'] as Map).map((k, v) => MapEntry(k.toString(), v.toString()))
           : const {},
+      priceHourly: payload['priceHourly'] as int?,
       priceDaily: payload['priceDaily'] as int?,
       priceWeekly: payload['priceWeekly'] as int?,
       priceMonthly: payload['priceMonthly'] as int?,

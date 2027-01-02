@@ -39,6 +39,7 @@ class WizardProvider extends ChangeNotifier {
 
   // مرحله ۴
   bool isLongTerm = false; // اجاره بلندمدت (فقط دسته املاک)
+  int? priceHourly;
   int? priceDaily;
   int? priceWeekly;
   int? priceMonthly;
@@ -129,6 +130,7 @@ class WizardProvider extends ChangeNotifier {
 
   // ---------- مرحله ۴: قیمت ----------
   void setLongTerm(bool v) { isLongTerm = v; notifyListeners(); }
+  void setPriceHourly(int? v) { priceHourly = v; notifyListeners(); }
   void setPriceDaily(int? v) { priceDaily = v; notifyListeners(); }
   void setPriceWeekly(int? v) { priceWeekly = v; notifyListeners(); }
   void setPriceMonthly(int? v) { priceMonthly = v; notifyListeners(); }
@@ -187,8 +189,8 @@ class WizardProvider extends ChangeNotifier {
         // سرور همیشه priceDaily مثبت می‌خواهد؛ در بلندمدت/هفتگی از تبدیل ماهانه/هفتگی پر می‌شود
         if (isLongTerm) {
           if ((priceMonthly ?? 0) <= 0) return 'قیمت اجاره ماهانه را وارد کنید.';
-        } else if ((priceDaily ?? 0) <= 0 && (priceWeekly ?? 0) <= 0 && (priceMonthly ?? 0) <= 0) {
-          return 'حداقل یکی از قیمت‌های روزانه/هفتگی/ماهانه را وارد کنید.';
+        } else if ((priceDaily ?? 0) <= 0 && (priceWeekly ?? 0) <= 0 && (priceMonthly ?? 0) <= 0 && (priceHourly ?? 0) <= 0) {
+          return 'حداقل یکی از قیمت‌های ساعتی/روزانه/هفتگی/ماهانه را وارد کنید.';
         }
         if ((minDays ?? 1) < 1) return 'حداقل مدت اجاره نامعتبر است.';
         if ((maxDays ?? 30) < (minDays ?? 1)) return 'حداکثر مدت اجاره نمی‌تواند کمتر از حداقل باشد.';
@@ -222,6 +224,7 @@ class WizardProvider extends ChangeNotifier {
         'condition': condition,
         'specs': specs,
         'isLongTerm': isLongTerm,
+        'priceHourly': priceHourly,
         'priceDaily': priceDaily,
         'priceWeekly': priceWeekly,
         'priceMonthly': priceMonthly,
@@ -264,6 +267,7 @@ class WizardProvider extends ChangeNotifier {
       specs.clear();
       (d['specs'] as Map?)?.forEach((k, v) => specs[k.toString()] = v?.toString() ?? '');
       isLongTerm = d['isLongTerm'] as bool? ?? false;
+      priceHourly = d['priceHourly'] as int?;
       priceDaily = d['priceDaily'] as int?;
       priceWeekly = d['priceWeekly'] as int?;
       priceMonthly = d['priceMonthly'] as int?;
@@ -313,6 +317,7 @@ class WizardProvider extends ChangeNotifier {
     photos.clear();
     videoEnabled = false;
     isLongTerm = false;
+    priceHourly = null;
     priceDaily = null;
     priceWeekly = null;
     priceMonthly = null;
@@ -357,7 +362,9 @@ class WizardProvider extends ChangeNotifier {
             ? (priceWeekly! / 7).round()
             : priceMonthly != null && priceMonthly! > 0
                 ? (priceMonthly! / 30).round()
-                : null);
+                : priceHourly != null && priceHourly! > 0
+                    ? priceHourly! * 24
+                    : null);
     final payload = <String, dynamic>{
       'title': title.trim(),
       'description': description.trim(),
@@ -367,6 +374,7 @@ class WizardProvider extends ChangeNotifier {
       'condition': condition,
       'specs': specList,
       'priceDaily': daily,
+      'priceHourly': priceHourly,
       'priceWeekly': priceWeekly,
       'priceMonthly': priceMonthly,
       'deposit': deposit ?? 0,

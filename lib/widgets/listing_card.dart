@@ -139,6 +139,7 @@ class ListingCard extends StatelessWidget {
       parts.add('${formatToman(listing.priceMonthly)} / ماه');
       return parts.first;
     }
+    if (listing.priceHourly != null) return '${formatToman(listing.priceHourly)} / ساعت';
     if (listing.priceDaily != null) return '${formatToman(listing.priceDaily)} / روز';
     if (listing.priceWeekly != null) return '${formatToman(listing.priceWeekly)} / هفته';
     if (listing.priceMonthly != null) return '${formatToman(listing.priceMonthly)} / ماه';

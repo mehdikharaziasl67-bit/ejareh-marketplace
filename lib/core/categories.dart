@@ -334,10 +334,12 @@ String artTypeForCategory(String? slug) {
 }
 
 /// واحدهای قیمت‌گذاری
-enum RentalUnit { daily, weekly, monthly }
+enum RentalUnit { hourly, daily, weekly, monthly }
 
 String rentalUnitLabel(RentalUnit u) {
   switch (u) {
+    case RentalUnit.hourly:
+      return 'ساعتی';
     case RentalUnit.daily:
       return 'روزانه';
     case RentalUnit.weekly:

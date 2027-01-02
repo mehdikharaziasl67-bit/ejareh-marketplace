@@ -123,7 +123,7 @@ class TabMyListings extends StatelessWidget {
                               decoration: BoxDecoration(color: _statusColor(listing.status).withValues(alpha: 0.15), borderRadius: BorderRadius.circular(8)),
                               child: Text(listingStatusLabel(listing.status), maxLines: 1, overflow: TextOverflow.ellipsis, softWrap: false, style: TextStyle(fontSize: 11.5, color: _statusTextColor(listing.status, Theme.of(context).brightness), fontWeight: FontWeight.w700)),
                             ),
-                            Text(formatToman(listing.priceDaily ?? listing.priceMonthly), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500)),
+                            Text(formatToman(listing.priceHourly ?? listing.priceDaily ?? listing.priceMonthly), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500)),
                           ],
                         ),
                       ],

@@ -578,6 +578,8 @@ class EjarehApi {
     required String endDateLabel,
     required int days,
     String? notes,
+    int? hours,
+    String? rentalUnit,
   }) async {
     if (kDemoMode) {
       // در دمو مبلغ نمایشی از قیمت آگهی حساب می‌شود تا کارت‌ها خالی نباشند
@@ -585,7 +587,10 @@ class EjarehApi {
       int? deposit;
       for (final l in _demo.listings) {
         if (l.id == listingId) {
-          total = (l.priceDaily ?? 0) * days + (l.deposit ?? 0);
+          total = (rentalUnit == 'hourly' && hours != null
+                  ? (l.priceHourly ?? ((l.priceDaily ?? 0) / 12).round()) * hours
+                  : (l.priceDaily ?? 0) * days) +
+              (l.deposit ?? 0);
           deposit = l.deposit;
           break;
         }
@@ -603,6 +608,8 @@ class EjarehApi {
       'startDateLabel': startDateLabel,
       'endDateLabel': endDateLabel,
       'days': days,
+      if (rentalUnit != null) 'unit': rentalUnit,
+      if (hours != null) 'hours': hours,
       if (notes != null && notes.trim().isNotEmpty) 'notes': notes.trim(),
     });
     return RentalRequest.fromJson(asMap(r));

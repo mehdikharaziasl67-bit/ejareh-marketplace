@@ -29,6 +29,8 @@ class ListingDetailScreen extends StatefulWidget {
 class _ListingDetailScreenState extends State<ListingDetailScreen> {
   int _galleryIndex = 0;
   JalaliDateRange _range = const JalaliDateRange();
+  bool _hourlyMode = false;
+  int _hours = 2;
   bool _requesting = false;
   bool _startingChat = false;
   List<ListingReview> _reviews = [];
@@ -60,23 +62,29 @@ class _ListingDetailScreenState extends State<ListingDetailScreen> {
     if (listing.priceWeekly != null) return (listing.priceWeekly! / 7).round();
     if (listing.priceMonthly != null) return (listing.priceMonthly! / 30).round();
     if (listing.priceYearly != null) return (listing.priceYearly! / 365).round();
+    if (listing.priceHourly != null) return listing.priceHourly! * 24;
     return null;
   }
 
-  ({int nights, int rent, int discount, int total})? get _quote {
+  ({int count, bool hourly, int rent, int discount, int total})? get _quote {
+    if (_hourlyMode && (listing.priceHourly ?? 0) > 0) {
+      final rent = listing.priceHourly! * _hours;
+      final discount = (rent * listing.discountPct) ~/ 100;
+      return (count: _hours, hourly: true, rent: rent, discount: discount, total: rent - discount);
+    }
     final nights = _range.nights;
     final daily = _dailyPrice;
     if (nights == null || nights <= 0 || daily == null) return null;
     final rent = daily * nights;
     final discount = (rent * listing.discountPct) ~/ 100;
-    return (nights: nights, rent: rent, discount: discount, total: rent - discount);
+    return (count: nights, hourly: false, rent: rent, discount: discount, total: rent - discount);
   }
 
   Future<void> _requestBooking() async {
     if (!await requireAuth(context)) return;
     final quote = _quote;
     if (quote == null) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('ابتدا بازه تاریخ اجاره را انتخاب کنید.')));
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('ابتدا مدت اجاره را انتخاب کنید.')));
       return;
     }
     final confirmed = await showDialog<bool>(
@@ -84,11 +92,17 @@ class _ListingDetailScreenState extends State<ListingDetailScreen> {
       builder: (ctx) => AlertDialog(
         title: const Text('ثبت درخواست اجاره'),
         content: Text(
-          'از ${jalaliRangeLabel(_range)}\n'
-          'مبلغ اجاره: ${formatToman(quote.total)}\n'
-          'ودیعه: ${formatToman(listing.deposit)}\n'
-          'کمیسیون اجاره‌گیرنده: ۰٪\n\n'
-          'درخواست برای مالک ارسال می‌شود.',
+          quote.hourly
+              ? 'مدت اجاره: ${toPersianDigits(quote.count.toString())} ساعت\n'
+                  'مبلغ اجاره: ${formatToman(quote.total)}\n'
+                  'ودیعه: ${formatToman(listing.deposit)}\n'
+                  'کمیسیون اجاره‌گیرنده: ۰٪\n\n'
+                  'درخواست برای مالک ارسال می‌شود.'
+              : 'از ${jalaliRangeLabel(_range)}\n'
+                  'مبلغ اجاره: ${formatToman(quote.total)}\n'
+                  'ودیعه: ${formatToman(listing.deposit)}\n'
+                  'کمیسیون اجاره‌گیرنده: ۰٪\n\n'
+                  'درخواست برای مالک ارسال می‌شود.',
           style: const TextStyle(height: 1.9),
         ),
         actions: [
@@ -102,12 +116,16 @@ class _ListingDetailScreenState extends State<ListingDetailScreen> {
     final api = context.read<EjarehApi>();
     setState(() => _requesting = true);
     try {
-      // قرارداد سرور: لیبل جلالی کامل + تعداد روز؛ قیمت نهایی را سرور حساب می‌کند
+      // قرارداد سرور: لیبل جلالی کامل + تعداد روز؛ قیمت نهایی را سرور حساب می‌کند.
+      // اجاره ساعتی: همان روز + واحد/ساعات جدا ارسال می‌شود تا سرور ساعتی حساب کند.
+      final today = JalaliDate.fromGregorian(DateTime.now());
       await api.createRequest(
         listingId: listing.id,
-        startDateLabel: JalaliDate.toPersianDigits(_range.start!.toMediumString()),
-        endDateLabel: JalaliDate.toPersianDigits(_range.end!.toMediumString()),
-        days: quote.nights,
+        startDateLabel: JalaliDate.toPersianDigits((_range.start ?? today).toMediumString()),
+        endDateLabel: JalaliDate.toPersianDigits((_range.end ?? today).toMediumString()),
+        days: quote.hourly ? 1 : quote.count,
+        hours: quote.hourly ? quote.count : null,
+        rentalUnit: quote.hourly ? 'hourly' : null,
       );
       if (!mounted) return;
       await showDialog<void>(
@@ -367,6 +385,7 @@ class _ListingDetailScreenState extends State<ListingDetailScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
+                          if (listing.priceHourly != null) _priceRow('اجاره ساعتی', listing.priceHourly!),
                           if (listing.priceDaily != null) _priceRow('اجاره روزانه', listing.priceDaily!),
                           if (listing.priceWeekly != null) _priceRow('اجاره هفتگی', listing.priceWeekly!),
                           if (listing.priceMonthly != null) _priceRow('اجاره ماهانه', listing.priceMonthly!),
@@ -392,6 +411,46 @@ class _ListingDetailScreenState extends State<ListingDetailScreen> {
                     ),
                     const SizedBox(height: 14),
                     // ---------- تقویم و محاسبه ----------
+                    if (listing.priceHourly != null && listing.priceHourly! > 0 && !listing.isLongTerm) ...[
+                      const _SectionTitle(icon: Icons.schedule_rounded, title: 'مدت اجاره'),
+                      const SizedBox(height: 6),
+                      SegmentedButton<bool>(
+                        segments: const [
+                          ButtonSegment(value: false, label: Text('روزانه')),
+                          ButtonSegment(value: true, label: Text('ساعتی')),
+                        ],
+                        selected: {_hourlyMode},
+                        onSelectionChanged: (v) => setState(() => _hourlyMode = v.first),
+                      ),
+                      const SizedBox(height: 6),
+                    ],
+                    if (_hourlyMode) ...[
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(borderRadius: BorderRadius.circular(12), border: Border.all(color: scheme.outlineVariant)),
+                        child: Row(
+                          children: [
+                            IconButton(
+                              onPressed: _hours > 1 ? () => setState(() => _hours--) : null,
+                              icon: const Icon(Icons.remove_circle_outline_rounded),
+                            ),
+                            Expanded(
+                              child: Text(
+                                '${toPersianDigits(_hours.toString())} ساعت',
+                                textAlign: TextAlign.center,
+                                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                              ),
+                            ),
+                            IconButton(
+                              // حداکثر ۲۴ ساعت در حالت ساعتی (بیش از یک روز، روزانه حساب می‌شود)
+                              onPressed: _hours < 24 ? () => setState(() => _hours++) : null,
+                              icon: const Icon(Icons.add_circle_outline_rounded),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                    ] else ...[
                     const _SectionTitle(icon: Icons.calendar_month_outlined, title: 'انتخاب تاریخ و محاسبه هزینه'),
                     const SizedBox(height: 6),
                     InkWell(
@@ -425,6 +484,7 @@ class _ListingDetailScreenState extends State<ListingDetailScreen> {
                         ),
                       ),
                     ),
+                    ],
                     if (quote != null) ...[
                       const SizedBox(height: 8),
                       Container(
@@ -432,7 +492,11 @@ class _ListingDetailScreenState extends State<ListingDetailScreen> {
                         decoration: BoxDecoration(color: scheme.surfaceContainerHighest.withValues(alpha: 0.4), borderRadius: BorderRadius.circular(12)),
                         child: Column(
                           children: [
-                            _priceRow('اجاره (${toPersianDigits(quote.nights.toString())} شب)', quote.rent),
+                            _priceRow(
+                                quote.hourly
+                                    ? 'اجاره ساعتی (${toPersianDigits(quote.count.toString())} ساعت)'
+                                    : 'اجاره (${toPersianDigits(quote.count.toString())} شب)',
+                                quote.rent),
                             if (quote.discount > 0) _priceRow('تخفیف', -quote.discount, suffix: ''),
                             const Divider(height: 12),
                             _priceRow('جمع کل اجاره', quote.total, bold: true),

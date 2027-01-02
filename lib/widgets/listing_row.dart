@@ -21,6 +21,9 @@ class ListingRow extends StatelessWidget {
   });
 
   String _priceText() {
+    if (listing.priceHourly != null && listing.priceHourly! > 0) {
+      return 'اجاره ساعتی: ${formatToman(listing.priceHourly!)}';
+    }
     if (listing.priceDaily != null && listing.priceDaily! > 0) {
       return 'اجاره روزانه: ${formatToman(listing.priceDaily!)}';
     }

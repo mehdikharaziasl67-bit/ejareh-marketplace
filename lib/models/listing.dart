@@ -16,6 +16,7 @@ class Listing {
   final String? model;
   final String? condition;
   final Map<String, String> specs;
+  final int? priceHourly; // اجاره ساعتی (مثل دوچرخه برای چند ساعت)
   final int? priceDaily;
   final int? priceWeekly;
   final int? priceMonthly;
@@ -71,6 +72,7 @@ class Listing {
     this.model,
     this.condition,
     this.specs = const {},
+    this.priceHourly,
     this.priceDaily,
     this.priceWeekly,
     this.priceMonthly,
@@ -138,6 +140,7 @@ class Listing {
       model: asStrOrNull(m['model']),
       condition: asStrOrNull(m['condition']),
       specs: _parseSpecs(m['specs'] ?? m['attributes'] ?? m['listingSpecs']),
+      priceHourly: asInt(m['priceHourly'] ?? m['price_hourly'] ?? m['hourlyPrice']),
       priceDaily: asInt(m['priceDaily'] ?? m['price_daily'] ?? m['dailyPrice']),
       priceWeekly: asInt(m['priceWeekly'] ?? m['price_weekly'] ?? m['weeklyPrice']),
       priceMonthly: asInt(m['priceMonthly'] ?? m['price_monthly'] ?? m['monthlyPrice']),
@@ -189,6 +192,7 @@ class Listing {
         'model': model,
         'condition': condition,
         'specs': specs,
+        'priceHourly': priceHourly,
         'priceDaily': priceDaily,
         'priceWeekly': priceWeekly,
         'priceMonthly': priceMonthly,

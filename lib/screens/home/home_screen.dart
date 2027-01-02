@@ -535,6 +535,7 @@ class HomeScreenState extends State<HomeScreen> {
       };
 
   String _ownerPriceText(Listing l) {
+    if (l.priceHourly != null && l.priceHourly! > 0) return 'اجاره ساعتی: ${formatToman(l.priceHourly)}';
     if (l.priceDaily != null && l.priceDaily! > 0) return 'اجاره روزانه: ${formatToman(l.priceDaily)}';
     if (l.priceMonthly != null && l.priceMonthly! > 0) return 'اجاره ماهانه: ${formatToman(l.priceMonthly)}';
     if (l.priceWeekly != null && l.priceWeekly! > 0) return 'اجاره هفتگی: ${formatToman(l.priceWeekly)}';

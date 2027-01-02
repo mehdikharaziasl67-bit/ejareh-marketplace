@@ -78,6 +78,8 @@ class _Step4PricingState extends State<Step4Pricing> {
           const SizedBox(height: 10),
           CurrencyField(label: 'ودیعه (پول پیش)', hint: 'اختیاری', suffix: 'تومان', initialValue: w.deposit, onChanged: w.setDeposit),
         ] else ...[
+          CurrencyField(label: 'قیمت اجاره ساعتی', hint: 'اختیاری — مثلاً اجاره دوچرخه برای چند ساعت', initialValue: w.priceHourly, onChanged: w.setPriceHourly),
+          const SizedBox(height: 10),
           CurrencyField(label: 'قیمت اجاره روزانه', initialValue: w.priceDaily, onChanged: w.setPriceDaily),
           const SizedBox(height: 10),
           CurrencyField(label: 'قیمت اجاره هفتگی', hint: 'اختیاری', initialValue: w.priceWeekly, onChanged: w.setPriceWeekly),

@@ -223,6 +223,12 @@ class _SearchScreenState extends State<SearchScreen> {
                   onSelected: market.setVerifiedOnly,
                 ),
                 _QuickChip(
+                  label: 'اجاره ساعتی',
+                  icon: Icons.schedule_rounded,
+                  selected: market.filters.unit == RentalUnit.hourly,
+                  onSelected: (v) { if (v) market.setUnit(RentalUnit.hourly); },
+                ),
+                _QuickChip(
                   label: 'اجاره روزانه',
                   icon: Icons.today_outlined,
                   selected: market.filters.unit == RentalUnit.daily,
@@ -599,6 +605,7 @@ class _FilterSheetState extends State<_FilterSheet> {
                     (states) => states.contains(WidgetState.selected) ? Theme.of(context).colorScheme.primary : null),
               ),
               segments: const [
+                ButtonSegment(value: RentalUnit.hourly, label: Text('ساعتی'), icon: Icon(Icons.schedule_rounded, size: 16)),
                 ButtonSegment(value: RentalUnit.daily, label: Text('روزانه'), icon: Icon(Icons.today_outlined, size: 16)),
                 ButtonSegment(value: RentalUnit.weekly, label: Text('هفتگی'), icon: Icon(Icons.view_week_outlined, size: 16)),
                 ButtonSegment(value: RentalUnit.monthly, label: Text('ماهانه'), icon: Icon(Icons.calendar_month_outlined, size: 16)),

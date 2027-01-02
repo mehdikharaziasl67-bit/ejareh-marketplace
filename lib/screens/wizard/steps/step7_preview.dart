@@ -80,6 +80,7 @@ class Step7Preview extends StatelessWidget {
                   _kv(context, 'اجاره ماهانه', formatToman(w.priceMonthly)),
                   if (w.priceYearly != null) _kv(context, 'اجاره سالانه', formatToman(w.priceYearly)),
                 ] else ...[
+                  if (w.priceHourly != null) _kv(context, 'اجاره ساعتی', formatToman(w.priceHourly)),
                   if (w.priceDaily != null) _kv(context, 'اجاره روزانه', formatToman(w.priceDaily)),
                   if (w.priceWeekly != null) _kv(context, 'اجاره هفتگی', formatToman(w.priceWeekly)),
                   if (w.priceMonthly != null) _kv(context, 'اجاره ماهانه', formatToman(w.priceMonthly)),

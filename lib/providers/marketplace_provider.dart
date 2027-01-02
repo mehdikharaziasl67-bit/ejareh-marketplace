@@ -174,6 +174,8 @@ class MarketplaceProvider extends ChangeNotifier {
 
   String get _serverRentalUnit {
     switch (filters.unit) {
+      case RentalUnit.hourly:
+        return 'hourly';
       case RentalUnit.daily:
         return 'daily';
       case RentalUnit.weekly:
@@ -283,11 +285,19 @@ class MarketplaceProvider extends ChangeNotifier {
   /// قیمت موثر برای واحد انتخاب‌شده (اگر قیمت آن واحد نبود از تبدیل تقریبی استفاده می‌کند؛ -1 یعنی نامشخص)
   int effectivePrice(Listing l, [RentalUnit? unit]) {
     switch (unit ?? filters.unit) {
+      case RentalUnit.hourly:
+        if (l.priceHourly != null) return l.priceHourly!;
+        if (l.priceDaily != null) return (l.priceDaily! / 24).round();
+        if (l.priceWeekly != null) return (l.priceWeekly! / (7 * 24)).round();
+        if (l.priceMonthly != null) return (l.priceMonthly! / (30 * 24)).round();
+        if (l.priceYearly != null) return (l.priceYearly! / (365 * 24)).round();
+        return -1;
       case RentalUnit.daily:
         if (l.priceDaily != null) return l.priceDaily!;
         if (l.priceWeekly != null) return (l.priceWeekly! / 7).round();
         if (l.priceMonthly != null) return (l.priceMonthly! / 30).round();
         if (l.priceYearly != null) return (l.priceYearly! / 365).round();
+        if (l.priceHourly != null) return l.priceHourly! * 24;
         return -1;
       case RentalUnit.weekly:
         if (l.priceWeekly != null) return l.priceWeekly!;
