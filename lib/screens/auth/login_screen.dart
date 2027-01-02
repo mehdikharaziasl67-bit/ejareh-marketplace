@@ -39,8 +39,12 @@ class _LoginScreenState extends State<LoginScreen> {
     super.dispose();
   }
 
-  void _startCooldown([int seconds = 120]) {
+  void _startCooldown(int seconds) {
     _cooldownTimer?.cancel();
+    if (seconds <= 0) {
+      setState(() => _cooldown = 0);
+      return;
+    }
     setState(() => _cooldown = seconds);
     _cooldownTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
       if (!mounted) return timer.cancel();
@@ -70,7 +74,7 @@ class _LoginScreenState extends State<LoginScreen> {
         _otpSent = true;
         _otpController.clear();
       });
-      _startCooldown(120);
+      _startCooldown(kOtpResendCooldownSeconds);
       _otpFocus.requestFocus();
     } catch (e) {
       if (!mounted) return;

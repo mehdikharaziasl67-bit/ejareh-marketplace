@@ -23,6 +23,17 @@ const String kApiBaseUrl = String.fromEnvironment(
 /// هنگام بیلد نهایی کافه‌بازار حتماً خاموش (پیش‌فرض false) باشد.
 const bool kDemoMode = bool.fromEnvironment('DEMO_MODE', defaultValue: false);
 
+/// فاصلهٔ مجاز ارسال مجدد کد تأیید ورود، سمت کاربر (ثانیه).
+/// پیش‌فرض تولید: ۱۲۰ ثانیه. در دورهٔ توسعه (تست مکرر ورود با شمارهٔ خودتان)
+/// با فلگ زیر کوتاه‌تر شود:
+///   --dart-define=OTP_RESEND_COOLDOWN_SECONDS=15
+/// سقف تعداد درخواست در ساعت و اعتبار کد سمت سرور اعمال می‌شود؛ مقادیر
+/// توسعه/تولید سرور در RELEASE_PLAN_V1_FA.md (بخش ب۴) آمده است.
+const int kOtpResendCooldownSeconds = int.fromEnvironment(
+  'OTP_RESEND_COOLDOWN_SECONDS',
+  defaultValue: 120,
+);
+
 /// آدرس سرور کاشی نقشه‌ی OSM (پیش‌فرض: سرور رسمی OSM؛ هاست قبلی tile.openstreetmap.ir
 /// روی شبکه‌های فعلی DNS پاسخ نمی‌داد و کاشی‌ها لود نمی‌شدند. برای برگشت به آینه دیگر:
 /// --dart-define=OSM_TILE_URL=https://…/{z}/{x}/{y}.png)
