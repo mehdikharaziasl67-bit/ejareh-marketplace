@@ -308,14 +308,6 @@ class _CityPickerDialogState extends State<_CityPickerDialog> {
                         style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: _rose),
                       ),
                     ),
-                    const SizedBox(width: 24),
-                    Text(
-                      'نقشه (به‌زودی)',
-                      style: TextStyle(
-                        fontSize: 15,
-                        color: scheme.onSurfaceVariant.withValues(alpha: 0.5),
-                      ),
-                    ),
                   ],
                 ),
               ),
