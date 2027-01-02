@@ -55,17 +55,24 @@ class ApiClient {
 
   String? get token => _token;
 
-  Future<void> setToken(String? token) async {
+  bool _tokenExpiredOnBootstrap = false;
+
+  /// در آخرین bootstrap، توکن ذخیره‌شده به‌علت گذشتن مهلت نگهداری (۱۵ روز)
+  /// یا مهلت سرور پاک شده است — یعنی سشن قبلی منقضی بوده، نه اینکه مهمان باشیم.
+  bool get tokenExpiredOnBootstrap => _tokenExpiredOnBootstrap;
+
+  Future<void> setToken(String? token, {DateTime? expiresAt}) async {
     _token = token;
     if (token == null) {
       await _tokenStorage.clear();
     } else {
-      await _tokenStorage.write(token);
+      await _tokenStorage.write(token, expiresAt: expiresAt);
     }
   }
 
   Future<void> bootstrap() async {
     _token = await _tokenStorage.read();
+    _tokenExpiredOnBootstrap = _tokenStorage.expiredOnLastRead;
   }
 
   /// هدرها: روی همه‌ی درخواست‌ها (به‌ویژه POST/PATCH/DELETE احرازشده)

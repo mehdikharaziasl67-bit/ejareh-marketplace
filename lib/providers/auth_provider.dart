@@ -52,6 +52,9 @@ class AuthProvider extends ChangeNotifier {
   Future<void> bootstrap() async {
     await client.bootstrap();
     if (client.token == null) {
+      // توکن بوده ولی مهلت نگهداری ۱۵ روزه (یا مهلت سرور) گذشته: سشن منقضی
+      // است و کاربر مستقیم به صفحه ورود می‌رود، نه مرور مهمان.
+      if (client.tokenExpiredOnBootstrap) _sessionExpired = true;
       _status = AuthStatus.unauthenticated;
       notifyListeners();
       return;
@@ -133,7 +136,10 @@ class AuthProvider extends ChangeNotifier {
       if (token == null || token.isEmpty) {
         throw const ApiException(0, 'پاسخ سرور فاقد توکن معتبر است.');
       }
-      await client.setToken(token);
+      // مهلت سشن از سرور (اگر اعلام شده باشد) کنار سقف نگهداری ۱۵ روزهٔ اپ ثبت می‌شود
+      final expiresAtRaw = res['expiresAt'];
+      final expiresAt = expiresAtRaw is String ? DateTime.tryParse(expiresAtRaw) : null;
+      await client.setToken(token, expiresAt: expiresAt);
       final userJson = res['user'];
       _user = userJson is AppUser
           ? userJson
