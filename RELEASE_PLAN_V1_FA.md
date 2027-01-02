@@ -83,6 +83,7 @@
 ## فاز ۴ — انتشار کافه‌بازار (مطابق `GUIDE_CAFEBAZAAR_FA.md`)
 
 - [ ] Keystore رسمی: ساخت، **خارج از گیت**، بکاپ امن (گم شدن = الزام اپ جدید)
+- [ ] تغییر `applicationId` از پیش‌فرض `com.example.ejareh_marketplace` به `ir.ejareh.app` در `android/app/build.gradle` سیستم توسعه (با تغییرش اپ ری‌اینستال و توکن/دیتای لوکال پاک می‌شود؛ بهتر است در دوره توسعه انجام شود نه نزدیک انتشار)
 - [ ] آیکون لانچر اضافه شود (الان در pubspec/پوشه assets تنظیم نشده): `assets/icon.png` + `flutter_launcher_icons` (پوشه `android/` روی سیستم توسعه ساخته می‌شود؛ در گیت نیست)
 - [ ] `version` در pubspec برای هر انتشار افزایش یابد؛ `targetSdk` طبق الزام روز کافه‌بازار
 - [ ] بیلد نهایی با `scripts/build-cafebazaar.bat` (خروجی APK/AAB طبق راهنما)
